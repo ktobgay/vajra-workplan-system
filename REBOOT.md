@@ -1168,6 +1168,48 @@ default state.
 
 ---
 
+## Phase 41 (same session) — the codebase is now a real git repo, pushed to GitHub; and an
+## already-assigned worker now shows *where*, instead of silently vanishing from the picker
+
+**Repo setup.** This project had never been a git repository in any prior session (`git status`
+always reported "not a git repository"). Initialized one this session: added `public/signatures/`
+(real uploaded e-signature images — personal data) and `*.tsbuildinfo` (TS build cache) to the
+existing `.gitignore` (which already correctly excluded `.env`/`node_modules`/`.next`), confirmed via
+`git status --short` that no `.env`, `node_modules`, `.next`, or signature files were staged before
+committing, made the initial commit (124 files), and pushed to a new **private** GitHub repo at
+**github.com/ktobgay/vajra-workplan-system** (user created it via the GitHub web UI — no `gh` CLI
+installed on this machine — then supplied the URL). Going forward, ordinary `git add -A && git
+commit -m "..." && git push` is enough; the remote is already tracked.
+
+**Worker-assignment visibility.** Real friction reported: duplicating a Work Plan carries every
+worker's assignment over verbatim onto the new day (by design, since most of a plan usually carries
+over unchanged) — but a worker who has actually moved sites in real life still shows as dispatched to
+yesterday's site on the new roster until someone edits it. The existing "already assigned to another
+group today" worker-uniqueness rule (DB-enforced, `@@unique([workDistributionId, workerId])`) was
+already correct, but the picker used to just silently *omit* an already-assigned worker from the
+Combobox entirely — indistinguishable from "not on this unit's roster at all," so there was no way
+to tell where a missing worker actually was without hunting through every other group by hand.
+- `work-distributions/[id]/page.tsx`: the flat `Set<string>` of already-used worker ids
+  (`workerIdsUsedInDistribution`) became a `Map<workerId, {siteLocation, orgNodeName}>`
+  (`workerAssignments`) built the same way (iterating every group's workers across the whole
+  distribution, not just the current group) — threaded through `GroupCard` the same way the old Set
+  was.
+- `AddWorkerForm`: already-assigned workers are no longer filtered out of the `Combobox` — they now
+  appear in their own "Already assigned elsewhere today" section, labeled with exactly where
+  (`"Ugyen Nima — Asst Batching Plant (already at "Lower Batching Plant" — Fabrication & Production
+  Section)"` in the real example verified below). Selecting one disables the "Add worker" button
+  (rather than letting the click round-trip to the server's existing 409 "already assigned" error)
+  and shows the same "already at X — remove them there first" message inline, in red, right where
+  the head is already looking. Long-leave workers are still fully excluded, unchanged.
+- **Verified live against real data**: found a real duplicated-Work-Plan scenario already in
+  production (the real 08/09/2026 distribution, cloned from 07/09's), confirmed a real worker
+  ("Ugyen Nima," dispatched to "Lower Batching Plant") searching for her in a *different* real
+  group's ("Stone Cutting Shed," same unit) picker now surfaces her under "Already assigned
+  elsewhere today" with the exact right location, and confirmed selecting her disables "Add worker"
+  with the correct inline warning — end to end, on the real database, not a synthetic test.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

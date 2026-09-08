@@ -199,9 +199,20 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   const availableEntries = planEntries.filter(
     (e) => e.section === 'WORK_DISTRIBUTION' && e.orgNode && myNodeIds.has(e.orgNode.id) && !usedEntryIds.has(e.id)
   );
-  // A worker can only be dispatched to one group per day — exclude anyone
-  // already assigned anywhere else in this distribution, not just this group.
-  const workerIdsUsedInDistribution = new Set(dist.groups.flatMap((g) => g.workers.map((w) => w.worker.id)));
+  // A worker can only be dispatched to one group per day — a duplicated
+  // Work Plan carries yesterday's assignments over verbatim, so a worker who
+  // has since actually moved to a different site still shows up "taken" on
+  // today's roster until someone edits it. Rather than just silently hiding
+  // an already-assigned worker from every other group's picker (which is
+  // hard to tell apart from "not on this unit's roster at all"), track
+  // *where* each already-assigned worker currently sits today so the picker
+  // can show it directly — see AddWorkerForm below.
+  const workerAssignments = new Map<string, { siteLocation: string; orgNodeName: string }>();
+  for (const g of dist.groups) {
+    for (const w of g.workers) {
+      workerAssignments.set(w.worker.id, { siteLocation: g.siteLocation, orgNodeName: g.orgNode.name });
+    }
+  }
 
   // Continuous Sl.No numbering across the whole document — unaffected by the
   // same-Topic clustering below, each group keeps its own printed-roster
@@ -313,7 +324,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
               isAdminOrDirector || (w.requisitionId ? myNodeIds.has(w.requisition?.targetOrgNodeId || '') : myNodeIds.has(group.orgNode.id))
             }
             hideSiteHeading={cluster.items.length > 1}
-            usedInDistributionIds={workerIdsUsedInDistribution}
+            workerAssignments={workerAssignments}
             toolOptions={toolOptions}
             onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
             onToggleOutOfArea={(outOfArea) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { outOfArea })}
@@ -411,7 +422,7 @@ function GroupCard({
   canEdit,
   canEditPayFor,
   hideSiteHeading,
-  usedInDistributionIds,
+  workerAssignments,
   toolOptions,
   onDeleteGroup,
   onToggleOutOfArea,
@@ -435,7 +446,7 @@ function GroupCard({
   // when `canEdit` (the group's own head) is true.
   canEditPayFor: (w: GroupWorker) => boolean;
   hideSiteHeading?: boolean;
-  usedInDistributionIds: Set<string>;
+  workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   toolOptions: ToolOption[];
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
@@ -628,7 +639,7 @@ function GroupCard({
       {!locked && canEdit && (
         <AddWorkerForm
           orgNodeId={group.orgNode.id}
-          existingIds={[...usedInDistributionIds]}
+          workerAssignments={workerAssignments}
           neededLabels={computeManpowerProgress(group.sourceEntry?.manpowerLines || [], group.workers)
             .filter((p) => p.outstanding > 0)
             .map((p) => p.label)}
@@ -835,12 +846,18 @@ function AddToolForm({
 
 function AddWorkerForm({
   orgNodeId,
-  existingIds,
+  workerAssignments,
   neededLabels,
   onAdd,
 }: {
   orgNodeId: string;
-  existingIds: string[];
+  // Every worker assigned to *any* group in this whole distribution today,
+  // and exactly where — not just this group's own. A worker already carried
+  // over here by duplicating yesterday's Work Plan (same worker, possibly a
+  // now-stale site) still shows up in the search instead of silently
+  // vanishing, so a head can actually see "he's at Lucas — Civil today" and
+  // go sort it out there, rather than wonder why he's missing.
+  workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   neededLabels: string[];
   onAdd: (workerId: string) => void;
 }) {
@@ -854,22 +871,38 @@ function AddWorkerForm({
   }, [orgNodeId]);
 
   const natLabel = (o: WorkerRow) => (o.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
-  // Long-leave workers aren't dispatchable — keep them out of the picker entirely.
-  const available = options.filter((o) => !existingIds.includes(o.id) && !o.onLongLeave);
+  // Long-leave workers aren't dispatchable at all — kept out of the picker
+  // entirely, same as before. Already-assigned-elsewhere workers, unlike
+  // before, stay in the list (see below) instead of being hidden.
+  const pickable = options.filter((o) => !o.onLongLeave);
+  const isAssignedElsewhere = (o: WorkerRow) => workerAssignments.has(o.id);
+  const available = pickable.filter((o) => !isAssignedElsewhere(o));
+  const assignedElsewhere = pickable.filter(isAssignedElsewhere);
 
   const isNeeded = (o: WorkerRow) => neededLabels.some((label) => o.designation.trim().toLowerCase() === label.trim().toLowerCase());
   const neededWorkers = available.filter(isNeeded);
   const otherWorkers = available.filter((o) => !isNeeded(o));
-  const optionLabel = (o: WorkerRow) => `${o.name} — ${natLabel(o)}, ${o.designation}`;
+
+  const optionLabel = (o: WorkerRow) => {
+    if (!isAssignedElsewhere(o)) return `${o.name} — ${natLabel(o)}, ${o.designation}`;
+    const at = workerAssignments.get(o.id)!;
+    return `${o.name} — ${o.designation} (already at "${at.siteLocation}" — ${at.orgNodeName})`;
+  };
   const searchText = (o: WorkerRow) => `${o.name} ${o.designation} ${natLabel(o)}`;
+
+  const sections = [
+    { label: 'Needed for this group', options: neededWorkers },
+    { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
+    { label: 'Already assigned elsewhere today', options: assignedElsewhere },
+  ].filter((s) => s.options.length > 0);
+
+  const selected = pickable.find((o) => o.id === workerId);
+  const selectedAt = selected ? workerAssignments.get(selected.id) : undefined;
 
   return (
     <div className="bullet-input-row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
       <Combobox
-        sections={[
-          { label: 'Needed for this group', options: neededWorkers },
-          { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
-        ]}
+        sections={sections}
         value={workerId}
         onSelect={setWorkerId}
         getLabel={optionLabel}
@@ -880,7 +913,8 @@ function AddWorkerForm({
       <button
         className="btn btn-primary"
         type="button"
-        disabled={!workerId}
+        disabled={!workerId || !!selectedAt}
+        title={selectedAt ? `Already assigned to "${selectedAt.siteLocation}" (${selectedAt.orgNodeName}) — remove them there first.` : undefined}
         onClick={() => {
           onAdd(workerId);
           setWorkerId('');
@@ -888,14 +922,14 @@ function AddWorkerForm({
       >
         Add worker
       </button>
+      {selectedAt && (
+        <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
+          Already assigned to "{selectedAt.siteLocation}" ({selectedAt.orgNodeName}) today — remove them there first.
+        </span>
+      )}
       {options.length === 0 && (
         <span className="meta" style={{ padding: '9px 0' }}>
           No workers set up for this unit yet — add some under Master Data.
-        </span>
-      )}
-      {options.length > 0 && available.length === 0 && (
-        <span className="meta" style={{ padding: '9px 0' }}>
-          Every worker for this unit is already assigned somewhere today.
         </span>
       )}
     </div>

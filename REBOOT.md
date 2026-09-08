@@ -1240,6 +1240,37 @@ untouched — this only affects scoped reads.
   fix (5 scoped types now visible for Central Store, up from fewer before) while the unfiltered call
   still returns all 44 types unchanged.
 
+## Phase 43 (same session) — the "Manpower:" summary now shows every designation actually working
+## in a group, not just the ones formally requisitioned
+
+**Follow-up to Phase 42.** The user came back with a screenshot: a real group ("Lucas —
+Fabrication & Production Section") whose roster clearly had three different designations at work
+(Technician (Lucas Operator) ×1, Carpenter ×2, MSW ×6), but the "Manpower required:" summary only
+showed `CARPENTER: 2/2`. Phase 42's ancestor-scoping fix was real and necessary but wasn't the
+(whole) cause of *this* symptom — `ManpowerChecklist` was only ever built from
+`sourceEntry.manpowerLines`, the Agenda 2 "Manpower Required" checklist recorded when the Work Plan
+entry was created. Any worker added later via the free-form "Add worker" search (which was never
+restricted to required designations) simply doesn't appear in that summary — confirmed directly:
+this group's real `manpowerLines` is `["Carpenter (2)"]` only; the Technician and MSW workers were
+added ad hoc afterward, so they were legitimately absent from the old summary, not silently dropped
+by a parsing bug.
+
+**Fix:** `computeManpowerProgress()` in `work-distributions/[id]/page.tsx` now also emits an entry
+for every designation present in `group.workers` that isn't part of the formal `required` list —
+with `count: null` (no target, no shortfall) instead of a `count`/`outstanding` pair. `ManpowerChecklist`
+renders these extra entries as plain `label: added` tags (muted styling, no red "still short"
+highlighting, tooltip explaining they weren't part of the original checklist), right alongside the
+formal `label: added/required` ones. The heading changed from "Manpower required:" to "Manpower:"
+since it's no longer purely a requisition-progress view. `neededLabels` (used to prioritize the
+`AddWorkerForm` picker) is unaffected — it still filters on `outstanding > 0`, and the new extra
+entries always have `outstanding: 0`.
+- **Verified live against real data**: reloaded the real "Lucas" group and confirmed the summary now
+  reads `CARPENTER: 2/2`, `TECHNICIAN (LUCAS OPERATOR): 1`, `MSW: 6` — all three designations
+  actually on the roster, not just the requisitioned one. Spot-checked several other real groups on
+  the same day (e.g. "Store," "TES," "Site Development") and confirmed the same pattern: ad-hoc
+  designations like `FUEL TANKER ASST: 1`, `CNC-MECHANIC: 1` now show up alongside the formally
+  requisitioned ones.
+
 ---
 
 ## In Progress / Next Steps

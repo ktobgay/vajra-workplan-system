@@ -81,11 +81,29 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
   return { label: m[1].trim(), count: parseInt(m[2], 10) };
 }
 
+// `count: null` marks a designation that's actually working in this group but
+// was never part of the formal "Manpower Required" checklist (added ad-hoc via
+// "Add worker") — shown alongside the requested types so nothing present in
+// the group is silently missing from the summary, just without a target count
+// or shortfall highlighting since there was nothing to fall short of.
 function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
-  return (required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[]).map(({ label, count }) => {
+  const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
+  const requiredLabels = new Set(parsedRequired.map((r) => r.label.trim().toLowerCase()));
+
+  const progress = parsedRequired.map(({ label, count }) => {
     const added = workers.filter((w) => w.worker.designation.trim().toLowerCase() === label.trim().toLowerCase()).length;
-    return { label, count, added, outstanding: Math.max(count - added, 0) };
+    return { label, count: count as number | null, added, outstanding: Math.max(count - added, 0) };
   });
+
+  const extraCounts = new Map<string, number>();
+  for (const w of workers) {
+    const label = w.worker.designation.trim();
+    if (!label || requiredLabels.has(label.toLowerCase())) continue;
+    extraCounts.set(label, (extraCounts.get(label) ?? 0) + 1);
+  }
+  const extra = Array.from(extraCounts, ([label, added]) => ({ label, count: null as number | null, added, outstanding: 0 }));
+
+  return [...progress, ...extra];
 }
 
 function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: string[]) => void }) {
@@ -394,21 +412,32 @@ function ManpowerChecklist({ required, workers }: { required: string[]; workers:
   return (
     <div style={{ margin: '8px 0' }}>
       <div className="meta" style={{ marginBottom: 4 }}>
-        Manpower required:
+        Manpower:
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {progress.map(({ label, count, added, outstanding }, i) => (
-          <span
-            key={i}
-            className="tag"
-            style={{
-              background: outstanding === 0 ? 'var(--color-neutral-sand)' : '#fdf0ee',
-              color: outstanding === 0 ? 'var(--color-primary-brown)' : '#b03434',
-            }}
-          >
-            {label}: {added}/{count}
-          </span>
-        ))}
+        {progress.map(({ label, count, added, outstanding }, i) =>
+          count === null ? (
+            <span
+              key={i}
+              className="tag"
+              title="Added to this group but not part of the original Manpower Required checklist"
+              style={{ background: 'var(--color-neutral-sand)', color: 'var(--text-muted)' }}
+            >
+              {label}: {added}
+            </span>
+          ) : (
+            <span
+              key={i}
+              className="tag"
+              style={{
+                background: outstanding === 0 ? 'var(--color-neutral-sand)' : '#fdf0ee',
+                color: outstanding === 0 ? 'var(--color-primary-brown)' : '#b03434',
+              }}
+            >
+              {label}: {added}/{count}
+            </span>
+          )
+        )}
       </div>
     </div>
   );

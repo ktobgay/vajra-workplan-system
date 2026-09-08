@@ -44,6 +44,22 @@ async function getDescendantIds(nodeId: string): Promise<string[]> {
 }
 
 /**
+ * All ancestor node ids of a given node, walking up via parentId (for "does a
+ * Section/Division-level scoping also cover this unit" checks — mirrors the
+ * ancestor-inclusive spirit of isHeadOfNode's resolution, but for manpower
+ * type scoping rather than head permissions).
+ */
+export async function getAncestorIds(nodeId: string): Promise<string[]> {
+  const ids: string[] = [];
+  let current = await prisma.orgNode.findUnique({ where: { id: nodeId } });
+  while (current?.parentId) {
+    ids.push(current.parentId);
+    current = await prisma.orgNode.findUnique({ where: { id: current.parentId } });
+  }
+  return ids;
+}
+
+/**
  * The actual "is this user a head of this node, or of an ancestor with no
  * closer head covering it" resolution — no ADMIN/DIRECTOR bypass here.
  * Factored out of canUserFillNode so a narrower check (see

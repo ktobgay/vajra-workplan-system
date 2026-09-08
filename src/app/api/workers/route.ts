@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getAncestorIds } from '@/lib/org';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -17,13 +18,15 @@ export async function GET(req: Request) {
   // Worker itself carries no unit scoping — the scoping signal comes
   // entirely from ManpowerType.orgNodeId (see that model's comment). Match
   // by exact designation text against whichever manpower types belong to
-  // this org node (or are left unscoped/shared). A worker whose designation
-  // doesn't match any manpower type at all (e.g. hand-typed, no matching
-  // Master Data row) won't show up for a scoped request — only for the
-  // unfiltered/company-wide listing.
+  // this org node, an ancestor of it (a Section-level scope also covers all
+  // of that section's units, same as head resolution elsewhere), or are left
+  // unscoped/shared. A worker whose designation doesn't match any manpower
+  // type at all (e.g. hand-typed, no matching Master Data row) won't show up
+  // for a scoped request — only for the unfiltered/company-wide listing.
   if (orgNodeId) {
+    const ancestorIds = await getAncestorIds(orgNodeId);
     const scopedTypes = await prisma.manpowerType.findMany({
-      where: { active: true, OR: [{ orgNodes: { some: { id: orgNodeId } } }, { orgNodes: { none: {} } }] },
+      where: { active: true, OR: [{ orgNodes: { some: { id: { in: [orgNodeId, ...ancestorIds] } } } }, { orgNodes: { none: {} } }] },
       select: { label: true },
     });
     where.designation = { in: scopedTypes.map((t) => t.label) };

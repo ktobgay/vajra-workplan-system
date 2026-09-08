@@ -1208,6 +1208,38 @@ to tell where a missing worker actually was without hunting through every other 
   elsewhere today" with the exact right location, and confirmed selecting her disables "Add worker"
   with the correct inline warning — end to end, on the real database, not a synthetic test.
 
+## Phase 42 (same session) — manpower type org scoping is now ancestor-inclusive, matching the
+## app's own head-resolution convention everywhere else
+
+**Bug reported:** "in work distribution i dont see all the manpower types that are there in each
+group." First hypothesis (Agenda 2's `manpowerLines` regex silently dropping malformed checklist
+entries) was ruled out — checked all 111 real lines, zero unparsed.
+
+**Actual root cause:** `ManpowerType.orgNodes` (a many-to-many to `OrgNode`, added Phase 28 to let a
+manpower type be scoped to zero/one/many org nodes at any level) was matched in
+`/api/workers/route.ts` and `/api/manpower-types/route.ts`'s GET handlers by **exact org node id
+only** — `orgNodes: { some: { id: orgNodeId } }`. A type scoped to a Section (e.g. "Fuel Tanker
+Asst," scoped only to "Store & Procurement Section") never showed up when adding a worker to one of
+that section's own child *units* (e.g. "Central Store"), even though every other permission check in
+this app (`isHeadOfNode`'s ancestor-fallback resolution) already treats a parent-level assignment as
+covering all its descendants. Confirmed via a real-data script: 19 of 44 real manpower types are
+scoped to a Section/Division rather than a Unit, several (including "Fuel Tanker Asst," "Store
+Assistant," "Technician (TES)") with *no* unit-level scope at all — so any group under those
+sections was silently missing those types entirely, matching the report exactly.
+
+**Fix:** added `getAncestorIds(nodeId)` to `src/lib/org.ts` (walks up `parentId`, mirroring the
+existing `getDescendantIds` which walks down), and updated both routes to match
+`orgNodes: { some: { id: { in: [orgNodeId, ...ancestorIds] } } }` instead of the exact-id-only
+match. The unfiltered Master Data listing (`GET /api/manpower-types` with no `orgNodeId`) is
+untouched — this only affects scoped reads.
+- **Verified live against real data**: re-ran the exact "Fuel Tanker Asst" / "Central Store"
+  scenario that proved the bug — worker "Nima Wangchuk" (designation "Fuel Tanker Asst," type scoped
+  only to the parent "Store & Procurement Section") now correctly appears when calling
+  `GET /api/workers?orgNodeId=<Central Store id>` (real logged-in Admin session), alongside "Store
+  Assistant" (another Section-only-scoped type). Confirmed `GET /api/manpower-types` shows the same
+  fix (5 scoped types now visible for Central Store, up from fewer before) while the unfiltered call
+  still returns all 44 types unchanged.
+
 ---
 
 ## In Progress / Next Steps

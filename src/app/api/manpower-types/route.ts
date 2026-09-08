@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getAncestorIds } from '@/lib/org';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -14,11 +15,16 @@ export async function GET(req: Request) {
   const where: any = {};
   if (activeOnly) where.active = true;
   // Scoped read: a unit's own manpower types (a type can now be scoped to
-  // more than one org node) plus anything left unscoped (shared
+  // more than one org node), a type scoped to an ancestor of this node (a
+  // Section/Division-level scope also covers all of its units, same as head
+  // resolution elsewhere), plus anything left unscoped (shared
   // company-wide) — same "global + relevant node" rule already used for the
   // rest of Master Data. No orgNodeId param = unfiltered (Master Data admin
   // screen listing everything).
-  if (orgNodeId) where.OR = [{ orgNodes: { some: { id: orgNodeId } } }, { orgNodes: { none: {} } }];
+  if (orgNodeId) {
+    const ancestorIds = await getAncestorIds(orgNodeId);
+    where.OR = [{ orgNodes: { some: { id: { in: [orgNodeId, ...ancestorIds] } } } }, { orgNodes: { none: {} } }];
+  }
 
   const rows = await prisma.manpowerType.findMany({
     where,

@@ -1,0 +1,1409 @@
+'use client';
+
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useSession } from 'next-auth/react';
+
+type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
+type FlatOrgNode = { id: string; name: string; type: string; depth: number };
+type ProjectRow = { id: string; name: string; active: boolean };
+type TopicRow = { id: string; name: string; projectId: string; active: boolean };
+type WorkerRow = {
+  id: string;
+  name: string;
+  nationality: string;
+  designation: string;
+  dietPreference: 'VEG' | 'NON_VEG' | null;
+  onLongLeave: boolean;
+  isDriver: boolean;
+  dailyWage: number | null;
+  active: boolean;
+};
+type DriverRow = {
+  id: string;
+  driverName: string;
+  vehicle: string | null;
+  vehicleNumberPlate: string | null;
+  rate: number | null;
+  active: boolean;
+};
+type ToolRow = {
+  id: string;
+  name: string;
+  rate: number | null;
+  quantity: number | null;
+  unit: string | null;
+  orgNodeId: string | null;
+  active: boolean;
+};
+
+const TABS = [
+  { key: 'manpower', label: 'Manpower Types', adminOnly: false },
+  { key: 'workers', label: 'Workers', adminOnly: false },
+  { key: 'drivers', label: 'Drivers & Vehicles', adminOnly: false },
+  { key: 'tools', label: 'Store & Procurement', adminOnly: false },
+  { key: 'projects', label: 'Projects & Topics', adminOnly: false },
+  { key: 'sod', label: 'SOD Rotation', adminOnly: true },
+] as const;
+type TabKey = (typeof TABS)[number]['key'];
+
+function flattenOrgTree(nodes: any[], depth = 0): FlatOrgNode[] {
+  return nodes.flatMap((n) => [
+    { id: n.id, name: n.name, type: n.type, depth },
+    ...flattenOrgTree(n.children || [], depth + 1),
+  ]);
+}
+
+// Same name-lookup pattern already used for isStoreProcurementHead etc.
+// (see src/lib/org.ts) — finds the real "Store & Procurement Section" node
+// in the org tree and returns its direct children (Central/T&E/Product/
+// Safety/Mechanical Store) as the units Tools & Equipment is organized
+// under. Not hardcoded by name/count, so it stays correct if a store is
+// ever renamed, added, or removed under Org Chart & Heads.
+function findNodeByName(nodes: any[], name: string): any | null {
+  for (const n of nodes) {
+    if (n.name === name) return n;
+    const found = findNodeByName(n.children || [], name);
+    if (found) return found;
+  }
+  return null;
+}
+
+export default function MasterDataPage() {
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
+  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+
+  const [tab, setTab] = useState<TabKey>('manpower');
+
+  const [manpower, setManpower] = useState<ManpowerRow[]>([]);
+  const [workers, setWorkers] = useState<WorkerRow[]>([]);
+  const [drivers, setDrivers] = useState<DriverRow[]>([]);
+  const [tools, setTools] = useState<ToolRow[]>([]);
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [flatNodes, setFlatNodes] = useState<FlatOrgNode[]>([]);
+  const [orgTree, setOrgTree] = useState<any[]>([]);
+  const [canManageProjTopics, setCanManageProjTopics] = useState(isAdminOrDirector && role === 'ADMIN');
+  const [error, setError] = useState('');
+
+  const loadAll = useCallback(async () => {
+    const [m, w, d, t, p, tree] = await Promise.all([
+      fetch('/api/manpower-types').then((r) => r.json()),
+      fetch('/api/workers').then((r) => r.json()),
+      fetch('/api/drivers').then((r) => r.json()),
+      fetch('/api/tools-equipment').then((r) => r.json()),
+      fetch('/api/projects').then((r) => r.json()),
+      fetch('/api/org').then((r) => r.json()),
+    ]);
+    setManpower(Array.isArray(m) ? m : []);
+    setWorkers(Array.isArray(w) ? w : []);
+    setDrivers(Array.isArray(d) ? d : []);
+    setTools(Array.isArray(t) ? t : []);
+    setProjects(Array.isArray(p) ? p : []);
+    const treeArr = Array.isArray(tree) ? tree : [];
+    setFlatNodes(flattenOrgTree(treeArr));
+    setOrgTree(treeArr);
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // Projects & Topics is a narrower grant than the rest of Master Data —
+  // Admin only (Director excluded, deliberate) plus the 3 named division
+  // heads. Same client-side check pattern as isProcurementHead/
+  // isMechanicalHead in TopNav.tsx.
+  useEffect(() => {
+    if (!session?.user) return;
+    if (role === 'ADMIN') {
+      setCanManageProjTopics(true);
+      return;
+    }
+    fetch('/api/org/my-nodes')
+      .then((r) => r.json())
+      .then((d) => {
+        const names = [
+          'Project Coordinator (Documentation & Reporting)',
+          'Project Engineer (Project Execution)',
+          'HR & Admin Head (Support & Administrative)',
+        ];
+        const nodes = Array.isArray(d) ? d : [];
+        setCanManageProjTopics(nodes.some((n: any) => names.includes(n.name)));
+      });
+  }, [session?.user, role]);
+
+  // Store & Procurement is an even narrower grant than Projects & Topics —
+  // no Admin/Director bypass at all, only the real Store & Procurement
+  // Section head. Uses a dedicated endpoint (not /api/org/my-nodes, which
+  // still carries the usual Admin/Director "every node" bypass and would
+  // incorrectly grant this to both).
+  const [canManageStoreProcurement, setCanManageStoreProcurement] = useState(false);
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/org/am-i-store-procurement-head')
+      .then((r) => r.json())
+      .then((d) => setCanManageStoreProcurement(!!d?.allowed));
+  }, [session?.user]);
+
+  const canAddAnything = isAdminOrDirector;
+
+  // A real (non-Admin/Director) Store & Procurement head only needs their
+  // own area of Master Data — confirmed decision, narrower than "everyone
+  // can view every list read-only": they shouldn't even see Manpower
+  // Types/Workers/Drivers & Vehicles, only Store & Procurement. Admin/
+  // Director are unaffected (they simply don't see Store & Procurement at
+  // all, per canManageStoreProcurement's own no-bypass rule).
+  const isStoreOnlyHead = canManageStoreProcurement && !isAdminOrDirector;
+
+  useEffect(() => {
+    if (isStoreOnlyHead) setTab('tools');
+  }, [isStoreOnlyHead]);
+
+  const storeUnits = useMemo(() => {
+    const section = findNodeByName(orgTree, 'Store & Procurement Section');
+    return ((section?.children || []) as any[])
+      .slice()
+      .sort((a, b) => a.order - b.order)
+      .map((n) => ({ id: n.id, name: n.name }));
+  }, [orgTree]);
+
+  async function api(url: string, method: string, body?: any) {
+    setError('');
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Something went wrong.');
+      return null;
+    }
+    await loadAll();
+    return res.json();
+  }
+
+  return (
+    <div>
+      <h1>Master Data</h1>
+      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
+        These company-wide lists power the dropdowns in Work Plan and Work Distribution.
+        Only Admin/Director can manage them.
+      </p>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+        {TABS.filter((t) => {
+          if (isStoreOnlyHead) return t.key === 'tools';
+          if (t.key === 'projects') return canManageProjTopics;
+          if (t.key === 'tools') return canManageStoreProcurement;
+          return !t.adminOnly || isAdminOrDirector;
+        }).map((t) => (
+          <button
+            key={t.key}
+            className={`btn ${tab === t.key ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setTab(t.key)}
+            type="button"
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>
+          {error}
+        </div>
+      )}
+
+      {!canAddAnything && tab !== 'sod' && tab !== 'projects' && tab !== 'tools' && (
+        <p className="locked-note" style={{ marginBottom: 12 }}>
+          Only Admin/Director can manage Master Data — these lists are read-only for you.
+        </p>
+      )}
+      {tab === 'projects' && !canManageProjTopics && (
+        <p className="locked-note" style={{ marginBottom: 12 }}>
+          Only Admin, or the Project Coordinator, Project Engineer, or HR &amp; Admin Head can manage Projects &amp;
+          Topics.
+        </p>
+      )}
+      {tab === 'tools' && !canManageStoreProcurement && (
+        <p className="locked-note" style={{ marginBottom: 12 }}>
+          Only the Store &amp; Procurement Section head can manage this — not even Admin or Director.
+        </p>
+      )}
+
+      {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
+      {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
+      {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canAddAnything} api={api} />}
+      {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
+      {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
+      {tab === 'sod' && isAdminOrDirector && <SodTab />}
+    </div>
+  );
+}
+
+function EditableText({
+  value,
+  placeholder,
+  width,
+  onCommit,
+}: {
+  value: string;
+  placeholder?: string;
+  width?: number;
+  onCommit: (v: string) => void;
+}) {
+  return (
+    <input
+      defaultValue={value}
+      placeholder={placeholder}
+      style={{ width: width ?? 130 }}
+      onBlur={(e) => {
+        if (e.target.value !== value) onCommit(e.target.value);
+      }}
+    />
+  );
+}
+
+function EditableNumber({
+  value,
+  placeholder,
+  width,
+  onCommit,
+}: {
+  value: number | null;
+  placeholder?: string;
+  width?: number;
+  onCommit: (v: number | null) => void;
+}) {
+  return (
+    <input
+      type="number"
+      defaultValue={value ?? ''}
+      placeholder={placeholder ?? '—'}
+      style={{ width: width ?? 90 }}
+      onBlur={(e) => {
+        const v = e.target.value === '' ? null : Number(e.target.value);
+        if (v !== value) onCommit(v);
+      }}
+    />
+  );
+}
+
+function DesignationCell({
+  workerId,
+  designation,
+  api,
+}: {
+  workerId: string;
+  designation: string;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [options, setOptions] = useState<{ id: string; label: string }[]>([]);
+
+  useEffect(() => {
+    fetch('/api/manpower-types?activeOnly=1')
+      .then((r) => r.json())
+      .then((d) => setOptions(Array.isArray(d) ? d : []));
+  }, []);
+
+  const hasCurrentOption = options.some((o) => o.label === designation);
+
+  return (
+    <select
+      value={designation}
+      onChange={(e) => api(`/api/workers/${workerId}`, 'PATCH', { designation: e.target.value })}
+      title={designation}
+      style={{ width: 150 }}
+    >
+      {!hasCurrentOption && <option value={designation}>{designation}</option>}
+      {options.map((o) => (
+        <option key={o.id} value={o.label}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function RowActions({ id, active, onToggle, onDelete }: { id: string; active: boolean; onToggle: () => void; onDelete: () => void }) {
+  return (
+    <span style={{ display: 'flex', gap: 6 }}>
+      <button className="icon-btn" type="button" title={active ? 'Deactivate' : 'Activate'} onClick={onToggle}>
+        {active ? '⏸' : '▶'}
+      </button>
+      <button className="icon-btn" type="button" title="Delete" onClick={onDelete}>
+        ×
+      </button>
+    </span>
+  );
+}
+
+// A checkbox-dropdown for picking zero or more org nodes (division/section/
+// unit) — used for Manpower Type Scope, which can now belong to more than
+// one node at once (empty selection = shared company-wide). The Scope
+// column lives inside a horizontally-scrolling table (.table-scroll,
+// overflow-x: auto) — an ordinary absolutely-positioned popover would get
+// clipped by that ancestor's overflow box, so the open dropdown is rendered
+// through a portal into document.body and positioned with `fixed` from the
+// trigger button's own bounding rect, escaping the clip entirely.
+function MultiNodeSelect({
+  flatNodes,
+  value,
+  onChange,
+}: {
+  flatNodes: FlatOrgNode[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 240 });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onClickOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+
+  function toggleOpen() {
+    if (!open && btnRef.current) {
+      const r = btnRef.current.getBoundingClientRect();
+      setCoords({ top: r.bottom + 4, left: r.left, width: Math.max(r.width, 260) });
+    }
+    setOpen((o) => !o);
+  }
+
+  const selectedSet = new Set(value);
+  const summary =
+    value.length === 0
+      ? '— Shared company-wide —'
+      : flatNodes
+          .filter((n) => selectedSet.has(n.id))
+          .map((n) => n.name)
+          .join(', ');
+
+  return (
+    <div style={{ width: 240 }}>
+      <button
+        ref={btnRef}
+        type="button"
+        className="btn btn-secondary"
+        style={{ width: '100%', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        title={summary}
+        onClick={toggleOpen}
+      >
+        {summary}
+      </button>
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              width: coords.width,
+              zIndex: 1000,
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border)',
+              borderRadius: 8,
+              maxHeight: 280,
+              overflowY: 'auto',
+              boxShadow: '0 6px 16px rgba(0,0,0,0.25)',
+            }}
+          >
+            {flatNodes.map((n) => (
+              <label
+                key={n.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '6px 12px',
+                  paddingLeft: 12 + n.depth * 14,
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedSet.has(n.id)}
+                  onChange={(e) => {
+                    if (e.target.checked) onChange([...value, n.id]);
+                    else onChange(value.filter((id) => id !== n.id));
+                  }}
+                />
+                {n.name}
+              </label>
+            ))}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
+function ManpowerTab({
+  rows,
+  workers,
+  flatNodes,
+  canAdd,
+  api,
+}: {
+  rows: ManpowerRow[];
+  workers: WorkerRow[];
+  flatNodes: FlatOrgNode[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [label, setLabel] = useState('');
+  const [orgNodeIds, setOrgNodeIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+
+  const workerCount = (l: string) =>
+    workers.filter((w) => w.active && w.designation.trim().toLowerCase() === l.trim().toLowerCase()).length;
+
+  const q = search.trim().toLowerCase();
+  const filteredRows = q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
+
+  return (
+    <div className="card">
+      <p className="locked-note" style={{ marginBottom: 10 }}>
+        Scope — which unit(s) a type belongs to (blank = shared company-wide; a type can be scoped to more than one
+        division/section/unit). Drives the Work Distribution worker-picker: only Workers whose designation matches a
+        type scoped to that group's unit (or an unscoped type) are offered.
+      </p>
+      <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
+        <label>Search</label>
+        <input type="text" placeholder="Search by manpower type…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      <div className="table-scroll">
+      <table className="plan-table">
+        <thead>
+          <tr>
+            <th>Sl. No.</th>
+            <th>Manpower Type</th>
+            <th>Scope</th>
+            <th>Workers</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredRows.map((r, i) => (
+            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+              <td>{i + 1}</td>
+              <td>
+                <EditableText
+                  value={r.label}
+                  width={200}
+                  onCommit={(v) => v.trim() && api(`/api/manpower-types/${r.id}`, 'PATCH', { label: v.trim() })}
+                />
+              </td>
+              <td>
+                {canAdd ? (
+                  <MultiNodeSelect
+                    flatNodes={flatNodes}
+                    value={r.orgNodes.map((n) => n.id)}
+                    onChange={(ids) => api(`/api/manpower-types/${r.id}`, 'PATCH', { orgNodeIds: ids })}
+                  />
+                ) : (
+                  <span className="meta">
+                    {r.orgNodes.length > 0 ? r.orgNodes.map((n) => n.name).join(', ') : 'Shared company-wide'}
+                  </span>
+                )}
+              </td>
+              <td className="meta">{workerCount(r.label)}</td>
+              <td>
+                <RowActions
+                  id={r.id}
+                  active={r.active}
+                  onToggle={() => api(`/api/manpower-types/${r.id}`, 'PATCH', { active: !r.active })}
+                  onDelete={() => api(`/api/manpower-types/${r.id}`, 'DELETE')}
+                />
+              </td>
+            </tr>
+          ))}
+          {filteredRows.length === 0 && (
+            <tr>
+              <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
+                {rows.length === 0 ? 'None yet.' : 'No manpower types match your search.'}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      </div>
+
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <input placeholder='e.g. "Welder", "MSW (Carpenter)"' value={label} onChange={(e) => setLabel(e.target.value)} />
+          <MultiNodeSelect flatNodes={flatNodes} value={orgNodeIds} onChange={setOrgNodeIds} />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!label.trim()) return;
+              const r = await api('/api/manpower-types', 'POST', { label: label.trim(), orgNodeIds });
+              if (r) {
+                setLabel('');
+                setOrgNodeIds([]);
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProjectsTopicsTab({
+  projects,
+  canAdd,
+  api,
+}: {
+  projects: ProjectRow[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [newProjectName, setNewProjectName] = useState('');
+  const [topics, setTopics] = useState<TopicRow[]>([]);
+  const [newTopicName, setNewTopicName] = useState('');
+
+  useEffect(() => {
+    if (!selectedProjectId && projects.length > 0) setSelectedProjectId(projects[0].id);
+    if (selectedProjectId && !projects.some((p) => p.id === selectedProjectId)) setSelectedProjectId(projects[0]?.id || '');
+  }, [projects]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadTopics = useCallback(() => {
+    if (!selectedProjectId) {
+      setTopics([]);
+      return;
+    }
+    fetch(`/api/topics?projectId=${selectedProjectId}`)
+      .then((r) => r.json())
+      .then((d) => setTopics(Array.isArray(d) ? d : []));
+  }, [selectedProjectId]);
+
+  useEffect(() => {
+    loadTopics();
+  }, [loadTopics]);
+
+  const selectedProject = projects.find((p) => p.id === selectedProjectId);
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20, alignItems: 'start' }}>
+      <div className="card">
+        <h3>Projects</h3>
+        <div className="table-scroll">
+          <table className="plan-table">
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr
+                  key={p.id}
+                  style={{
+                    opacity: p.active ? 1 : 0.5,
+                    background: p.id === selectedProjectId ? 'var(--bg-page)' : undefined,
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => setSelectedProjectId(p.id)}
+                >
+                  <td>
+                    {canAdd ? (
+                      <EditableText
+                        value={p.name}
+                        width={180}
+                        onCommit={(v) => v.trim() && api(`/api/projects/${p.id}`, 'PATCH', { name: v.trim() })}
+                      />
+                    ) : (
+                      p.name
+                    )}
+                  </td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    {canAdd && (
+                      <RowActions
+                        id={p.id}
+                        active={p.active}
+                        onToggle={() => api(`/api/projects/${p.id}`, 'PATCH', { active: !p.active })}
+                        onDelete={() => {
+                          if (confirm(`Permanently delete "${p.name}" and all its Topics/Sections? This cannot be undone. Any real entries already using them will just lose that label, not get deleted.`)) {
+                            api(`/api/projects/${p.id}`, 'DELETE');
+                          }
+                        }}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {projects.length === 0 && (
+                <tr>
+                  <td colSpan={2} style={{ color: 'var(--text-muted)' }}>
+                    None yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {canAdd && (
+          <div className="bullet-input-row" style={{ marginTop: 14 }}>
+            <input placeholder='e.g. "VCSC-2"' value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={async () => {
+                if (!newProjectName.trim()) return;
+                const r = await api('/api/projects', 'POST', { name: newProjectName.trim() });
+                if (r) {
+                  setNewProjectName('');
+                  setSelectedProjectId(r.id);
+                }
+              }}
+            >
+              Add
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <h3>Topics / Sections{selectedProject ? ` — ${selectedProject.name}` : ''}</h3>
+        {!selectedProjectId && <p className="locked-note">Add or select a Project first.</p>}
+        {selectedProjectId && (
+          <>
+            <div className="table-scroll">
+              <table className="plan-table">
+                <thead>
+                  <tr>
+                    <th>Sl. No.</th>
+                    <th>Topic / Section</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topics.map((t, i) => (
+                    <tr key={t.id} style={{ opacity: t.active ? 1 : 0.5 }}>
+                      <td>{i + 1}</td>
+                      <td>
+                        {canAdd ? (
+                          <EditableText
+                            value={t.name}
+                            width={240}
+                            onCommit={(v) =>
+                              v.trim() &&
+                              api(`/api/topics/${t.id}`, 'PATCH', { name: v.trim() }).then(loadTopics)
+                            }
+                          />
+                        ) : (
+                          t.name
+                        )}
+                      </td>
+                      <td>
+                        {canAdd && (
+                          <RowActions
+                            id={t.id}
+                            active={t.active}
+                            onToggle={() => api(`/api/topics/${t.id}`, 'PATCH', { active: !t.active }).then(loadTopics)}
+                            onDelete={() => {
+                              if (confirm(`Permanently delete "${t.name}"? This cannot be undone. Any real entries already using it will just lose that label, not get deleted.`)) {
+                                api(`/api/topics/${t.id}`, 'DELETE').then(loadTopics);
+                              }
+                            }}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {topics.length === 0 && (
+                    <tr>
+                      <td colSpan={3} style={{ color: 'var(--text-muted)' }}>
+                        None yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {canAdd && (
+              <div className="bullet-input-row" style={{ marginTop: 14 }}>
+                <input
+                  placeholder='e.g. "New carpentry shed"'
+                  value={newTopicName}
+                  onChange={(e) => setNewTopicName(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={async () => {
+                    if (!newTopicName.trim()) return;
+                    const r = await api('/api/topics', 'POST', { projectId: selectedProjectId, name: newTopicName.trim() });
+                    if (r) {
+                      setNewTopicName('');
+                      loadTopics();
+                    }
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function WorkerTab({
+  rows,
+  canAdd,
+  api,
+}: {
+  rows: WorkerRow[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [name, setName] = useState('');
+  const [nationality, setNationality] = useState<'NATIONAL' | 'FOREIGN_WORKER'>('NATIONAL');
+  const [designation, setDesignation] = useState('');
+  const [dietPreference, setDietPreference] = useState<'' | 'VEG' | 'NON_VEG'>('');
+  const [dailyWage, setDailyWage] = useState('');
+  const [manpowerOptions, setManpowerOptions] = useState<{ id: string; label: string }[]>([]);
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    fetch('/api/manpower-types?activeOnly=1')
+      .then((r) => r.json())
+      .then((d) => {
+        const list = Array.isArray(d) ? d : [];
+        setManpowerOptions(list);
+        setDesignation((cur) => (list.find((m: any) => m.label === cur) ? cur : list[0]?.label || ''));
+      });
+  }, []);
+
+  const natLabel = (r: WorkerRow) => (r.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
+  const filteredRows = rows
+    .filter((r) => {
+      if (!search.trim()) return true;
+      const q = search.trim().toLowerCase();
+      return r.name.toLowerCase().includes(q) || r.designation.toLowerCase().includes(q) || natLabel(r).toLowerCase().includes(q);
+    })
+    // Long-leave workers sink to the bottom of the list (stable otherwise) so they stay
+    // visible but out of the way of the active roster.
+    .sort((a, b) => Number(a.onLongLeave) - Number(b.onLongLeave));
+
+  return (
+    <div className="card">
+      <div className="field" style={{ maxWidth: 320, marginBottom: 12 }}>
+        <input
+          type="text"
+          placeholder="Search by name, designation, or national…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      <div className="table-scroll">
+      <table className="plan-table">
+        <thead>
+          <tr>
+            <th>Sl. No.</th>
+            <th>Name</th>
+            <th>National</th>
+            <th>Designation</th>
+            <th>Diet</th>
+            <th>Daily Wage</th>
+            <th>Long Leave</th>
+            <th>Driver/Operator</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredRows.map((r, i) => (
+            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
+              <td>{i + 1}</td>
+              <td>
+                <EditableText value={r.name} width={130} onCommit={(v) => v.trim() && api(`/api/workers/${r.id}`, 'PATCH', { name: v.trim() })} />
+              </td>
+              <td>
+                <select
+                  value={r.nationality}
+                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { nationality: e.target.value })}
+                  style={{ width: 105 }}
+                >
+                  <option value="NATIONAL">National</option>
+                  <option value="FOREIGN_WORKER">Foreign Worker</option>
+                </select>
+              </td>
+              <td>
+                <DesignationCell workerId={r.id} designation={r.designation} api={api} />
+              </td>
+              <td>
+                <select
+                  value={r.dietPreference ?? ''}
+                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { dietPreference: e.target.value || null })}
+                  style={{ width: 105 }}
+                >
+                  <option value="">Not specified</option>
+                  <option value="VEG">Veg</option>
+                  <option value="NON_VEG">Non-Veg</option>
+                </select>
+              </td>
+              <td>
+                <EditableNumber value={r.dailyWage} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { dailyWage: v })} />
+              </td>
+              <td>
+                <select
+                  value={r.onLongLeave ? 'yes' : 'no'}
+                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { onLongLeave: e.target.value === 'yes' })}
+                  style={{ width: 75 }}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+              </td>
+              <td>
+                <select
+                  value={r.isDriver ? 'yes' : 'no'}
+                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { isDriver: e.target.value === 'yes' })}
+                  style={{ width: 75 }}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+              </td>
+              <td>
+                <RowActions
+                  id={r.id}
+                  active={r.active}
+                  onToggle={() => api(`/api/workers/${r.id}`, 'PATCH', { active: !r.active })}
+                  onDelete={() => api(`/api/workers/${r.id}`, 'DELETE')}
+                />
+              </td>
+            </tr>
+          ))}
+          {filteredRows.length === 0 && (
+            <tr>
+              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+                {search.trim() ? 'No worker matches that search.' : 'None yet.'}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      </div>
+
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <select value={nationality} onChange={(e) => setNationality(e.target.value as any)}>
+            <option value="NATIONAL">National</option>
+            <option value="FOREIGN_WORKER">Foreign Worker</option>
+          </select>
+          {manpowerOptions.length > 0 ? (
+            <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
+              {manpowerOptions.map((m) => (
+                <option key={m.id} value={m.label}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="meta" style={{ padding: '9px 0' }}>
+              Add a Manpower Type first, to pick a designation.
+            </span>
+          )}
+          <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
+            <option value="">Diet: not specified</option>
+            <option value="VEG">Veg</option>
+            <option value="NON_VEG">Non-Veg</option>
+          </select>
+          <input
+            type="number"
+            placeholder="Daily wage"
+            value={dailyWage}
+            onChange={(e) => setDailyWage(e.target.value)}
+            style={{ width: 100 }}
+          />
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={!designation}
+            onClick={async () => {
+              if (!name.trim() || !designation) return;
+              const r = await api('/api/workers', 'POST', {
+                name: name.trim(),
+                nationality,
+                designation,
+                dietPreference: dietPreference || null,
+                dailyWage: dailyWage === '' ? null : Number(dailyWage),
+              });
+              if (r) {
+                setName('');
+                setDietPreference('');
+                setDailyWage('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DriverTab({
+  rows,
+  canAdd,
+  api,
+}: {
+  rows: DriverRow[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [driverName, setDriverName] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [vehicleNumberPlate, setVehicleNumberPlate] = useState('');
+  const [rate, setRate] = useState('');
+  const [search, setSearch] = useState('');
+
+  const q = search.trim().toLowerCase();
+  const filteredRows = q
+    ? rows.filter(
+        (r) =>
+          r.driverName.toLowerCase().includes(q) ||
+          (r.vehicle || '').toLowerCase().includes(q) ||
+          (r.vehicleNumberPlate || '').toLowerCase().includes(q)
+      )
+    : rows;
+
+  return (
+    <div className="card">
+      <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
+        <label>Search</label>
+        <input
+          type="text"
+          placeholder="Search by driver, vehicle, or plate…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+      <div className="table-scroll">
+      <table className="plan-table">
+        <thead>
+          <tr>
+            <th>Sl. No.</th>
+            <th>Driver Name</th>
+            <th>Vehicle</th>
+            <th>Number Plate</th>
+            <th title="Fixed hire rate — pre-fills onto Vehicle Engagement records">Rate</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredRows.map((r, i) => (
+            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+              <td>{i + 1}</td>
+              <td>
+                <EditableText
+                  value={r.driverName}
+                  width={140}
+                  onCommit={(v) => v.trim() && api(`/api/drivers/${r.id}`, 'PATCH', { driverName: v.trim() })}
+                />
+              </td>
+              <td>
+                <EditableText
+                  value={r.vehicle || ''}
+                  placeholder="—"
+                  width={130}
+                  onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { vehicle: v.trim() || null })}
+                />
+              </td>
+              <td>
+                <EditableText
+                  value={r.vehicleNumberPlate || ''}
+                  placeholder="—"
+                  width={110}
+                  onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { vehicleNumberPlate: v.trim() || null })}
+                />
+              </td>
+              <td>
+                <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { rate: v })} />
+              </td>
+              <td>
+                <RowActions
+                  id={r.id}
+                  active={r.active}
+                  onToggle={() => api(`/api/drivers/${r.id}`, 'PATCH', { active: !r.active })}
+                  onDelete={() => api(`/api/drivers/${r.id}`, 'DELETE')}
+                />
+              </td>
+            </tr>
+          ))}
+          {filteredRows.length === 0 && (
+            <tr>
+              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
+                {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      </div>
+
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <input placeholder="Driver name" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
+          <input placeholder="Vehicle (optional)" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+          <input
+            placeholder="Number plate (optional)"
+            value={vehicleNumberPlate}
+            onChange={(e) => setVehicleNumberPlate(e.target.value)}
+          />
+          <input type="number" min={0} placeholder="Rate (optional)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!driverName.trim()) return;
+              const r = await api('/api/drivers', 'POST', {
+                driverName: driverName.trim(),
+                vehicle: vehicle.trim(),
+                vehicleNumberPlate: vehicleNumberPlate.trim(),
+                rate: rate === '' ? null : Number(rate),
+              });
+              if (r) {
+                setDriverName('');
+                setVehicle('');
+                setVehicleNumberPlate('');
+                setRate('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Store & Procurement's own Tools & Equipment list, organized by which real
+// store unit (Central/T&E/Product/Safety/Mechanical Store) the item belongs
+// to — pick a unit first, then manage just that unit's own list, rather than
+// one flat company-wide list with a per-row scope picker. Matches how the
+// Work Distribution tool picker now works too (select the unit you're
+// drawing from, then see just that unit's tools).
+function ToolTab({
+  rows,
+  storeUnits,
+  canAdd,
+  api,
+}: {
+  rows: ToolRow[];
+  storeUnits: { id: string; name: string }[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [selectedUnitId, setSelectedUnitId] = useState('');
+
+  useEffect(() => {
+    if (!selectedUnitId && storeUnits.length > 0) setSelectedUnitId(storeUnits[0].id);
+  }, [storeUnits, selectedUnitId]);
+
+  if (storeUnits.length === 0) {
+    return (
+      <div className="card">
+        <p className="locked-note">
+          No units found under "Store & Procurement Section" — add them under Org Chart &amp; Heads
+          first (Central Store, T&amp;E Store, Product Store, Safety Store, Mechanical Store, or
+          whichever real stores apply).
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+        {storeUnits.map((u) => (
+          <button
+            key={u.id}
+            className={`btn ${selectedUnitId === u.id ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setSelectedUnitId(u.id)}
+            type="button"
+          >
+            {u.name}
+          </button>
+        ))}
+      </div>
+      {selectedUnitId && (
+        <StoreUnitToolList
+          key={selectedUnitId}
+          unitId={selectedUnitId}
+          unitName={storeUnits.find((u) => u.id === selectedUnitId)?.name || ''}
+          rows={rows.filter((r) => r.orgNodeId === selectedUnitId)}
+          canAdd={canAdd}
+          api={api}
+        />
+      )}
+    </div>
+  );
+}
+
+function StoreUnitToolList({
+  unitId,
+  unitName,
+  rows,
+  canAdd,
+  api,
+}: {
+  unitId: string;
+  unitName: string;
+  rows: ToolRow[];
+  canAdd: boolean;
+  api: (url: string, method: string, body?: any) => Promise<any>;
+}) {
+  const [name, setName] = useState('');
+  const [rate, setRate] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+  const [search, setSearch] = useState('');
+
+  const amount = (r: ToolRow) => (r.rate != null && r.quantity != null ? r.rate * r.quantity : null);
+
+  const q = search.trim().toLowerCase();
+  const filteredRows = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+
+  return (
+    <div className="card">
+      <p className="locked-note" style={{ marginBottom: 10 }}>
+        {unitName}'s own Tools &amp; Equipment list.
+      </p>
+      <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
+        <label>Search</label>
+        <input type="text" placeholder="Search by item name…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      <div className="table-scroll">
+      <table className="plan-table">
+        <thead>
+          <tr>
+            <th>Sl. No.</th>
+            <th>Material Description</th>
+            <th>Qty &amp; Unit</th>
+            <th>Rate</th>
+            <th>Amount</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredRows.map((r, i) => (
+            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+              <td>{i + 1}</td>
+              <td>
+                <EditableText value={r.name} width={170} onCommit={(v) => v.trim() && api(`/api/tools-equipment/${r.id}`, 'PATCH', { name: v.trim() })} />
+              </td>
+              <td style={{ display: 'flex', gap: 4 }}>
+                <EditableNumber
+                  value={r.quantity}
+                  width={55}
+                  placeholder="qty"
+                  onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { quantity: v })}
+                />
+                <EditableText
+                  value={r.unit || ''}
+                  placeholder="unit"
+                  width={55}
+                  onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { unit: v.trim() || null })}
+                />
+              </td>
+              <td>
+                <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { rate: v })} />
+              </td>
+              <td>{amount(r) != null ? amount(r)!.toLocaleString() : '—'}</td>
+              <td>
+                <RowActions
+                  id={r.id}
+                  active={r.active}
+                  onToggle={() => api(`/api/tools-equipment/${r.id}`, 'PATCH', { active: !r.active })}
+                  onDelete={() => api(`/api/tools-equipment/${r.id}`, 'DELETE')}
+                />
+              </td>
+            </tr>
+          ))}
+          {filteredRows.length === 0 && (
+            <tr>
+              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
+                {rows.length === 0 ? `None yet for ${unitName}.` : `No items match your search in ${unitName}.`}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      </div>
+
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <input placeholder='e.g. "Concrete Mixer", "Welding Machine"' value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="number" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 70 }} />
+          <input placeholder="Unit (nos, pcs...)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 110 }} />
+          <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 90 }} />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!name.trim()) return;
+              const r = await api('/api/tools-equipment', 'POST', {
+                name: name.trim(),
+                rate: rate === '' ? null : Number(rate),
+                quantity: quantity === '' ? null : Number(quantity),
+                unit: unit.trim() || null,
+                orgNodeId: unitId,
+              });
+              if (r) {
+                setName('');
+                setRate('');
+                setQuantity('');
+                setUnit('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type SodGroupRow = {
+  id: string;
+  order: number;
+  label: string;
+  members: { id: string; user: { id: string; name: string; designation: string | null } }[];
+};
+
+function SodTab() {
+  const [anchorMonday, setAnchorMonday] = useState('');
+  const [groups, setGroups] = useState<SodGroupRow[]>([]);
+  const [users, setUsers] = useState<{ id: string; name: string; designation: string | null }[]>([]);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const load = async () => {
+    const [s, g, u] = await Promise.all([
+      fetch('/api/sod-settings').then((r) => r.json()),
+      fetch('/api/sod-groups').then((r) => r.json()),
+      fetch('/api/users').then((r) => r.json()),
+    ]);
+    setAnchorMonday(s?.anchorMonday ? s.anchorMonday.slice(0, 10) : '');
+    setGroups(Array.isArray(g) ? g : []);
+    setUsers(Array.isArray(u) ? u : []);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function api(url: string, method: string, body?: any) {
+    setError('');
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Something went wrong.');
+      return null;
+    }
+    await load();
+    return res.json();
+  }
+
+  async function saveAnchor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!anchorMonday) return;
+    const r = await api('/api/sod-settings', 'PATCH', { anchorMonday });
+    if (r) {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    }
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <h3>Rotation Anchor</h3>
+        <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
+          Pick any Monday. On that Monday, the "Monday" group below is on duty. Every following week the whole
+          roster shifts forward one day — Monday's group moves to Tuesday, ..., Saturday's group wraps back to
+          Monday. Sunday always uses whichever group is on duty that week's Monday. Once this is set, the SOD(s)
+          for each new Work Plan are assigned automatically — nothing to update by hand.
+        </p>
+        <form onSubmit={saveAnchor} style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>Anchor Monday</label>
+            <input type="date" value={anchorMonday} onChange={(e) => setAnchorMonday(e.target.value)} required />
+          </div>
+          <button className="btn btn-primary">{saved ? 'Saved ✓' : 'Save'}</button>
+        </form>
+      </div>
+
+      {error && (
+        <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>
+          {error}
+        </div>
+      )}
+
+      {groups.map((g) => (
+        <div className="card" key={g.id}>
+          <h3>{g.label}</h3>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {g.members.length === 0 && <span className="meta">No one assigned yet.</span>}
+            {g.members.map((m) => (
+              <span key={m.id} className="tag tag-draft" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {m.user.name}
+                <button
+                  type="button"
+                  onClick={() => api(`/api/sod-groups/${g.id}/members/${m.user.id}`, 'DELETE')}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, fontWeight: 700 }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <select
+            value=""
+            onChange={(e) => e.target.value && api(`/api/sod-groups/${g.id}/members`, 'POST', { userId: e.target.value })}
+          >
+            <option value="">+ Add a person…</option>
+            {users
+              .filter((u) => !g.members.some((m) => m.user.id === u.id))
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+          </select>
+        </div>
+      ))}
+    </div>
+  );
+}

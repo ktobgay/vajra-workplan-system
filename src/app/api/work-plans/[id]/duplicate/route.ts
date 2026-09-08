@@ -1,0 +1,141 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { getSodGroupForDate } from '@/lib/sod';
+
+/**
+ * Most days the work is unfinished and simply carries into the next day
+ * with a few tweaks — this clones a Work Plan (all 4 agenda sections,
+ * attendees) and its paired Work Distribution (groups, workers, tools) onto
+ * a new date, so the head/SOD only has to edit what actually changed
+ * instead of re-typing everything.
+ */
+export async function POST(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  const role = (session?.user as any)?.role;
+  const userId = (session?.user as any)?.id;
+  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+    return NextResponse.json({ error: 'Only Admin or Director can duplicate a Work Plan.' }, { status: 403 });
+  }
+
+  const { meetingDate, sodDate } = await req.json();
+  if (!meetingDate) return NextResponse.json({ error: 'meetingDate is required' }, { status: 400 });
+  const resolvedDate = new Date(meetingDate);
+
+  const source = await prisma.workPlan.findUnique({
+    where: { id: params.id },
+    include: {
+      attendees: { orderBy: { order: 'asc' } },
+      entries: { orderBy: { order: 'asc' } },
+      workDistribution: {
+        include: {
+          groups: {
+            orderBy: { order: 'asc' },
+            include: {
+              workers: { orderBy: { order: 'asc' } },
+              tools: { orderBy: { order: 'asc' } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!source) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  const newPlan = await prisma.workPlan.create({
+    data: {
+      projectName: source.projectName,
+      meetingDate: resolvedDate,
+      startTime: source.startTime,
+      endTime: source.endTime,
+      venue: source.venue,
+    },
+  });
+
+  // SOD is rotation-based on *today* (whoever is actually duplicating this
+  // plan right now), not on the new plan's future work date — same reasoning
+  // as the regular create route. sodDate is the browser's local "today".
+  const sodLookupDate = sodDate ? new Date(sodDate) : new Date();
+  const sodGroup = await getSodGroupForDate(sodLookupDate);
+  if (sodGroup && sodGroup.members.length > 0) {
+    await prisma.workPlanSod.createMany({
+      data: sodGroup.members.map((m) => ({ workPlanId: newPlan.id, userId: m.userId })),
+      skipDuplicates: true,
+    });
+  }
+
+  if (source.attendees.length > 0) {
+    await prisma.attendee.createMany({
+      data: source.attendees.map((a, i) => ({
+        workPlanId: newPlan.id,
+        name: a.name,
+        designation: a.designation,
+        userId: a.userId,
+        order: i,
+      })),
+    });
+  }
+
+  const entryIdMap = new Map<string, string>();
+  for (const e of source.entries) {
+    const newEntry = await prisma.sectionEntry.create({
+      data: {
+        workPlanId: newPlan.id,
+        section: e.section,
+        order: e.order,
+        orgNodeId: e.orgNodeId,
+        topic: e.topic,
+        topicId: e.topicId,
+        discussionPoints: e.discussionPoints,
+        manpowerLines: e.manpowerLines,
+        actionResponsible: e.actionResponsible,
+        createdByUserId: userId,
+      },
+    });
+    entryIdMap.set(e.id, newEntry.id);
+  }
+
+  const newDistribution = await prisma.workDistribution.create({
+    data: {
+      projectName: source.projectName,
+      distributionDate: resolvedDate,
+      workPlanId: newPlan.id,
+    },
+  });
+
+  if (source.workDistribution) {
+    for (const g of source.workDistribution.groups) {
+      const newGroup = await prisma.workDistributionGroup.create({
+        data: {
+          workDistributionId: newDistribution.id,
+          order: g.order,
+          orgNodeId: g.orgNodeId,
+          siteLocation: g.siteLocation,
+          driverVehicleId: g.driverVehicleId,
+          remarks: g.remarks,
+          sourceEntryId: g.sourceEntryId ? entryIdMap.get(g.sourceEntryId) || null : null,
+          createdByUserId: userId,
+        },
+      });
+      if (g.workers.length > 0) {
+        await prisma.workDistributionWorker.createMany({
+          data: g.workers.map((w) => ({
+            groupId: newGroup.id,
+            workDistributionId: newDistribution.id,
+            workerId: w.workerId,
+            onLeave: false,
+            order: w.order,
+          })),
+        });
+      }
+      if (g.tools.length > 0) {
+        await prisma.workDistributionGroupTool.createMany({
+          data: g.tools.map((t) => ({ groupId: newGroup.id, toolId: t.toolId, order: t.order })),
+        });
+      }
+    }
+  }
+
+  return NextResponse.json(newPlan, { status: 201 });
+}

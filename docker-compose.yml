@@ -1,0 +1,33 @@
+version: '3.9'
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vajra
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme_db_password}
+      POSTGRES_DB: vajra_workplans
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - '5434:5432' # host port 5434 (not 5432) to avoid clashing with a locally-installed Postgres; remove this line entirely in production if Postgres shouldn't be reachable externally
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://vajra:${DB_PASSWORD:-changeme_db_password}@db:5432/vajra_workplans
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set a random 32+ char secret in .env}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-it.officer@vajrabuilders.bt}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-ChangeMe@123}
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./public/branding:/app/public/branding # so a logo swap doesn't require a rebuild
+
+volumes:
+  db_data:

@@ -1,0 +1,1017 @@
+'use client';
+
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
+import { Combobox } from '@/components/Combobox';
+
+type OrgNode = { id: string; name: string; type: string };
+type DriverRow = { id: string; driverName: string; vehicle: string | null };
+type WorkerRow = { id: string; name: string; nationality: string; designation: string; onLongLeave: boolean };
+type ToolOption = {
+  id: string;
+  name: string;
+  quantity: number | null;
+  checkedOutCount: number;
+  orgNode: { id: string; name: string } | null;
+};
+
+type PlanEntry = {
+  id: string;
+  section: string;
+  topic: string | null;
+  discussionPoints: string[];
+  manpowerLines: string[];
+  orgNode: { id: string; name: string } | null;
+};
+
+type GroupWorker = {
+  id: string;
+  onLeave: boolean;
+  wage: number | null;
+  otCount: number | null;
+  halfDay: boolean;
+  requisitionId: string | null;
+  requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
+  worker: { id: string; name: string; nationality: string; designation: string };
+};
+type GroupTool = { id: string; returned: boolean; quantityUsed: number; rate: number | null; tool: ToolOption };
+type Group = {
+  id: string;
+  orgNode: OrgNode;
+  siteLocation: string;
+  remarks: string[];
+  outOfArea: boolean;
+  driverVehicle: DriverRow | null;
+  createdBy: { id: string; name: string } | null;
+  workers: GroupWorker[];
+  tools: GroupTool[];
+  sourceEntry: { id: string; manpowerLines: string[]; topicId: string | null } | null;
+};
+
+type Dist = {
+  id: string;
+  projectName: string;
+  distributionDate: string;
+  status: 'DRAFT' | 'PUBLISHED';
+  compiledByUserId: string | null;
+  compiledBy: { id: string; name: string } | null;
+  workPlan: { id: string; meetingDate: string } | null;
+  groups: Group[];
+};
+
+function money(n: number) {
+  return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function workerExpenseAmount(w: GroupWorker): number | null {
+  if (w.wage == null) return null;
+  return w.wage * ((w.halfDay ? 0.5 : 1) + (w.otCount ?? 0));
+}
+
+function toolExpenseAmount(t: GroupTool): number | null {
+  if (t.rate == null) return null;
+  return t.quantityUsed * t.rate;
+}
+
+function parseManpowerLine(line: string): { label: string; count: number } | null {
+  const m = /^(.*?)\s*\((\d+)\)\s*$/.exec(line.trim());
+  if (!m) return null;
+  return { label: m[1].trim(), count: parseInt(m[2], 10) };
+}
+
+function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
+  return (required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[]).map(({ label, count }) => {
+    const added = workers.filter((w) => w.worker.designation.trim().toLowerCase() === label.trim().toLowerCase()).length;
+    return { label, count, added, outstanding: Math.max(count - added, 0) };
+  });
+}
+
+function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = useState('');
+  return (
+    <div>
+      {values.map((v, i) => (
+        <div className="bullet-input-row" key={i}>
+          <input
+            value={v}
+            onChange={(e) => {
+              const next = [...values];
+              next[i] = e.target.value;
+              onChange(next);
+            }}
+          />
+          <button type="button" className="icon-btn" onClick={() => onChange(values.filter((_, idx) => idx !== i))}>
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="bullet-input-row">
+        <input
+          value={draft}
+          placeholder="Add a line, press Enter"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && draft.trim()) {
+              e.preventDefault();
+              onChange([...values, draft.trim()]);
+              setDraft('');
+            }
+          }}
+          onBlur={() => {
+            if (draft.trim()) {
+              onChange([...values, draft.trim()]);
+              setDraft('');
+            }
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function WorkDistributionDetailPage({ params }: { params: { id: string } }) {
+  const router = useRouter();
+  const { data: session } = useSession();
+  const [dist, setDist] = useState<Dist | null>(null);
+  const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
+  const [planEntries, setPlanEntries] = useState<PlanEntry[]>([]);
+  const [orgTree, setOrgTree] = useState<any[]>([]);
+  const [toolOptions, setToolOptions] = useState<ToolOption[]>([]);
+  const [error, setError] = useState('');
+  const colorMap = useMemo(() => buildOrgColorMap(orgTree), [orgTree]);
+
+  const userId = (session?.user as any)?.id;
+  const role = (session?.user as any)?.role;
+  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+  const locked = dist?.status === 'PUBLISHED';
+  const canPublish = isAdminOrDirector || dist?.compiledByUserId === userId;
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/work-distributions/${params.id}`);
+    if (res.ok) setDist(await res.json());
+  }, [params.id]);
+
+  // Shared across every group's tool picker so checked-out-quantity stays
+  // accurate everywhere — a per-form fetch-on-mount goes stale the moment any
+  // group (including this one) claims or returns a tool, since nothing tells
+  // an already-mounted picker to refetch.
+  const loadToolOptions = useCallback(async () => {
+    const res = await fetch('/api/tools-equipment?activeOnly=1');
+    if (res.ok) setToolOptions(await res.json());
+  }, []);
+
+  useEffect(() => {
+    load();
+    loadToolOptions();
+    fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
+    fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
+  }, [load, loadToolOptions]);
+
+  useEffect(() => {
+    if (!dist?.workPlan?.id) return;
+    fetch(`/api/work-plans/${dist.workPlan.id}`)
+      .then((r) => r.json())
+      .then((plan) => setPlanEntries(Array.isArray(plan?.entries) ? plan.entries : []));
+  }, [dist?.workPlan?.id]);
+
+  async function api(url: string, method: string, body?: any) {
+    setError('');
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Something went wrong.');
+      return null;
+    }
+    await Promise.all([load(), loadToolOptions()]);
+    return res.json();
+  }
+
+  if (!dist) return <p>Loading…</p>;
+
+  const myNodeIds = new Set(myNodes.map((n) => n.id));
+  const usedEntryIds = new Set(dist.groups.map((g) => g.sourceEntry?.id).filter(Boolean));
+  const availableEntries = planEntries.filter(
+    (e) => e.section === 'WORK_DISTRIBUTION' && e.orgNode && myNodeIds.has(e.orgNode.id) && !usedEntryIds.has(e.id)
+  );
+  // A worker can only be dispatched to one group per day — exclude anyone
+  // already assigned anywhere else in this distribution, not just this group.
+  const workerIdsUsedInDistribution = new Set(dist.groups.flatMap((g) => g.workers.map((w) => w.worker.id)));
+
+  // Continuous Sl.No numbering across the whole document — unaffected by the
+  // same-Topic clustering below, each group keeps its own printed-roster
+  // numbering exactly as before.
+  let runningSlNo = 0;
+  const groupsWithSlNos = dist.groups.map((g) => {
+    const start = runningSlNo + 1;
+    runningSlNo += Math.max(g.workers.length, 1);
+    return { group: g, start };
+  });
+
+  // Two (or more) units can pick the exact same Project Topic in Agenda 2
+  // (see the shared Project/Topic model), each creating their own separate
+  // WorkDistributionGroup — same site, different unit, own manpower/tools/OT
+  // fully independent per head. On screen those used to render as fully
+  // separate top-level cards repeating the same site name; cluster them by
+  // shared topicId so they show under one combined heading instead, while
+  // each unit's own sub-card stays exactly as independently editable as
+  // before. Only real Topic-linked groups (topicId set) are ever clustered —
+  // legacy free-text entries (topicId null) never auto-merge on text
+  // coincidence, always render standalone.
+  const clusters: { key: string; siteLocation: string; items: { group: Group; start: number }[] }[] = [];
+  const clusterByTopicId = new Map<string, (typeof clusters)[number]>();
+  for (const item of groupsWithSlNos) {
+    const topicId = item.group.sourceEntry?.topicId;
+    if (topicId) {
+      let cluster = clusterByTopicId.get(topicId);
+      if (!cluster) {
+        cluster = { key: `topic-${topicId}`, siteLocation: item.group.siteLocation, items: [] };
+        clusterByTopicId.set(topicId, cluster);
+        clusters.push(cluster);
+      }
+      cluster.items.push(item);
+    } else {
+      clusters.push({ key: `group-${item.group.id}`, siteLocation: item.group.siteLocation, items: [item] });
+    }
+  }
+
+  return (
+    <div>
+      <div className="top-actions">
+        <div>
+          <h1>
+            {dist.projectName} —{' '}
+            {new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
+              new Date(dist.distributionDate)
+            )}
+          </h1>
+          <span className={`tag ${dist.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{dist.status}</span>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {dist.workPlan && (
+            <a className="btn btn-secondary" href={`/work-plans/${dist.workPlan.id}`}>
+              ← Work Plan for this day
+            </a>
+          )}
+          <a className="btn btn-secondary" href={`/api/work-distributions/${dist.id}/pdf`} target="_blank" rel="noreferrer">
+            Export PDF
+          </a>
+          <a className="btn btn-secondary" href={`/work-report/${dist.id}`}>
+            Work Report for this day →
+          </a>
+          {canPublish && (
+            <button
+              className="btn btn-gold"
+              onClick={() => api(`/api/work-distributions/${dist.id}/publish`, 'POST', { status: locked ? 'DRAFT' : 'PUBLISHED' })}
+            >
+              {locked ? 'Reopen for editing' : 'Publish & Lock'}
+            </button>
+          )}
+          {isAdminOrDirector && (
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                if (!confirm('Delete this Work Distribution permanently? This cannot be undone.')) return;
+                const res = await fetch(`/api/work-distributions/${dist.id}`, { method: 'DELETE' });
+                if (res.ok) router.push('/work-distributions');
+                else setError('Failed to delete this roster.');
+              }}
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>
+          {error}
+        </div>
+      )}
+
+      {dist.compiledBy && (
+        <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Compiled by: {dist.compiledBy.name}</p>
+      )}
+
+      {groupsWithSlNos.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No groups yet.</p>}
+
+      {clusters.map((cluster) => {
+        const cards = cluster.items.map(({ group, start }) => (
+          <GroupCard
+            key={group.id}
+            group={group}
+            startSlNo={start}
+            locked={locked}
+            color={colorMap[group.orgNode.id]}
+            canEdit={myNodeIds.has(group.orgNode.id)}
+            canEditPayFor={(w) =>
+              isAdminOrDirector || (w.requisitionId ? myNodeIds.has(w.requisition?.targetOrgNodeId || '') : myNodeIds.has(group.orgNode.id))
+            }
+            hideSiteHeading={cluster.items.length > 1}
+            usedInDistributionIds={workerIdsUsedInDistribution}
+            toolOptions={toolOptions}
+            onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
+            onToggleOutOfArea={(outOfArea) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { outOfArea })}
+            onAddWorker={(workerId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers`, 'POST', { workerId })}
+            onToggleLeave={(rowId, onLeave) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { onLeave })
+            }
+            onRemoveWorker={(rowId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'DELETE')}
+            onUpdateWorkerExpense={(rowId, data) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', data)
+            }
+            onAddTool={(toolId, quantityUsed) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityUsed })}
+            onRemoveTool={(rowId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'DELETE')}
+            onToggleToolReturned={(rowId, returned) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { returned })
+            }
+            onUpdateToolQuantity={(rowId, quantityUsed) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { quantityUsed })
+            }
+            onUpdateToolRate={(rowId, rate) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { rate })}
+          />
+        ));
+
+        if (cluster.items.length === 1) return cards;
+
+        return (
+          <div className="card" key={cluster.key} style={{ paddingTop: 12 }}>
+            <h3 style={{ marginTop: 0 }}>
+              {cluster.siteLocation} <span className="meta">— shared by {cluster.items.length} units</span>
+            </h3>
+            {cards}
+          </div>
+        );
+      })}
+
+      {!locked && (
+        <AddGroupForm
+          entries={availableEntries}
+          onAdd={(v) => api(`/api/work-distributions/${dist.id}/groups`, 'POST', v)}
+        />
+      )}
+      {!locked && myNodes.length === 0 && (
+        <p className="locked-note">
+          You are not assigned as head of any unit/section. Ask Admin to assign you under "Org Chart & Heads" if
+          this is incorrect.
+        </p>
+      )}
+
+      <div className="card">
+        <p className="locked-note" style={{ margin: 0 }}>
+          Daily Work Report export, General &amp; Administrative Costs, Inventory Expense, and Capital Expenditure
+          have moved to their own{' '}
+          <a href={`/work-report/${dist.id}`} style={{ textDecoration: 'underline' }}>
+            Work Report
+          </a>{' '}
+          page for this day.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ManpowerChecklist({ required, workers }: { required: string[]; workers: GroupWorker[] }) {
+  const progress = computeManpowerProgress(required, workers);
+  if (progress.length === 0) return null;
+
+  return (
+    <div style={{ margin: '8px 0' }}>
+      <div className="meta" style={{ marginBottom: 4 }}>
+        Manpower required:
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {progress.map(({ label, count, added, outstanding }, i) => (
+          <span
+            key={i}
+            className="tag"
+            style={{
+              background: outstanding === 0 ? 'var(--color-neutral-sand)' : '#fdf0ee',
+              color: outstanding === 0 ? 'var(--color-primary-brown)' : '#b03434',
+            }}
+          >
+            {label}: {added}/{count}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GroupCard({
+  group,
+  startSlNo,
+  locked,
+  color,
+  canEdit,
+  canEditPayFor,
+  hideSiteHeading,
+  usedInDistributionIds,
+  toolOptions,
+  onDeleteGroup,
+  onToggleOutOfArea,
+  onAddWorker,
+  onToggleLeave,
+  onRemoveWorker,
+  onUpdateWorkerExpense,
+  onAddTool,
+  onRemoveTool,
+  onToggleToolReturned,
+  onUpdateToolQuantity,
+  onUpdateToolRate,
+}: {
+  group: Group;
+  startSlNo: number;
+  locked: boolean;
+  color?: string;
+  canEdit: boolean;
+  // A worker dispatched here via a Manpower Requisition is still paid by
+  // their own dispatching unit — this may return false for some rows even
+  // when `canEdit` (the group's own head) is true.
+  canEditPayFor: (w: GroupWorker) => boolean;
+  hideSiteHeading?: boolean;
+  usedInDistributionIds: Set<string>;
+  toolOptions: ToolOption[];
+  onDeleteGroup: () => void;
+  onToggleOutOfArea: (outOfArea: boolean) => void;
+  onAddWorker: (workerId: string) => void;
+  onToggleLeave: (rowId: string, onLeave: boolean) => void;
+  onRemoveWorker: (rowId: string) => void;
+  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otCount?: string; halfDay?: boolean }) => void;
+  onAddTool: (toolId: string, quantityUsed: number) => void;
+  onRemoveTool: (rowId: string) => void;
+  onToggleToolReturned: (rowId: string, returned: boolean) => void;
+  onUpdateToolQuantity: (rowId: string, quantityUsed: number) => void;
+  onUpdateToolRate: (rowId: string, rate: string) => void;
+}) {
+  const driverLabel = group.driverVehicle
+    ? `${group.driverVehicle.driverName}${group.driverVehicle.vehicle ? ` (${group.driverVehicle.vehicle})` : ''}`
+    : '--NA--';
+  const headerStyle = color ? { background: color, color: readableTextColor(color) } : undefined;
+
+  return (
+    <div className="node-block" style={color ? { borderLeftColor: color } : undefined}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <h4>
+            {color && (
+              <span
+                title="Section color"
+                style={{
+                  display: 'inline-block',
+                  width: 10,
+                  height: 10,
+                  borderRadius: '50%',
+                  background: color,
+                  marginRight: 7,
+                }}
+              />
+            )}
+            {hideSiteHeading ? group.orgNode.name : (
+              <>
+                {group.siteLocation} <span className="meta">— {group.orgNode.name}</span>
+              </>
+            )}
+            {group.outOfArea && (
+              <span className="tag tag-draft" style={{ marginLeft: 8, fontSize: 11 }}>
+                Out of area
+              </span>
+            )}
+          </h4>
+          <div className="meta">
+            Driver &amp; Vehicle: {driverLabel}
+            {group.createdBy && ` · Filled by ${group.createdBy.name}`}
+          </div>
+        </div>
+        {!locked && canEdit && (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className="icon-btn"
+              onClick={() => onToggleOutOfArea(!group.outOfArea)}
+              title={group.outOfArea ? 'Mark as local (not out of area)' : 'Mark as out of area (meals/lodging provided)'}
+            >
+              {group.outOfArea ? '🏠' : '🚌'}
+            </button>
+            <button className="icon-btn" onClick={onDeleteGroup} title="Delete this group">
+              ×
+            </button>
+          </div>
+        )}
+      </div>
+
+      {group.remarks.length > 0 && (
+        <ul>
+          {group.remarks.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+
+      {group.sourceEntry && <ManpowerChecklist required={group.sourceEntry.manpowerLines} workers={group.workers} />}
+
+      <table className="plan-table" style={{ marginTop: 10 }}>
+        <thead>
+          <tr>
+            <th style={{ width: 60, ...headerStyle }}>Sl.No</th>
+            <th style={headerStyle}>Name</th>
+            <th style={headerStyle}>National</th>
+            <th style={headerStyle}>Designation</th>
+            <th style={headerStyle}>Wage</th>
+            <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">Half Day</th>
+            <th style={headerStyle} title="Number of separate OT turns this worker did today">OT</th>
+            <th style={headerStyle}>Amount</th>
+            {!locked && canEdit && <th style={headerStyle}></th>}
+          </tr>
+        </thead>
+        <tbody>
+          {group.workers.map((w, i) => {
+            const amount = workerExpenseAmount(w);
+            const canEditPay = canEditPayFor(w);
+            return (
+              <tr key={w.id} style={w.onLeave ? { color: '#c0392b' } : undefined}>
+                <td>{startSlNo + i}</td>
+                <td>
+                  {w.worker.name}
+                  {w.requisition && (
+                    <div className="meta" title="Dispatched here via a Manpower Requisition — wage/OT/half-day stay controlled by their own unit">
+                      from {w.requisition.targetOrgNode.name}
+                    </div>
+                  )}
+                </td>
+                <td>{w.worker.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National'}</td>
+                <td>{w.worker.designation}</td>
+                <td>
+                  {!locked && canEditPay ? (
+                    <input
+                      type="number"
+                      min={0}
+                      defaultValue={w.wage ?? ''}
+                      key={`${w.id}-wage-${w.wage}`}
+                      onBlur={(e) => onUpdateWorkerExpense(w.id, { wage: e.target.value })}
+                      style={{ width: 75 }}
+                    />
+                  ) : (
+                    w.wage != null ? money(w.wage) : '—'
+                  )}
+                </td>
+                <td>
+                  {!locked && canEditPay ? (
+                    <input
+                      type="checkbox"
+                      checked={w.halfDay}
+                      onChange={(e) => onUpdateWorkerExpense(w.id, { halfDay: e.target.checked })}
+                    />
+                  ) : w.halfDay ? (
+                    'Half'
+                  ) : (
+                    'Full'
+                  )}
+                </td>
+                <td>
+                  {!locked && canEditPay ? (
+                    <input
+                      type="number"
+                      min={0}
+                      defaultValue={w.otCount ?? ''}
+                      key={`${w.id}-ot-${w.otCount}`}
+                      onBlur={(e) => onUpdateWorkerExpense(w.id, { otCount: e.target.value })}
+                      style={{ width: 55 }}
+                    />
+                  ) : (
+                    w.otCount ?? 0
+                  )}
+                </td>
+                <td>{amount != null ? money(amount) : '—'}</td>
+                {!locked && canEdit && (
+                  <td style={{ display: 'flex', gap: 6 }}>
+                    <button className="icon-btn" title={w.onLeave ? 'Mark present' : 'Mark on leave'} onClick={() => onToggleLeave(w.id, !w.onLeave)}>
+                      {w.onLeave ? '✓' : '⏸'}
+                    </button>
+                    <button className="icon-btn" title="Remove" onClick={() => onRemoveWorker(w.id)}>
+                      ×
+                    </button>
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+          {group.workers.length === 0 && (
+            <tr>
+              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+                No workers added yet.
+              </td>
+            </tr>
+          )}
+          {group.workers.length > 0 && (
+            <tr style={{ fontWeight: 700 }}>
+              <td colSpan={3}>Manpower Expense</td>
+              <td>{group.workers.filter((w) => !w.onLeave).length} working</td>
+              <td colSpan={3}></td>
+              <td>
+                {money(
+                  group.workers
+                    .filter((w) => !w.onLeave)
+                    .reduce((sum, w) => sum + (workerExpenseAmount(w) ?? 0), 0)
+                )}
+              </td>
+              {!locked && canEdit && <td></td>}
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      {!locked && canEdit && (
+        <AddWorkerForm
+          orgNodeId={group.orgNode.id}
+          existingIds={[...usedInDistributionIds]}
+          neededLabels={computeManpowerProgress(group.sourceEntry?.manpowerLines || [], group.workers)
+            .filter((p) => p.outstanding > 0)
+            .map((p) => p.label)}
+          onAdd={onAddWorker}
+        />
+      )}
+
+      <div style={{ marginTop: 14 }}>
+        <div className="meta" style={{ marginBottom: 4 }}>
+          Tools &amp; Equipment (Materials Expense):
+        </div>
+        {group.tools.length === 0 && (locked || !canEdit) && <span className="meta">None added.</span>}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {group.tools.map((t) => {
+            const amount = toolExpenseAmount(t);
+            return (
+              <div
+                key={t.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '6px 10px',
+                  background: 'var(--bg-page)',
+                  borderRadius: 8,
+                  opacity: t.returned ? 0.6 : 1,
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {t.tool.name}
+                  {!locked && canEdit ? (
+                    <input
+                      type="number"
+                      min={1}
+                      defaultValue={t.quantityUsed}
+                      key={`${t.id}-${t.quantityUsed}`}
+                      onBlur={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        if (v > 0 && v !== t.quantityUsed) onUpdateToolQuantity(t.id, v);
+                      }}
+                      title="Quantity used — increase to claim more of this tool's remaining stock"
+                      style={{ width: 55 }}
+                    />
+                  ) : (
+                    t.quantityUsed > 1 && ` × ${t.quantityUsed}`
+                  )}
+                  {!locked && canEdit ? (
+                    <input
+                      type="number"
+                      min={0}
+                      defaultValue={t.rate ?? ''}
+                      key={`${t.id}-rate-${t.rate}`}
+                      onBlur={(e) => onUpdateToolRate(t.id, e.target.value)}
+                      title="Rate per unit used"
+                      placeholder="Rate"
+                      style={{ width: 70 }}
+                    />
+                  ) : (
+                    t.rate != null && <span className="meta">@ {money(t.rate)}</span>
+                  )}
+                  {amount != null && <span className="meta">= {money(amount)}</span>}
+                </span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  {canEdit && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={t.returned}
+                        onChange={(e) => onToggleToolReturned(t.id, e.target.checked)}
+                      />
+                      Returned
+                    </label>
+                  )}
+                  {!locked && canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveTool(t.id)}
+                      className="icon-btn"
+                      title="Remove"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        {!locked && canEdit && (
+          <AddToolForm options={toolOptions} existingIds={group.tools.map((t) => t.tool.id)} onAdd={onAddTool} />
+        )}
+        {group.tools.length > 0 && (
+          <div className="meta" style={{ marginTop: 6, fontWeight: 700 }}>
+            Materials Expense Total: {money(group.tools.reduce((sum, t) => sum + (toolExpenseAmount(t) ?? 0), 0))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AddToolForm({
+  options,
+  existingIds,
+  onAdd,
+}: {
+  options: ToolOption[];
+  existingIds: string[];
+  onAdd: (toolId: string, quantityUsed: number) => void;
+}) {
+  const [storeId, setStoreId] = useState('');
+  const [toolId, setToolId] = useState('');
+  const [qty, setQty] = useState('1');
+
+  // A tool with a quantity cap is unavailable once every unit is checked out
+  // (not yet marked returned) — tools with no quantity set stay unrestricted.
+  const remaining = (o: ToolOption) => (o.quantity != null ? o.quantity - o.checkedOutCount : null);
+  const available = options.filter((o) => !existingIds.includes(o.id) && remaining(o) !== 0);
+  const selected = available.find((o) => o.id === toolId);
+  const maxQty = selected ? remaining(selected) : null;
+
+  // Pick which store you're drawing from first (Store & Procurement Section
+  // has several real stores — Central, T&E, Product, Safety, Mechanical —
+  // each with its own separate tools/equipment list), then the tool picker
+  // only shows that store's own items — not one long list of everything.
+  const stores = Array.from(new Map(available.filter((o) => o.orgNode).map((o) => [o.orgNode!.id, o.orgNode!])).values());
+  stores.sort((a, b) => a.name.localeCompare(b.name));
+  const availableForStore = storeId ? available.filter((o) => o.orgNode?.id === storeId) : [];
+
+  return (
+    <div className="bullet-input-row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+      <select
+        value={storeId}
+        onChange={(e) => {
+          setStoreId(e.target.value);
+          setToolId('');
+          setQty('1');
+        }}
+        style={{ width: 180 }}
+      >
+        <option value="">— Select store/unit… —</option>
+        {stores.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      {storeId && (
+        <Combobox
+          sections={[{ label: '', options: availableForStore }]}
+          value={toolId}
+          onSelect={(id) => {
+            setToolId(id);
+            setQty('1');
+          }}
+          getLabel={(o) => `${o.name}${o.quantity != null ? ` (${remaining(o)} of ${o.quantity} available)` : ''}`}
+          getSearchText={(o) => o.name}
+          placeholder="Search or select a tool/equipment…"
+          emptyText="No tool/equipment matches that search."
+        />
+      )}
+      {selected && (
+        <input
+          type="number"
+          min={1}
+          max={maxQty ?? undefined}
+          value={qty}
+          onChange={(e) => setQty(e.target.value)}
+          title="Quantity to check out"
+          style={{ width: 60 }}
+        />
+      )}
+      <button
+        className="btn btn-secondary"
+        type="button"
+        disabled={!toolId || !qty || Number(qty) < 1 || (maxQty != null && Number(qty) > maxQty)}
+        onClick={() => {
+          onAdd(toolId, Number(qty) || 1);
+          setToolId('');
+          setQty('1');
+        }}
+      >
+        Add
+      </button>
+      {options.length === 0 && (
+        <span className="meta" style={{ padding: '9px 0' }}>
+          No tools/equipment set up yet — add some under Master Data.
+        </span>
+      )}
+      {options.length > 0 && stores.length === 0 && (
+        <span className="meta" style={{ padding: '9px 0' }}>
+          Every tool/equipment is either already in this group or fully checked out elsewhere.
+        </span>
+      )}
+      {storeId && availableForStore.length === 0 && (
+        <span className="meta" style={{ padding: '9px 0' }}>
+          Nothing available from this store right now.
+        </span>
+      )}
+    </div>
+  );
+}
+
+function AddWorkerForm({
+  orgNodeId,
+  existingIds,
+  neededLabels,
+  onAdd,
+}: {
+  orgNodeId: string;
+  existingIds: string[];
+  neededLabels: string[];
+  onAdd: (workerId: string) => void;
+}) {
+  const [options, setOptions] = useState<WorkerRow[]>([]);
+  const [workerId, setWorkerId] = useState('');
+
+  useEffect(() => {
+    fetch(`/api/workers?orgNodeId=${orgNodeId}&activeOnly=1`)
+      .then((r) => r.json())
+      .then((d) => setOptions(Array.isArray(d) ? d : []));
+  }, [orgNodeId]);
+
+  const natLabel = (o: WorkerRow) => (o.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
+  // Long-leave workers aren't dispatchable — keep them out of the picker entirely.
+  const available = options.filter((o) => !existingIds.includes(o.id) && !o.onLongLeave);
+
+  const isNeeded = (o: WorkerRow) => neededLabels.some((label) => o.designation.trim().toLowerCase() === label.trim().toLowerCase());
+  const neededWorkers = available.filter(isNeeded);
+  const otherWorkers = available.filter((o) => !isNeeded(o));
+  const optionLabel = (o: WorkerRow) => `${o.name} — ${natLabel(o)}, ${o.designation}`;
+  const searchText = (o: WorkerRow) => `${o.name} ${o.designation} ${natLabel(o)}`;
+
+  return (
+    <div className="bullet-input-row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+      <Combobox
+        sections={[
+          { label: 'Needed for this group', options: neededWorkers },
+          { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
+        ]}
+        value={workerId}
+        onSelect={setWorkerId}
+        getLabel={optionLabel}
+        getSearchText={searchText}
+        placeholder="Search or select a worker…"
+        emptyText="No worker matches that search."
+      />
+      <button
+        className="btn btn-primary"
+        type="button"
+        disabled={!workerId}
+        onClick={() => {
+          onAdd(workerId);
+          setWorkerId('');
+        }}
+      >
+        Add worker
+      </button>
+      {options.length === 0 && (
+        <span className="meta" style={{ padding: '9px 0' }}>
+          No workers set up for this unit yet — add some under Master Data.
+        </span>
+      )}
+      {options.length > 0 && available.length === 0 && (
+        <span className="meta" style={{ padding: '9px 0' }}>
+          Every worker for this unit is already assigned somewhere today.
+        </span>
+      )}
+    </div>
+  );
+}
+
+function AddGroupForm({ entries, onAdd }: { entries: PlanEntry[]; onAdd: (v: any) => void }) {
+  const [entryId, setEntryId] = useState('');
+  const [drivers, setDrivers] = useState<DriverRow[]>([]);
+  const [driverVehicleId, setDriverVehicleId] = useState('');
+  const [outOfArea, setOutOfArea] = useState(false);
+
+  useEffect(() => {
+    if (entryId && !entries.find((e) => e.id === entryId)) setEntryId('');
+  }, [entries, entryId]);
+
+  const selected = entries.find((e) => e.id === entryId) || null;
+
+  useEffect(() => {
+    if (!selected?.orgNode?.id) {
+      setDrivers([]);
+      return;
+    }
+    fetch(`/api/drivers?orgNodeId=${selected.orgNode.id}&activeOnly=1`)
+      .then((r) => r.json())
+      .then((d) => setDrivers(Array.isArray(d) ? d : []));
+  }, [selected?.orgNode?.id]);
+
+  return (
+    <div className="card">
+      <h3>Add a group from my Agenda 2 entries</h3>
+      {entries.length === 0 ? (
+        <p className="locked-note">
+          No Agenda 2 entries available to pull from yet — go to the paired Work Plan and fill in your
+          unit/section's Agenda 2 row first, then come back here to dispatch workers for it.
+        </p>
+      ) : (
+        <>
+          <div className="field">
+            <label>Work Plan Agenda 2 Entry</label>
+            <select value={entryId} onChange={(e) => setEntryId(e.target.value)}>
+              <option value="">— Select an entry —</option>
+              {entries.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.topic ? `${e.topic} — ` : ''}{e.orgNode?.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selected && (
+            <div className="node-block" style={{ background: 'var(--bg-page)' }}>
+              <div className="meta">Site Location (from Work Plan)</div>
+              <strong>{selected.topic || <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(blank)</span>}</strong>
+              {selected.discussionPoints.length > 0 && (
+                <>
+                  <div className="meta" style={{ marginTop: 8 }}>
+                    Remarks (from Work Plan Discussion)
+                  </div>
+                  <ul>
+                    {selected.discussionPoints.map((d, i) => (
+                      <li key={i}>{d}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {selected.manpowerLines.length > 0 && (
+                <>
+                  <div className="meta" style={{ marginTop: 8 }}>
+                    Manpower Required
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {selected.manpowerLines.map((m, i) => (
+                      <span key={i} className="tag tag-draft">
+                        {m}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="field">
+            <label>Driver Name &amp; Vehicle</label>
+            <select value={driverVehicleId} onChange={(e) => setDriverVehicleId(e.target.value)} disabled={!selected}>
+              <option value="">--NA--</option>
+              {drivers.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.driverName}
+                  {d.vehicle ? ` (${d.vehicle})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '4px 0 10px' }}>
+            <input type="checkbox" checked={outOfArea} onChange={(e) => setOutOfArea(e.target.checked)} />
+            Out of area (workers provided meals/lodging)
+          </label>
+
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={!entryId}
+            onClick={() => {
+              onAdd({ sourceEntryId: entryId, driverVehicleId: driverVehicleId || null, outOfArea });
+              setEntryId('');
+              setDriverVehicleId('');
+              setOutOfArea(false);
+            }}
+          >
+            Add group
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

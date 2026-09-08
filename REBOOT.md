@@ -1,0 +1,1320 @@
+# REBOOT.md — Vajra Work Plan System session context
+
+This file exists so a fresh Claude session (no memory of the prior conversation) can resume
+exactly where this one left off, without re-reading the whole codebase from scratch.
+
+---
+
+## Project Goal
+
+Vajra InfraTech Pte. Ltd. (a construction company; the app's own UI and page metadata previously
+said "Vajra Builders" — that was a hardcoded mismatch, corrected this session against the real
+`BrandSettings.companyName`) previously ran their daily "Work Plan" meeting minutes and "Work
+Distribution" worker-dispatch roster through Google Drive / Word / Excel templates. This project
+("Vajra Work Plan System") replaces that with a Next.js + Postgres web app: role-based filling
+driven by an org chart (division → section → unit, each with head(s) who fill their own rows), a
+weekly-rotating Supervisor-on-Duty (SOD) schedule, company-wide master data lists (workers,
+drivers, manpower types, tools & equipment), a Tools & Equipment checkout/return tracking
+workflow, one-click PDF export that reproduces the original template layouts, an auto-computed
+"Daily Work Report" (Sections A–F expenditure), a per-worker/per-tool **Daily Manpower &
+Materials Expense** captured right on the dispatch roster, a **Weekly Expense Dashboard** for
+Admin/Director, standalone **Vehicle Engagement** and **Maintenance Report** logs for the
+Mechanical unit, and — new this session — a **shared Project/Topic model** so several units can
+each contribute their own row to the same real-world site/topic instead of every head typing a
+disconnected free-text label. The two core daily documents (Work Plan and Work Distribution) are
+paired 1:1 per day and share data (Agenda 2 entries feed Work Distribution groups directly, live —
+not a snapshot).
+
+The app was picked up as an **already-existing, partially-built product** and has now been through
+many long sessions of feature additions and fixes, driven entirely by the real end user (the
+company's IT person/admin, Kuenzang Tobgay — the real ADMIN account) actively using and testing
+the app in parallel with these changes on his own machine, with real employee/org data in the
+database throughout. **This session was unusually large** — it removed an entire recently-built
+module, added four new modules, fixed a real, actively-affecting timezone bug, and finished with a
+full restructuring of how Agenda 2's core "what site, whose responsibility" concept works
+company-wide.
+
+---
+
+## Architecture & Key Context
+
+### Key lib files (business logic / helpers)
+- **`src/lib/org.ts`** — the permission core. `canUserFillNode(user, orgNodeId)`, `getOrgTree()`,
+  `getNodesUserCanFill`, `getGroupOrgNodeId` — all unchanged from prior sessions. Name-lookup
+  permission helpers, now **4 instances**, all the identical fragile shape
+  (`prisma.orgNode.findFirst({where:{name:'Exact Name'}})` then delegate to `canUserFillNode` —
+  silently stops granting anyone but Admin/Director if that real org node is ever renamed):
+  - `isStoreProcurementHead` → `"Store & Procurement Section"`.
+  - `isConstructionSafetySupervisionHead` → `"Construction & Safety Supervision"`.
+  - `isMechanicalHead` → `"Mechanical"` — now also governs the new Vehicle Engagement /
+    Maintenance Report module (`/vehicle-engagement`), not just Daily Work Report Section F.
+  - `canManageProjectsAndTopics` *(new this session)* → a **narrower** grant than the other three:
+    Admin only (**Director explicitly excluded**, confirmed decision — same asymmetry as Daily
+    Work Report Section D) plus the head of any of 3 named top-level divisions
+    (`PROJECT_TOPIC_MANAGER_DIVISIONS`: `"Project Coordinator (Documentation & Reporting)"`,
+    `"Project Engineer (Project Execution)"`, `"HR & Admin Head (Support & Administrative)"` — a
+    4th real division, `"R&D Lead (Innovation & Development Activities)"`, is deliberately *not*
+    included). Governs who can add to the new Project/Topic lists (see Data Model).
+- **`src/lib/sod.ts`** — SOD weekly rotation math (`getSodGroupForDate`) unchanged. What changed
+  this session is **which date gets passed to it**: creating or duplicating a Work Plan now
+  resolves SOD from *today* (the actual moment of filling it in, sent by the client as `sodDate`,
+  the browser's own local "today") rather than from the plan's own (usually future) work date —
+  see Decision 50.
+- **`src/lib/format.ts`** — `formatTime12h` unchanged. **`toLocalISODate(d)`** *(new this
+  session)* — the fix for a real, actively-manifesting timezone bug (see Gotchas): reads a Date's
+  own local year/month/day instead of `date.toISOString().slice(0,10)`, which silently shifts the
+  calendar day backward in any positive-UTC-offset timezone (Bhutan/India) whenever the source
+  Date was built from local midnight or an early-morning instant. Use this **everywhere** a
+  client-side "today" or a chosen local calendar date is serialized to send to an API — never
+  `toISOString()` for that purpose.
+- **`src/lib/orgColors.ts`**, **`src/lib/piuRoles.ts`**, **`src/lib/standingWorkAssignments.ts`** —
+  unchanged this session.
+- **`src/lib/weeklyExpense.ts`** *(new this session)* — the Weekly Expense Dashboard's
+  computation, entirely live/computed, nothing stored. `mondayOf(d)` (UTC-anchored — do **not**
+  confuse with the client-side, locally-anchored `mondayOf` used in `dashboard/page.tsx` for
+  display; they must agree on the same calendar Monday via `toLocalISODate`, or you reproduce the
+  exact timezone bug this session found and fixed). `getWeeklyExpenseTree(weekStart, weekEnd)` —
+  pulls every Work Distribution group in range, computes each group's labour cost
+  (`wage × (1 + otCount)`, non-leave workers only) and material cost (`quantityUsed × rate` over
+  checked-out tools), groups rows by `(orgNodeId, siteLocation, description)` summed for the week,
+  then walks the org tree building `ownRows`/`ownTotal`/`rollupTotal` per node and **prunes**
+  branches with nothing to show. `getExpenseTrend(lastWeekStart, numWeeks)` — same per-week
+  computation repeated over prior weeks for the trend chart.
+- **`src/lib/pdf-template.ts`** (Work Plan) — unchanged structurally; font stack now leads with
+  `'EB Garamond', Garamond` (best-effort, see Gotchas — headless Chromium has no embedded font and
+  probably doesn't have Garamond installed, so this gracefully falls back to Times New
+  Roman/Georgia exactly as before unless the server happens to have it). Footer note corrected to
+  "Vajra InfraTech".
+- **`src/lib/pdf-template-distribution.ts`** — same Garamond font-stack change. The trailing
+  unassigned-workers section is now **three separate blocks in this order**: regular unassigned
+  workers → unassigned **driver/operator** workers (`Worker.isDriver = true`, from Master Data
+  Workers — **not** the separate Drivers & Vehicles list, a real correction this session) → every
+  unassigned worker on long-term leave (driver or not), always last. The driver/operator block
+  merges Site Location + Work Description + **Materials & Equipment** (3 columns) into one
+  "Responsible for any site locals" cell (`colspan="3"`).
+- **`src/lib/pdf-template-daily-report.ts`** — Garamond font-stack change. Section A's amount
+  formula changed from raw `Worker.dailyWage` to `wage × (1 + otCount)` (see Data Model) — the
+  `ReportWorker` type was removed, workers now carry `wage`/`otCount` directly. Section F is no
+  longer built from freeform `VehicleExpenditureEntry` rows entered on the Work Distribution page
+  — it's computed by the `daily-report` route from `VehicleEngagementRecord` rows sharing that
+  report's date (see Vehicle Engagement below); `VehicleExpenditureRow`'s shape (`label, kmHr,
+  rate, work`) is unchanged, just populated differently.
+- **`src/lib/auth.ts`**, **`src/lib/prisma.ts`** — unchanged.
+
+### Key pages (`src/app/**/page.tsx`)
+- **`work-distributions/[id]/page.tsx`** — still the most-touched file across sessions. Each
+  `GroupCard`'s worker table now has **Wage**, **OT**, **Amount** columns (wage pre-filled from
+  `Worker.dailyWage` on add, `OT` is a *count* of separate overtime turns that day — not a
+  yes/no — Amount = `wage × (1 + otCount)`), with a "Manpower Expense" subtotal row. The Tools &
+  Equipment list gained an editable **Rate** input (pre-filled from `ToolEquipment.rate`) and a
+  computed Amount, with a "Materials Expense Total". The tool picker (`AddToolForm`) no longer
+  fetches its own options on mount — that went stale the instant any group (including its own)
+  claimed or returned a tool; the tools list is now fetched once at the page level and refreshed
+  after every mutation, shared by every group's picker (a real, reported bug this session — see
+  Gotchas). Section F's editable card is gone, replaced by a small pointer card linking to
+  `/vehicle-engagement` (see below). `AddWorkerForm` already sent `orgNodeId` to `/api/workers` —
+  that filter is now honored server-side (see Manpower Type scoping).
+- **`work-plans/[id]/page.tsx`** — Agenda 2's "Topic / Section" free-text input is gone. `Add
+  entry`/edit now use `ProjectTopicPicker` — two chained `<select>`s (Project, then that Project's
+  Topics) reading the new shared list (see Data Model). Unit/Section auto-attaches (no dropdown at
+  all) when the filling user is responsible for exactly one node; a dropdown (already scoped to
+  just their own nodes) still appears for the rare multi-node head. The Attendees `<ol>` is now a
+  2-column CSS grid (was one long narrow column with a lot of dead space on wide screens). "Filled
+  by" on every agenda entry now re-attributes to whoever most recently *edited* it, not just
+  whoever created it (`createdByUserId` is reset on every PATCH that actually changes something).
+- **`work-plans/new/page.tsx`** — "Date of Meeting" relabeled **"Work Date (the day this plan
+  covers)"**, defaults to **tomorrow** (not today) since that's what's actually being planned for.
+  SOD is resolved from *today* regardless of that date (see Decision 50).
+- **`users/page.tsx`** — added a search field (filters by name/email, client-side).
+- **`master-data/page.tsx`** — Manpower Types tab gained a **Scope** column (which org node a
+  manpower type belongs to; blank = shared company-wide — `ManpowerType.orgNodeId` existed since
+  an earlier session but was vestigial/unused until now). New **"Projects & Topics"** tab, gated
+  by `canManageProjectsAndTopics` (not the page's usual Admin/Director-only gate) — two-column UI:
+  pick/add a Project on the left, manage that Project's Topics on the right.
+- **`dashboard/page.tsx`** *(new this session)* — the Weekly Expense Dashboard, Admin/Director
+  only. Week picker (prev/this/next, Monday-anchored). 3 stat tiles (Total/Labour/Material). 4
+  hand-built inline-SVG charts, no chart library: an 8-week trend line with hover tooltip, a
+  Labour-vs-Material split bar, a horizontal bar chart of spend by top-level division (colored via
+  the existing `buildOrgColorMap`/`colorForName` — **deliberately kept the existing brand section
+  colors even though 2 of the 7 fail the dataviz skill's strict colorblind-safety check on their
+  own**, for visual consistency with the rest of the app; every bar is still directly labeled with
+  its name and amount, so identity never relies on color alone — a disclosed tradeoff, not an
+  oversight), and a ranked Top Spending Sites list. Below the charts: the full **Weekly Expense
+  Statement**, a collapsible division→section→unit tree (from `getWeeklyExpenseTree`) with a
+  per-unit line-item table and a Total row.
+- **`vehicle-engagement/page.tsx`** *(new this session, whole new module)* — see below.
+- **`login/page.tsx`** *(redesigned this session)* — full-bleed animated dark gradient background
+  with the company vajra emblem as a large, slow-breathing blurred watermark (`.login-backdrop`,
+  `position: fixed`), a glassmorphic sign-in card on top, Garamond throughout, "Vajra InfraTech"
+  branding. Real gotcha hit and fixed: the backdrop's `z-index: -1` initially sank it *below* the
+  page's own base background paint instead of just behind the card — `position: relative` on the
+  parent creates a local stacking context, and a negative z-index inside one goes behind
+  everything in that context, not just its siblings. Fixed by using `z-index: 0` on the backdrop
+  and keeping the card at `z-index: 1` — see Gotchas.
+- `org/page.tsx`, `settings/branding/page.tsx`, `tool-checkouts/page.tsx`, `account/page.tsx` —
+  unchanged this session.
+
+### TopNav (`src/components/TopNav.tsx`)
+Nav items, in order: Daily Work Plans, Work Distribution (all signed-in users) → Tool Checkouts
+(if Admin/Director or heads Store & Procurement Section) → **Vehicle Engagement** *(new)* (if
+Admin/Director or `isMechanicalHead`) → **Dashboard** *(new)* (if Admin/Director) → Admin submenu
+dropdown (`role === 'ADMIN'` only, not DIRECTOR — still unresolved, see Open Questions). **Weekly
+Records is gone** (whole module removed this session, see below). User box unchanged.
+
+### Removed this session: the Weekly Manpower & Materials Records module
+The module documented in the previous version of this file (a separate, weekly, per-org-unit
+manpower/materials cost tracker with its own reference lists) was **removed entirely** on explicit
+request — schema (6 models: `UnitSiteProject`, `UnitWorkDescription`, `WeeklyManpowerWorkItem`,
+`WeeklyManpowerLine`, `WeeklyMaterialWorkItem`, `WeeklyMaterialLine`), all `/api/weekly-records/**`
+routes, the `/weekly-records` page, and its nav link. **Real entered data was lost** (3 work
+descriptions, 1 manpower work item with 11 worker lines, 1 material item) — confirmed with the
+user via a `prisma db push` data-loss preview before running `--accept-data-loss`; he'd already
+explicitly asked for full removal, so this was expected, not accidental. It was immediately
+replaced by the Daily Manpower & Materials Expense feature below, which captures the same kind of
+cost data but live, on the Work Distribution roster itself instead of as a disconnected weekly
+form.
+
+### Daily Manpower & Materials Expense (replaces Weekly Records — lives on Work Distribution)
+Not a separate module — just new fields directly on the existing per-group worker/tool rows on
+`work-distributions/[id]/page.tsx`, so cost is captured the moment a head is already dispatching
+workers/checking out tools, with zero extra data entry.
+- **Manpower**: `WorkDistributionWorker.wage` (pre-filled from `Worker.dailyWage` when a worker is
+  added to a group, stays editable) and `.otCount` (a **count** of separate overtime turns that
+  worker did that day — confirmed explicitly not a boolean, since a worker can OT more than once).
+  Amount = `wage × (1 + otCount)`, computed on read, feeding both the group's own subtotal and
+  Daily Work Report Section A.
+- **Materials**: `WorkDistributionGroupTool.rate` (pre-filled from `ToolEquipment.rate` on
+  checkout, stays editable per occasion since a rented item's rate can vary). Amount =
+  `quantityUsed × rate`, computed on read. Auto-pulled from the same Tools & Equipment already
+  checked out — no separate materials list.
+- **Backfill note**: 119 pre-existing `WorkDistributionWorker` rows (dispatched before this
+  feature shipped) had `wage = null` since a new column has nothing to retroactively populate —
+  backfilled 116 of them from `Worker.dailyWage` via a one-time script; 3 stayed null because those
+  3 workers themselves have no `dailyWage` set in Master Data (same "missing wage" footnote
+  behavior Section A already had). **Lesson**: adding a "prefill on create" field never
+  retroactively fixes existing rows — always check/backfill separately.
+
+### Vehicle Engagement & Maintenance Report (`/vehicle-engagement`, new module this session)
+A dedicated menu, gated to Admin/Director or `isMechanicalHead`, decoupled from the daily Work
+Plan/Work Distribution cycle (works independent of whether a roster exists for that date). Two
+tabs on one page:
+- **Engagement tab** — `VehicleEngagementRecord`: date, site (free text + autocomplete from
+  previously used sites), vehicle (picked from `DriverVehicle` Master Data — **not**
+  `Worker.isDriver`, a distinct decision from the unassigned-drivers PDF fix above, confirmed
+  separately), Km/Hr, rate (pre-filled from `DriverVehicle.rate`, new field this session), work
+  executed. Amount = `kmHr × rate`. Month view with a running total and a Site-wise Total
+  breakdown. **This is now the single source for Daily Work Report Section F** — the old
+  freeform, per-Work-Distribution `VehicleExpenditureEntry` model was dropped (8 real historical
+  rows lost — freeform fleet-type-name entries like "JCB excavator" with no reliable mapping to a
+  specific real vehicle, confirmed via a data-loss preview before proceeding, same as Weekly
+  Records above). The `daily-report` route now reads whichever `VehicleEngagementRecord`s share
+  that report's date (by date match, not a stored FK — same "live" spirit as everything else).
+- **Maintenance tab** — `MaintenanceRecord` (date, site, vehicle, `dayWorkDetail`/`overtimeDetail`
+  as free-text bullet arrays) holding `MaintenanceLabourLine` (worker, regularHours, otHours,
+  dayWage pre-filled from `Worker.dailyWage`) and `MaintenanceMaterialLine` (tool from Tools &
+  Equipment, qty, unit/rate pre-filled from the tool, remarks) underneath — same "work item +
+  lines" shape used elsewhere. **Labour amount = `dayWage × (regularHours/8 + otHours/5)`** —
+  confirmed rule: 8 regular hours *or* 5 OT hours each earn one full day's wage, same wage rate for
+  both. This was checked against the source spreadsheet's own "OT rate" column first and found
+  **inconsistent** (sometimes equal to day rate, sometimes exactly 0.625× it, no real pattern) —
+  the user's plain-English rule was taken as authoritative over that stale/messy legacy data,
+  not the other way around. Material amount = `qty × rate`, same as Engagement.
+
+### The shared Project/Topic model (new this session — the biggest single change)
+Agenda 2's "Topic / Section" used to be free text typed fresh by whichever head filled it in, so a
+site like "New carpentry shed" effectively belonged to whoever typed it first — a second unit
+(e.g. Electrical) had no way to attach their own contribution to the *same* site. Confirmed via
+plan-mode clarifying questions that the real workflow is: a small group manages a shared list of
+**Projects** (e.g. "VCSC-2"), and under each Project, a shared list of **Topics/Sections** (e.g.
+"New carpentry shed"); *any* unit head then picks an existing Project + Topic and adds their own
+Discussion/Action-Responsibility/Manpower-Required under it — several units can share the exact
+same Topic.
+- **Data model**: two new models, `Project` (name, active, order) and `Topic` (projectId, name,
+  active, order — cascade-deleted with its Project). `SectionEntry` gets a new nullable
+  `topicId`/`linkedTopic` — **only meaningful for `WORK_DISTRIBUTION` (Agenda 2) entries**;
+  Agenda 1/3/4 keep using the existing plain-text `topic` field untouched, same "only meaningful
+  for this section" precedent as `orgNodeId`. **No forced migration** — the 15 real pre-existing
+  Agenda 2 entries keep their free-text `topic` exactly as-is (`topicId` stays null for them);
+  only new entries use the Project/Topic picker.
+  - **Live-derive, not migrate**: same established pattern as `siteLocation` deriving from
+    `sourceEntry.topic` — extended one hop further. Whenever `topicId` is set, the *displayed*
+    topic always reflects the linked Topic's **current** name, computed at read time in 5 places
+    (Work Plan GET + PDF, Work Distribution GET + PDF, daily-report), not stored. Renaming a Topic
+    updates everywhere it's used, live, with zero writes to `SectionEntry` — verified against real
+    data this session (created a real Topic, attached two entries from different real units,
+    renamed the Topic, confirmed both entries' displayed topic updated with zero direct writes).
+- **Who can manage the lists**: `canManageProjectsAndTopics` (see org.ts above) — Admin only,
+  Director explicitly excluded, plus the 3 named division heads. New `/api/projects` and
+  `/api/topics` routes (soft-deactivate via `active: false` on delete, not hard delete, since a
+  Project/Topic may already be referenced by real entries).
+- **Org node auto-attach**: a head responsible for exactly one node no longer sees a Unit/Section
+  dropdown at all when filling Agenda 2 — it's silently used. A head responsible for more than one
+  (confirmed this was *already* correctly scoped to just their own nodes, just always shown as a
+  dropdown regardless of count) still sees the dropdown.
+- **Manpower Type scoping, reactivated**: `ManpowerType.orgNodeId` has existed since Master Data
+  was made company-wide in an earlier session but was completely vestigial/ignored. Now wired up
+  end-to-end: the Master Data UI exposes a Scope picker, `/api/manpower-types` GET filters by it
+  when given (`orgNodeId` match OR unscoped/shared), and — the actual mechanism that makes "only
+  Carpenters show up for the Civil unit head" work — `/api/workers` GET filters to Workers whose
+  `designation` matches a manpower-type label scoped to the requested org node (or an unscoped
+  one). **Verified zero regression before shipping**: checked that all 145 real active workers'
+  designations exactly match some existing `ManpowerType.label` (they did), and that all 44 real
+  manpower types were currently unscoped (they were) — so this filter is a complete no-op today
+  until someone actually scopes a type to a specific unit, confirmed by direct query before
+  deploying, not assumed.
+
+---
+
+## Data model (`prisma/schema.prisma`) — changes this session only
+
+*(Everything not listed here is unchanged from prior sessions.)*
+
+**Removed**: `UnitSiteProject`, `UnitWorkDescription`, `WeeklyManpowerWorkItem`,
+`WeeklyManpowerLine`, `WeeklyMaterialWorkItem`, `WeeklyMaterialLine` (Weekly Records module),
+`VehicleExpenditureEntry` (superseded by `VehicleEngagementRecord`).
+
+**Changed**:
+- `DriverVehicle` — `+ rate Float?` (fixed hire rate, feeds Vehicle Engagement).
+- `WorkDistributionWorker` — `+ wage Float?`, `+ otCount Float? @default(0)`.
+- `WorkDistributionGroupTool` — `+ rate Float?`.
+- `ManpowerType` — `orgNodeId` (pre-existing column) is now genuinely read/write, not vestigial.
+- `SectionEntry` — `+ topicId String?`, `+ linkedTopic Topic?` relation. `topic: String?` kept,
+  now only the *fallback/legacy* value for Agenda 2 (pre-Topic-model entries) and the *only* value
+  for Agenda 1/3/4.
+- `WorkDistribution` — `vehicleExpenditureEntries` relation removed (model dropped).
+
+**New models**:
+```
+VehicleEngagementRecord — id, date, driverVehicleId, site, kmHr?, rate?, workExecuted?,
+                           createdByUserId?, order
+MaintenanceRecord       — id, date, site, driverVehicleId, dayWorkDetail String[],
+                           overtimeDetail String[], createdByUserId?, order
+MaintenanceLabourLine   — id, recordId, workerId, regularHours?, otHours?, dayWage?, order
+MaintenanceMaterialLine — id, recordId, toolId, qty?, unit?, rate?, remarks?, order
+Project                 — id, name, active, order
+Topic                   — id, projectId, name, active, order
+```
+
+---
+
+## Reused patterns worth knowing (new/extended this session)
+
+- **Live-derive from a linked record, not a snapshot** — the single most-repeated pattern this
+  session. Already established for `WorkDistributionGroup.siteLocation`/`remarks` deriving from
+  `sourceEntry`; extended this session to: an `Attendee` linked to a `User` always shows that
+  user's *current* name/designation; an agenda entry's "Filled by" re-attributes to whoever most
+  recently *edited* it (not just created it); an Agenda 2 entry's displayed topic always reflects
+  its linked `Topic`'s current name. Whenever a field is "picked from a list but stored as a
+  snapshot," ask whether it should instead live-derive — it usually should, and the fix is always
+  the same shape: compute the effective display value at read time from the live relation, never
+  write the copy back except as an initial default.
+- **Rename-cascade for legacy free-text fields** — `ManpowerType` label renames now cascade to
+  `Worker.designation` (exact-text match) and to **DRAFT-only** Work Plan `manpowerLines` entries
+  (regex exact-match on the picker's own `"Label (N)"` format, so anything hand-edited away from
+  that format is safely left alone). Deliberately does **not** touch Published plans — those are
+  locked, finalized records. Different from live-derive above because there's no real FK to derive
+  from (manpowerLines are still plain bullet text) — this is a one-time propagate-on-rename instead.
+- **`toLocalISODate()` over `toISOString().slice(0,10)`, always, for a client-local date** — see
+  `src/lib/format.ts` above. This bug class is not hypothetical: it caused a real, reported "wrong
+  week showing on the dashboard" bug this session, traced to exactly this mistake compounding with
+  the server's own Monday-detection logic. Audit any `.toISOString().slice(0, 10)` call — if the
+  Date being sliced was built via local `Date` methods (`new Date()`, `setDate`, `setHours(0,0,0,0)`,
+  etc.) rather than genuinely UTC-anchored (`Date.UTC(...)` or parsed from a `"YYYY-MM-DD"`
+  string), it has this bug.
+- **Verify a filter is a no-op before shipping it** — before wiring up the Manpower Type→worker
+  filter, directly queried whether any real data would actually be *affected* by turning it on
+  (zero types scoped, 100% of worker designations already match some type) — confirmed it was safe
+  to ship as a pure no-op today, rather than assuming. Same discipline as prior sessions' "verify a
+  formula/example against real data before building it."
+- **Section-color-coding**, **`Combobox<T>`**, **"editable in place" freeform-list pattern**,
+  **client-bundle-safety** (duplicate small constants across the client/server boundary) — all
+  unchanged, still the load-bearing conventions for any new UI in this app.
+
+---
+
+## Confirmed Decisions — 1–41 from prior sessions (see git history/prior REBOOT versions for exact
+wording), 42+ this session
+
+42. **Weekly Records removed completely**, including real entered data — explicit request,
+    data-loss confirmed and accepted before running the migration.
+43. **Daily Manpower Expense lives on Work Distribution, not a separate module.** OT is a *count*
+    of separate turns, not a boolean. Amount = `wage × (1 + otCount)`, same wage rate for base and
+    every OT turn.
+44. **Daily Materials Expense auto-pulls from Tools & Equipment already checked out** to the
+    group — not a freeform entry list. Amount = `quantityUsed × rate`.
+45. **Weekly Expense Dashboard: company-wide, organized by the org tree (not a per-node picker),
+    on-screen only (no PDF export), Admin/Director only.** Rows summed per site+description for
+    the week.
+46. **Vehicle Engagement is its own dedicated menu**, Mechanical-unit-head-only, decoupled from
+    the daily Work Distribution roster. Vehicles picked from the Drivers & Vehicles master list
+    (not `Worker.isDriver`). Feeds Daily Work Report Section F automatically, replacing the old
+    freeform per-roster entry (8 real rows lost, no reliable migration path).
+47. **Maintenance Report lives as a second tab on the same Vehicle Engagement page.** Labour
+    amount = `dayWage × (regularHours/8 + otHours/5)` — explicitly not the source spreadsheet's
+    own (confirmed inconsistent) per-person OT-rate column.
+48. **"Filled by" always credits the most recent editor, not the original creator** — re-attribute
+    `createdByUserId` on every edit that changes something.
+49. **Attendee display always reflects the linked User's current name/designation**, not a
+    creation-time snapshot.
+50. **A new Work Plan's date defaults to tomorrow (the day being planned for); SOD is always
+    resolved from today (the actual day of filling it in), decoupled from that date.** Same fix
+    applied to "Duplicate to a new date."
+51. **The company's real name is "Vajra InfraTech Pte. Ltd."**, per live `BrandSettings` —
+    "Vajra Builders" hardcoded in several UI spots was a pre-existing mismatch, corrected
+    everywhere it appeared.
+52. **All fonts, site-wide, are Garamond** (EB Garamond, self-hosted via `next/font/google`) —
+    best-effort only in PDF exports (server has no guaranteed Garamond install, gracefully falls
+    back to the prior Times New Roman/Georgia).
+53. **Unassigned-drivers PDF block sources from `Worker.isDriver` (Master Data Workers), not the
+    Drivers & Vehicles list** — corrected after comparing against a real reference screenshot.
+    Positioned before the long-leave block; Site Location + Work Description + Materials &
+    Equipment merge into one cell.
+54. **Agenda 2's Topic/Section becomes a shared, managed Project→Topic list** so multiple units
+    can each contribute their own row under the same real-world site/topic — see the dedicated
+    section above for the full shape. Managed by Admin only (Director excluded) + 3 named division
+    heads. Org node auto-attaches for single-node heads. Manpower Types get real org-node scoping,
+    filtering the Work Distribution worker-picker.
+
+---
+
+## Completed Steps
+
+Phases 1–16 are prior-session work (see the Decisions numbering above and prior REBOOT versions
+for what they covered — Phase 16 was the original build of Weekly Records, since removed this
+session). **Phase 17 onward is this session.**
+
+### Phase 17 — Weekly Records removed, Daily Manpower & Materials Expense built in its place
+Schema/routes/page/nav for Weekly Records deleted (real data loss confirmed and accepted). New
+`wage`/`otCount` on `WorkDistributionWorker` and `rate` on `WorkDistributionGroupTool`, prefilled
+on add/checkout, editable after. Daily Work Report Section A switched to the new formula. 116 of
+119 pre-existing dispatched-worker rows backfilled from `Worker.dailyWage` via a one-time script.
+
+### Phase 18 — Tools & Equipment picker staleness bug fixed
+`AddToolForm`'s own-mount-only fetch (reported live bug: remaining quantity never updated after a
+checkout, in the same group or any other) replaced with a page-level shared `toolOptions` state,
+refreshed after every mutation.
+
+### Phase 19 — Weekly Expense Dashboard built
+New `src/lib/weeklyExpense.ts`, `/api/reports/weekly-expense`, `dashboard/page.tsx` — stat tiles,
+4 hand-built inline-SVG charts (dataviz skill followed; the org-section color palette used for one
+chart deliberately kept despite 2/7 colors failing the skill's strict colorblind-safety check, for
+brand consistency — every mark still direct-labeled), and the full collapsible Weekly Expense
+Statement tree.
+
+### Phase 20 — Odoo 19 CE migration build brief (research/planning artifact, not app code)
+Wrote and delivered `ODOO_BUILD_BRIEF.md` — a comprehensive brief for a *separate*, parallel-
+evaluation rebuild of this whole system in Odoo 19 Community Edition, per explicit request. Not
+part of this codebase; a standalone deliverable for a future/other session to act on if the user
+chooses. Flags the Enterprise-only Dashboards/Spreadsheet constraint, the permission-escalation
+logic, and every business-rule quirk worth preserving.
+
+### Phase 21 — Vehicle Engagement + Maintenance Report module built
+New `DriverVehicle.rate`, `VehicleEngagementRecord`, `MaintenanceRecord`/`Line` models;
+`/vehicle-engagement` page (2 tabs); old `VehicleExpenditureEntry` dropped (8 real rows lost, no
+reliable migration) and Daily Work Report Section F re-pointed at the new date-matched source.
+
+### Phase 22 — Four reported bugs fixed
+Attendees 2-column grid layout; Attendee/User live-derive; Users page search field; Manpower Type
+rename-cascade to Worker designations and DRAFT-plan manpower lines.
+
+### Phase 23 — SOD/date-assignment bug fixed
+New Work Plan date defaults to tomorrow; SOD resolution decoupled to always use today, in both
+create and duplicate flows, via a client-sent `sodDate`.
+
+### Phase 24 — Timezone bug found and fixed (dashboard showing the wrong week)
+Root-caused to `toISOString().slice(0,10)` on locally-built dates; added `toLocalISODate()` and
+applied it everywhere the same latent bug existed (dashboard, vehicle-engagement, the just-shipped
+Phase 23 SOD-date fix itself).
+
+### Phase 25 — Unassigned-drivers PDF block corrected + "Filled by" re-attribution
+Switched from Drivers & Vehicles master data to `Worker.isDriver`, matched a real reference
+screenshot exactly; reordered before long-leave; merged 3 columns. Agenda-entry "Filled by" now
+re-attributes on every edit.
+
+### Phase 26 — Login page redesign + Garamond + company-name correction
+Full-bleed animated background using the real logo, glassmorphic card (real `z-index`
+stacking-context bug hit and fixed along the way). "Vajra Builders" → "Vajra InfraTech" everywhere
+it was hardcoded, once the real `BrandSettings.companyName` was checked and found to already say
+InfraTech. Garamond applied app-wide via `next/font/google`, best-effort in PDF templates.
+
+### Phase 27 — Shared Project/Topic model (largest single change this session)
+Full plan-mode pass (clarifying questions asked and confirmed before any code, per the established
+practice from earlier sessions' Weekly Records build) — new `Project`/`Topic` models,
+`canManageProjectsAndTopics` permission helper, new API routes, `ProjectTopicPicker` UI, org-node
+auto-attach for single-node heads, `ManpowerType.orgNodeId` reactivated end-to-end including the
+Work Distribution worker-picker filter. Verified end-to-end against real data: two real org units
+sharing one real Topic, a rename propagating live with zero direct writes, the worker-picker
+filter proven to be a safe no-op today (100% designation match rate, zero types currently scoped)
+before shipping it.
+
+### Verification performed (this session, same discipline as before)
+`npx tsc --noEmit` after every batch. Every schema push previewed for data-loss warnings before
+`--accept-data-loss` (two real, deliberate uses this session: Weekly Records' 5 tables, Vehicle
+Expenditure's 8 rows — both confirmed with the user first). Throwaway Prisma scripts
+(`zz-verify-*.ts`, `zz-check-*.ts`, always deleted immediately after, real data confirmed
+untouched via a final row-count sweep) used constantly, including for real-money-formula
+correctness (wage×(1+OT), qty×rate, dayWage×(regularHours/8+otHours/5)) and for the Project/Topic
+live-derive/rollup logic. Browser verification (via `preview_start` + `javascript_tool`, logging in
+via a direct `fetch('/api/auth/callback/credentials')` call rather than fighting flaky
+coordinate-based clicks — see Gotchas) used for every UI-facing change, including a full live
+run-through of the Civil+Electrical-share-one-Topic scenario against real org units.
+
+---
+
+## Phase 28 (new session) — Manpower Type multi-scope + cross-unit Manpower Requisitions
+
+Two independent features, both schema + API + UI, both verified live against real production data
+(this session, 2026-09-02).
+
+**Manpower Type Scope is now multi-select.** `ManpowerType.orgNodeId` (single scalar FK) became
+`ManpowerType.orgNodes OrgNode[]` (implicit many-to-many) — a type can now belong to more than one
+division/section/unit at once (empty = still shared company-wide, unchanged semantics). Real data
+migration handled carefully: **30 of 44 real manpower types were already scoped** (the user had
+been actively using the single-scope feature since last session — REBOOT's prior claim of "all 44
+unscoped" was stale, caught by re-querying before touching anything). Backed up all 30
+`{id, orgNodeId}` pairs to a throwaway JSON file, ran `prisma db push --accept-data-loss` (drops
+the old scalar column, adds the m2m join table), then reconnected all 30 via a one-time script,
+verified 30/30 restored, deleted the throwaway scripts. `/api/manpower-types` (GET/POST),
+`/api/manpower-types/[id]` (PATCH), and `/api/workers` (GET's scoping filter) all updated to the
+`orgNodes: { some/none }` relation-filter shape. Master Data's Scope column UI replaced with a new
+`MultiNodeSelect` checkbox-dropdown component — **had to fix a real clipping bug live**: the
+column lives inside `.table-scroll` (`overflow-x: auto`), which clips any ordinary
+absolutely-positioned popover; fixed by rendering the open dropdown through a `createPortal` into
+`document.body`, positioned `fixed` from the trigger button's `getBoundingClientRect()`, escaping
+the scroll container's clip entirely. Verified live: opened the dropdown, multi-selected
+Civil+Electrical on a real manpower type, confirmed it persisted via reload, then reverted the test
+change back to its original single-scope value via direct API call so no test data was left in the
+real database.
+
+**New: cross-unit Manpower Requisitions.** A unit head can now ask another unit for workers of a
+given manpower type/quantity directly from their own Agenda 2 (WORK_DISTRIBUTION) entry — e.g.
+Civil requisitions 3 Welders from Electrical. Confirmed via plan-mode-style clarifying questions
+before coding (same established practice as the Project/Topic build): fulfillment **actually
+dispatches named workers** (not just a commitment count) straight onto the requesting unit's real
+Work Distribution roster for that day; requisitions are managed on a **new dedicated
+`/manpower-requisitions` page** (not inline on Work Distribution); requisitions are **structured**
+(Manpower Type + quantity only, no free-text); and status is **fully computed live**
+(PENDING / PARTIALLY_FULFILLED / FULFILLED) from how many workers have actually been dispatched
+against the requested quantity — no separate stored status field, same live-derive philosophy as
+the rest of this app.
+- **New models**: `ManpowerRequisition` (sectionEntryId, targetOrgNodeId, manpowerTypeId +
+  `manpowerLabel` snapshot, quantity, createdByUserId) — the *requesting* unit is never stored
+  redundantly, it's always read live off `sectionEntry.orgNode`. `WorkDistributionWorker` gained
+  `+ requisitionId String?` tagging which dispatched-worker rows came from a fulfillment rather
+  than the group's own head adding them directly.
+- **New API routes**: `/api/manpower-requisitions` (GET all — same "one company-wide list, client
+  splits by role" pattern as `/api/tool-checkouts`; POST — create, same permission as editing the
+  source Agenda 2 entry, blocks requisitioning from your own unit), `/api/manpower-requisitions/[id]`
+  (DELETE — cancel, requesting head only, only while still unfulfilled),
+  `/api/manpower-requisitions/[id]/fulfill` (POST — dispatch a named worker; target unit's head
+  only; auto-creates the requesting unit's `WorkDistributionGroup` on demand if it doesn't exist
+  yet yet, same derive-from-entry shape as the existing groups POST route),
+  `/api/manpower-requisitions/[id]/fulfill/[workerRowId]` (DELETE — undo one fulfillment; either
+  side's head may undo, same "either party can act" precedent as Tools & Equipment checkouts).
+- **UI**: `work-plans/[id]/page.tsx` gained a `RequisitionPanel` inside `EntryEditForm` (Agenda 2
+  only) — add/cancel are immediate API calls, not staged behind the entry's own Save button, which
+  turned out to matter: verified live that a legacy pre-Topic-model entry (one of the 15 flagged in
+  Next Steps below) has its Save button permanently disabled until migrated to a Project/Topic, and
+  a requisition still needs to work on entries like that. Read-only `EntryList` view also shows
+  each entry's requisitions with live status. New `/manpower-requisitions` page: two lists
+  ("Requisitions to my unit(s)" / "My unit(s)' outgoing requisitions", split client-side using
+  `/api/org/my-nodes`, same pattern as `TopNav`'s per-unit-head nav gating), each row showing the
+  topic, both units, status, dispatched-worker names, and the relevant action (Dispatch via a
+  worker `Combobox` scoped to the target unit / Cancel). New "Manpower Requisitions" nav link,
+  unconditionally visible (unlike the role-gated nav items) since any signed-in user could be
+  either side of a requisition.
+- **Verified live, end-to-end, against real production data**: opened a real DRAFT Work Plan
+  (01/09/2026, 22 attendees, 16 real entries), added a real requisition (Carpenter ×1, Fabrication
+  & Production Section → Electrical) to a real Agenda 2 entry, confirmed it appeared on both the
+  entry's read-only card and `/manpower-requisitions`' incoming/outgoing lists, fulfilled it via
+  direct API call (UI worker-`Combobox` interaction hit the same known coordinate/DOM-event
+  flakiness noted in prior sessions' Gotchas — fell back to the already-established
+  direct-`fetch`-as-the-logged-in-session technique instead of fighting it) with a real Electrical
+  worker (Sithar Dorji, Welder), confirmed the dispatched worker actually landed on the real
+  `WorkDistributionGroup`'s roster (`wage` prefilled to 600, `requisitionId` tagged correctly)
+  alongside the group's 3 pre-existing real workers, then fully undid the fulfillment and cancelled
+  the requisition, and did a final row-count sweep confirming the group's roster and the
+  requisitions list were both back to their exact pre-test state — zero real data left behind.
+
+## Phase 29 (same session) — same-Topic Agenda 2 entries AND Work Distribution groups now both
+## show as one combined card
+
+Real bug the user found live while testing Phase 27/28's Project/Topic feature: two units picking
+the identical shared Topic in Agenda 2 (e.g. Civil + Electrical both on "New Carpentry Shed") each
+correctly create their own separate `SectionEntry` and, later, their own separate
+`WorkDistributionGroup` (by design — Decision 54), but both the Work Plan's Agenda 2 list **and**
+the Work Distribution roster page rendered these as fully separate top-level cards, each repeating
+the site/topic name, reading as an accidental duplicate rather than two units sharing one real site.
+First pass (via clarifying questions) scoped this to the Work Distribution page only; the user then
+showed the *same* screenshot again from the Work Plan's Agenda 2 page, making clear the Agenda 2
+list needed the identical treatment too — implemented as a same-session follow-up, no separate
+scoping round this time. A third follow-up in the same session extended the exact same combining to
+**both PDF exports** too (explicitly requested that time, screenshots of both printed tables
+included) — see the dedicated section below.
+
+**Work Distribution roster page** (`work-distributions/[id]/page.tsx`):
+- `work-distributions/[id]/page.tsx` now clusters `dist.groups` by their `sourceEntry.topicId`
+  (only real Topic-linked groups ever cluster — legacy free-text groups, `topicId` null, always
+  render standalone even if their typed site text happens to coincide, to avoid false-merging by
+  text coincidence). A cluster of 2+ groups renders under one shared `<h4>` site heading with each
+  unit's own `GroupCard` nested beneath as a `hideSiteHeading` sub-card (own color bar, own "Filled
+  by", own manpower/OT/tools pickers, own edit/delete — nothing about who added what is merged,
+  purely a display grouping). A singleton cluster renders exactly as before. Sl.No numbering is
+  untouched (still computed per-group, continuous across the whole page) — this was a pure display
+  change, no data model change, so the PDF export (which reads the same groups independently) needed
+  no changes at all.
+  API route `/api/work-distributions/[id]` now also selects `sourceEntry.topicId` so the client can
+  cluster by real Topic identity rather than guessing from matching text.
+- **Verified live against real data**: found the real 03/09/2026 Work Plan (Civil's Sonam Pelden +
+  Electrical's Nima Tshering both real Agenda 2 entries on "New Carpentry Shed", both already
+  dispatched to real groups with a real Carpenter and a real Electrician), confirmed the page now
+  renders one "New Carpentry Shed — shared by 2 units" card with Civil and Electrical as independent
+  sub-cards (Sl.No 1 then 2, continuous), and separately confirmed a different real day's groups (all
+  legacy, pre-Topic-model, `topicId` null) still render standalone exactly as before — no regression.
+
+**Work Plan Agenda 2 display** (`work-plans/[id]/page.tsx`, `EntryList`): same clustering shape,
+by `topicId`, applied to Agenda 2 (`WORK_DISTRIBUTION`) `SectionEntry` rows. A cluster of 2+ shows
+one shared `.card` header with the Topic name once; each unit's own entry renders beneath as its
+own `.node-block` sub-card (own org name as its heading instead of repeating the topic, own
+Discussion/Action-Responsibility/Manpower-Required/Requisitions, own edit/delete, own color bar) —
+edit mode still works per-entry exactly as before, unaffected by which cluster it's in. Agenda 1/3/4
+entries (never have a `topicId`) and legacy free-text Agenda 2 entries always render standalone,
+same "only real Topic-linked entries ever cluster" rule as the Work Distribution side. Initial
+build accidentally dropped the topic name from *singleton* entries' heading (collapsed it down to
+just the org name unconditionally) — caught immediately by re-reading the diff before calling it
+done, fixed with a `hideTopicHeading` flag so only entries actually inside a multi-unit cluster
+show the shorter org-only heading.
+- **Verified live against real data — a second real instance of the exact same scenario**: the
+  original 03/09/2026 Work Plan used for the Work Distribution verification above was deleted and
+  recreated by the real user between verification passes (expected — he's actively using the app in
+  parallel with these changes, same as every prior session). Re-verified against the *new* real
+  03/09/2026 plan (same Civil/Sonam Pelden + Electrical/Nima Tshering "New Carpentry Shed" scenario,
+  recreated fresh): Agenda 2 now renders exactly one "New Carpentry Shed — shared by 2 units" card
+  with both units' real Discussion/Action-Responsibility text shown as independent sub-sections —
+  matches the screenshot the user reported the issue with, confirmed via direct DOM/text inspection
+  (the browser tool's screenshot capture was failing intermittently this pass — an environment
+  issue, not an app issue — so this was confirmed via `get_page_text`/`find` against the live DOM
+  instead of a visual screenshot).
+
+**PDF exports — same-session follow-up, explicitly requested this time (unlike the first two
+rounds, no PDF work was initially in scope):**
+- **Work Plan PDF** (`src/lib/pdf-template.ts`, `renderWorkDistribution`): now clusters Agenda 2
+  rows by `topicId` before rendering — a cluster of 2+ prints **one** `<tr>` for the shared Topic
+  instead of one per unit, with Discussion and Action/Responsibility each combining every
+  contributing unit's own bullet lines (`discussionPoints`/`manpowerLines`/`actionResponsible`)
+  into one merged bullet list in that single row's cell. A merged row's left-border org color is
+  dropped entirely (a single unit's color no longer makes sense once the row spans several units);
+  a singleton row keeps its own unit's color exactly as before. `PlanForPdf['entries']` gained
+  `topicId: string | null` — already a native Prisma scalar on every entries query, so no new
+  `select`/`include` was needed, purely a type addition.
+- **Work Distribution PDF** (`src/lib/pdf-template-distribution.ts`, the `groupRowsHtml` block):
+  same clustering by `topicId`, generalized from "one row-block per group" to "one row-block per
+  cluster of groups sharing a Topic" — Driver Name & Vehicle, Site Location, Work Description, and
+  Materials & Equipment all merge into one shared `rowspan` cell spanning every worker from every
+  group in the cluster (Work Description = every group's `remarks` flattened into one bullet list;
+  Materials & Equipment = every group's `tools` flattened the same way; Driver Name & Vehicle =
+  every group's driver label, de-duplicated, joined as a bullet list only when they differ). Each
+  worker's own row — and critically, their own Diet-column presence, which depends on *their own*
+  originating group's `outOfArea` flag, not the cluster's — is tracked per-row via a `group`
+  reference on each combined worker entry, so a cluster mixing an out-of-area and a non-out-of-area
+  group still renders each worker's Diet cell correctly. `driverLabel()` already HTML-escapes its
+  own output, so the multi-driver case is joined into a `<ul>` directly rather than through
+  `bulletList()` (which would have double-escaped it) — caught before it became a real bug, not
+  after. `DistributionForPdf['groups'][number]` gained `topicId`; the PDF route now selects
+  `sourceEntry.topicId` and flattens it onto each group object the same way `siteLocation`/`remarks`
+  already are.
+- Both are a **pure display/print change** — no data model change, no change to how
+  `WorkDistributionGroup`/`SectionEntry` are stored or how their independent per-unit
+  manpower/OT/tools are edited. A cluster of exactly one group/entry (the overwhelming majority of
+  real rows) produces byte-identical output to the un-clustered code path — verified by construction
+  (the single-cluster code path is a strict generalization of the old per-group/per-entry logic, not
+  a separate branch), not just by spot-checking one example.
+- **Verified against real, live-generated PDFs** (not just template code review): logged in via curl
+  using the real session cookie, downloaded both the Work Plan and Work Distribution PDFs for the
+  real 03/09/2026 plan/roster, and read the actual rendered PDF content. Confirmed: the Work Plan
+  PDF's Agenda 2 table shows one "New Carpentry Shed" row with both "aa"/"hh" discussion bullets and
+  both "Carpenter (1)"/"Electrician (1)" action bullets combined; the Work Distribution PDF shows
+  rows 1–2 (Prem Kumar Ghalley/Electrician, Dorji Tenzin/Carpenter) sharing one "New Carpentry Shed"
+  Site Location cell with Work Description showing both "hh" and "aa" as a combined bullet list and
+  Materials & Equipment correctly showing one shared "--NA--"; every other row on the roster
+  (standing-duty groups, unassigned pools, long-leave block) is byte-for-byte unaffected.
+
+## Phase 30 (same session) — requisition manpower while *creating* a new Agenda 2 entry
+
+The user's next real friction: `RequisitionPanel` (from Phase 27/28's requisition build) only
+appeared on `EntryEditForm`, so a head had to save a new Agenda 2 entry first, then re-open it for
+edit, just to attach a requisition — a real extra round-trip every single time. `ManpowerRequisition`
+carries a required `sectionEntryId`, so it structurally can't exist before the entry does; the fix
+is to let the requisition be **staged locally** on the "Add entry" form and only actually POSTed
+once the entry itself has been created and its real id is known — both calls fire from one click,
+reads as a single step to the user.
+- New `StagedRequisitionPicker` component (`work-plans/[id]/page.tsx`) — same target-unit +
+  manpower-type + quantity picker UI as `RequisitionPanel`, but `onStage`/`onRemove` only touch
+  local component state (a `StagedRequisition[]`), no network call, since there's no `sectionEntryId`
+  to attach to yet.
+- `WorkDistributionForm`'s submit button now: (1) awaits `onAdd(...)` (creates the `SectionEntry`,
+  same as before), (2) if that succeeds, loops the staged requisitions and awaits
+  `onAddRequisition(createdEntry.id, ...)` for each (new prop, wired to the same `api()` helper via
+  `POST /api/manpower-requisitions`), (3) only then resets every field including the staged list.
+  `onAdd`'s prop type changed from fire-and-forget `void` to `Promise<{id: string} | null>` so the
+  new entry's real id is actually available to attach requisitions to.
+- **Verified against real data, end-to-end**: the automated browser tool's `read_page`/screenshot
+  capture were both returning empty/blank this pass (an environment issue with the tool this
+  session, not the app — `get_page_text` and direct `fetch()` calls against the live authenticated
+  session worked fine throughout), so this was verified by exercising the exact same two-call
+  sequence the new `submit()` function performs — create a real `SectionEntry` (Civil, real "Guest
+  House" Topic) then immediately a real `ManpowerRequisition` against its returned id (Electrician
+  ×2 from Electrical) — confirmed both succeeded (201/201) and the requisition read back correctly
+  attached via a full `GET /api/work-plans/[id]`, then deleted both to leave zero test data behind.
+
+## Phase 31 (same session) — the vajra emblem as an app-wide background watermark
+
+Previously the emblem-as-watermark treatment only existed on the login page (Phase 26, using the
+full `logo.png` lockup — emblem + "VAJRA" wordmark — as a dramatic dark full-bleed backdrop). User
+asked for the same idea applied to every page in the app, explicitly **without** the wordmark
+(emblem graphic only) and "dynamic beautiful modern".
+- **New asset**: `public/branding/emblem.png` — `logo.png` (1200×1200, emblem rows 0–879, gap
+  880–925, "VAJRA" wordmark rows 926–1177, found by scanning rows for non-white content with
+  Python/Pillow, no other image tool was available in this environment) cropped to just the emblem
+  (rows 0–905), whitespace-trimmed on the sides, and its white background converted to true alpha
+  transparency (839×905, RGBA) so it composites cleanly over any page background rather than
+  carrying a visible white box. `logo.png` itself is untouched — still used as-is by the login page
+  and `TopNav`'s small brand mark.
+- **New `.app-backdrop`** (`src/app/globals.css`, mounted once in `src/app/layout.tsx` as a sibling
+  of `.app-shell` inside `<body>`, not per-page): `position: fixed`, centered, using `emblem.png` at
+  very low opacity (0.045–0.075, slow breathing scale animation, 28s cycle, `prefers-reduced-motion`
+  respected same as the login backdrop) — deliberately much fainter than the login page's own
+  treatment (0.13–0.19) since this now sits behind real working pages, not a nearly-empty hero.
+  Safe by construction, not just by tuning: every real piece of content in this app (`.card`,
+  `.node-block`, tables) already paints its own opaque `--bg-card: #ffffff` background, so the
+  watermark can only ever show through the page's own cream gaps around/behind content — it never
+  has the chance to sit behind actual text being read. `.app-shell` gained `position: relative;
+  z-index: 1` so it reliably stacks above the backdrop (`z-index: 0`) — deliberately not a negative
+  z-index on the backdrop, applying the exact lesson from the Phase 26 login z-index bug (a negative
+  z-index inside a `position: relative` ancestor sinks behind that ancestor's own painted background,
+  not just its siblings) preemptively this time instead of hitting it again.
+- The login page's own backdrop (full logo incl. wordmark, dark dramatic treatment) is untouched —
+  a deliberately different, more prominent treatment for a page with almost no other content, kept
+  exactly as Phase 26 built it.
+- **Verified visually across page types**: `/work-plans` (light content, watermark clearly but
+  gently visible in the open cream space), `/master-data` (dense table filling most of the
+  viewport — watermark only a faint hint at the edges, zero interference with reading the table),
+  `/dashboard` (charts/stat tiles — watermark sits cleanly in the gaps between cards), and `/login`
+  (confirmed its own distinct full-logo dark backdrop is completely unaffected by this change).
+
+## Phase 32 (same session) — pay-field permission split, Half Day, and store-scoped Tools & Equipment
+
+Three more real requests from the user, same session:
+
+**1. Requisitioned workers' wage/OT/half-day stay controlled by their own dispatching unit.**
+Real gap found once Manpower Requisitions (Phase 27/30) was in active use: a worker dispatched from
+Mechanical to fulfill Fabrication & Production's requisition showed up on Fabrication's roster, and
+Fabrication's head could edit that worker's wage/OT — wrong, since Mechanical is the one actually
+paying them. `src/app/api/work-distributions/[id]/groups/[groupId]/workers/[workerRowId]/route.ts`
+PATCH now splits permission by field group: `onLeave` (attendance/dispatch) stays controlled by the
+group's own head exactly as before; `wage`/`otCount`/`halfDay` (pay fields) require the *origin*
+unit's head (`requisition.targetOrgNodeId`) when `requisitionId` is set, falling back to the group's
+own head for a normally-added (non-requisitioned) worker — unchanged behavior for the overwhelming
+majority of rows. DELETE (remove worker) is untouched, still the group's own head's call regardless
+of origin — removing/un-dispatching is a roster-management action, not a pay decision, and wasn't
+part of the request. Client (`work-distributions/[id]/page.tsx`) computes a per-row `canEditPayFor`
+(new `GroupCard` prop) instead of the old single group-wide `canEdit` for the Wage/Half Day/OT
+cells specifically; a dispatched-in worker's name cell now also shows a small "from &lt;origin
+unit&gt;" tag so the group's own head understands at a glance why some rows are locked. `GET
+/api/work-distributions/[id]` now includes each worker's `requisition.targetOrgNodeId` /
+`targetOrgNode.name` so the client can make this call without a second round-trip.
+- **Verified against real, already-in-use data**: the real 01/09/2026 "Lucas" group already had 7 of
+  8 real dispatched workers carrying a real `requisitionId` (6 from HR & Admin, 1 from Mechanical) —
+  this feature was already being used in production before this fix landed. Confirmed the new
+  `requisition`/`targetOrgNode` data reads back correctly and the "from Mechanical" / "from HR &
+  Admin Head..." tags render on the real page. **Not independently verified as a genuinely
+  non-admin, non-origin-head user** — no second real user's credentials were available this session
+  (only the real Admin's) — verified by code review only, against the identical dual-permission
+  shape already proven working in the Manpower Requisition fulfill/undo routes earlier this session.
+
+**2. Half Day.** New `WorkDistributionWorker.halfDay Boolean @default(false)` — halves only the
+*regular-hours* portion of Amount, OT turns are unaffected: Amount = `wage * ((halfDay ? 0.5 : 1) +
+otCount)`. A pay field, so gated by the exact same origin-vs-group permission split as wage/OT
+above (same respective-head rule the user asked for, applied to both requests at once since they're
+the same underlying "who owns this worker's pay today" question). New checkbox column ("Half Day")
+between Wage and OT on the Work Distribution page. Updated everywhere the old `wage * (1 +
+otCount)` formula was duplicated (found by grepping for every `otCount` usage, not assumed to be
+one place — same "audit the whole codebase for the bug class" discipline as the timezone fix
+earlier this session): `work-distributions/[id]/page.tsx`'s `workerExpenseAmount()`, Daily Work
+Report Section A (`pdf-template-daily-report.ts`), and the Weekly Expense Dashboard's labour-cost
+calc (`weeklyExpense.ts`, both `groupLc()` call sites' `select` clauses needed the new field added
+explicitly since they use `select` not `include`). No backfill needed — the new column's `false`
+default is exactly "full day," so every pre-existing row's computed Amount is unchanged.
+- **Verified live, end-to-end, on the real Mechanical-dispatched "Dawa Dorji" row**: toggled
+  `halfDay: true` via a real PATCH, confirmed her Amount dropped from 539.50 to 269.75 (exactly
+  half) and the group's Manpower Expense total dropped by exactly that difference, both on the live
+  page after a real reload — then reverted to leave production data as found. Confirmed the Daily
+  Work Report PDF and Weekly Expense Dashboard routes still return 200 with the updated formula.
+
+**3. Store-scoped Tools & Equipment — first pass (superseded same session, see Phase 33 below).**
+`ToolEquipment.orgNodeId` already existed in the schema but was completely vestigial (0 of 136 real
+rows scoped, GET/POST/PATCH routes never read or wrote it). First implementation added a single
+**Scope** dropdown column to one flat Tools & Equipment table, and grouped the Work Distribution
+picker's `Combobox` into per-store sections. The user rejected this shape immediately after seeing
+it — see Phase 33.
+
+---
+
+## Phase 33 (same session) — Store & Procurement restructured as real per-unit sub-tabs, not a
+## Scope column
+
+User's own words: didn't want a flat list with a Scope dropdown — wanted Master Data's "Tools &
+Equipment" tab replaced by a **"Store & Procurement"** tab containing the 5 real store units
+(Central, T&amp;E, Product, Safety, Mechanical Store) as their own sub-tabs, each with its own
+independent tools list entered directly under it (no per-row scope picker — the unit you're inside
+*is* the scope). And on Work Distribution, the tool picker should force picking the unit/store
+*first*, then show only that unit's tools — not one list grouped by store. Also: bulk-assign every
+one of the 136 pre-existing tools/equipment rows to T&amp;E Store specifically (not leave them
+unscoped), since that's conceptually where they already were.
+- **Master Data** (`src/app/master-data/page.tsx`): `TABS`'s `tools` entry relabeled "Store &
+  Procurement". New `findNodeByName(tree, name)` helper (same name-lookup pattern already used by
+  `isStoreProcurementHead` etc. in `src/lib/org.ts` — accepted as this app's established, if
+  fragile, convention rather than inventing a new one) finds the real "Store & Procurement Section"
+  node and reads its **direct children** as the store units — not hardcoded to 5 names/count, so it
+  stays correct if a store is ever renamed/added/removed under Org Chart & Heads. `ToolTab` is now a
+  thin container: sub-tab buttons for each store unit (same visual pattern as the outer Master Data
+  tab bar), remembering the selected unit in local state (defaults to the first store). The actual
+  table/add-form moved into a new `StoreUnitToolList` component, `key`ed by the selected unit so it
+  remounts cleanly on switch — same rows/columns as before minus the Scope column (no longer
+  needed: rows are pre-filtered to `r.orgNodeId === selectedUnitId`, and the Add form's `orgNodeId`
+  is fixed to the currently-open unit, not a picker).
+- **Work Distribution** (`AddToolForm` in `work-distributions/[id]/page.tsx`): replaced the
+  per-store-grouped single `Combobox` with a real two-step flow — a `<select>` of stores first
+  (derived from whichever stores the *currently available* tools actually belong to, so a store
+  with nothing checkoutable yet simply doesn't appear as a choice), then the tool `Combobox` only
+  renders once a store is picked, scoped to just that store's tools. Selecting a different store
+  resets the tool/quantity selection. A tool with no `orgNode` at all can no longer be picked here —
+  deliberate: the Master Data side no longer offers "shared company-wide" for Tools & Equipment at
+  all (every tool is created under a specific unit tab now), so an unscoped tool is a stale/legacy
+  state this flow doesn't need to accommodate going forward.
+- **Data migration**: a one-time `zz-migrate-tools.js` script (same throwaway-script-then-delete
+  discipline as every data change this session) bulk-set `orgNodeId` to T&amp;E Store's real id for
+  every one of the 136 rows that still had `orgNodeId: null` — verified 0 were already scoped
+  beforehand (the Phase 32 first-pass test scopings had already been reverted), ran the update,
+  verified 0 remained unscoped afterward, then deleted the script.
+- **Verified live against real data**: confirmed all 5 real store sub-tabs render (Central, T&E,
+  Product, Safety, Mechanical Store) with Central Store correctly showing "None yet" and T&E Store
+  correctly showing all 136 real migrated rows. On the live Work Distribution page, confirmed the
+  store `<select>` offers exactly "T&E Store" (the only store with real available tools right now —
+  proving the self-adapting "only show stores with something to offer" behavior), and that selecting
+  it populates the tool `Combobox` with all 136 real T&E Store items. (Browser-tool screenshot/click
+  coordinate issues persisted this pass — same environment flakiness noted earlier in the session,
+  not an app issue — so this was driven via direct DOM inspection/dispatched events instead of
+  coordinate clicks, same workaround used successfully elsewhere this session.)
+
+---
+
+## Phase 34 (same session) — Admin loses the blanket bypass on Manpower Requisition fulfill/cancel;
+## fulfillment list laid out as a grid instead of one narrow column
+
+**1. Requisition fulfillment list layout.** The dispatched-worker `<ul>` inside `IncomingCard`/
+`OutgoingCard` on `/manpower-requisitions` was a plain single-column list — real cards with a dozen+
+names (e.g. "MSW (19)") read as a tall, narrow column with a wide empty gutter on the right, on a
+card that spans the full page width. Both lists now use `display: grid;
+gridTemplateColumns: repeat(auto-fill, minmax(220px, 1fr))` — same responsive-grid idea as the
+Attendees list (Phase 22), sized so short name/designation pairs pack several per row instead of
+one. Verified live: a real 19-worker fulfillment list now renders as a 4-column grid (measured
+~220px per column, filling the card's ~930px width) instead of one 19-row column.
+
+**2. Admin no longer gets a blanket bypass on fulfill/cancel — confirmed decision, narrower than
+the rest of the app.** Real gap the user found: Admin could dispatch or cancel *any* unit's
+requisition, even ones for units they have no real connection to — because `canUserFillNode` (used
+almost everywhere in this app) always short-circuits true for ADMIN/DIRECTOR. The user wants that
+bypass specifically withheld for this one feature: **Admin may only fulfill/cancel a requisition for
+a unit they are literally assigned as head of, exactly like any other head — Director keeps full
+company-wide access, unchanged.** Deliberately scoped only to this feature, not a global change —
+`canUserFillNode` itself, and every other caller of it across the app, is completely untouched.
+- `src/lib/org.ts`: extracted the actual "walk the head chain" resolution out of `canUserFillNode`
+  into a private `isHeadOfNode(userId, orgNodeId)`, and the actual "which nodes does this user head"
+  computation out of `getNodesUserCanFill` into a private `getHeadedNodesOnly(userId)` — in both
+  cases the public function is now just the private helper plus the ADMIN/DIRECTOR bypass, unchanged
+  behavior, zero risk to any other caller. New `canActOnRequisitionForNode(user, orgNodeId)` —
+  DIRECTOR bypass only, else `isHeadOfNode` — and its id-list counterpart
+  `getRequisitionActionableNodeIds(userId, systemRole)` for the client.
+- New `GET /api/org/my-requisition-nodes` exposes the id-list version — deliberately a *second*,
+  narrower endpoint alongside the existing `/api/org/my-nodes` (which keeps its blanket Admin
+  bypass, unchanged, since it still drives *visibility* — Admin should still see every unit's
+  requisitions for oversight, just not be able to unilaterally act on ones outside their own unit).
+- Swapped `canUserFillNode` → `canActOnRequisitionForNode` in all three requisition-action routes:
+  `[id]/fulfill` (dispatch), `[id]/fulfill/[workerRowId]` (undo a dispatch — both the target-head and
+  requesting-head checks), and `[id]` DELETE (cancel) — including its `role === 'ADMIN' ||
+  role === 'DIRECTOR'` fallback branch (for the rare case `sectionEntry.orgNodeId` is null), narrowed
+  to `role === 'DIRECTOR'` only.
+- Client (`manpower-requisitions/page.tsx`): fetches both `/api/org/my-nodes` (→ `myNodeIds`, still
+  governs which rows show up at all — unchanged, Admin still sees everything) and
+  `/api/org/my-requisition-nodes` (→ `actionableNodeIds`, new — governs whether the Dispatch/Cancel
+  controls render). A row Admin can see but not act on now shows "Only this unit's own head (or
+  Director) can dispatch workers for this requisition" instead of the dispatch form, and outgoing
+  cards drop the Cancel button the same way.
+- **Verified live, end-to-end, against real data and the real Admin account** (Kuenzang Tobgay —
+  confirmed via direct query this session to head zero real org nodes; a second real Admin,
+  Kezang Loday, does head "HR & Admin Head", so is not uniformly locked out): `GET
+  /api/org/my-requisition-nodes` returns `[]` for this Admin while `/api/org/my-nodes` still returns
+  all 39 real nodes; the live page correctly shows every real pending requisition (oversight intact)
+  but with the new "not your unit" note instead of live controls; and — the important part — direct
+  `POST .../fulfill` and `DELETE /api/manpower-requisitions/[id]` calls against a real requisition
+  both come back `403` with the new message, proving this is server-enforced, not just a hidden UI
+  control.
+
+---
+
+## Phase 35 (same session) — new "Work Report" menu, split out of Work Distribution
+
+User wanted the Daily Work Report export and its four expenditure sections (General & Admin Costs /
+Section C, Inventory Expense / Section D, Capital Expenditure - Material / Section E, Capital
+Expenditure - Vehicle/Machinery Engaged / Section F pointer) out of the Work Distribution page and
+into their own top-level menu — Work Distribution should stay focused on dispatching workers/tools.
+- **New top-level nav item "Work Report"** (`TopNav.tsx`, right after "Work Distribution") — visible
+  to every signed-in user, same as Work Distribution itself (per-section edit permissions, already
+  established, are unchanged and still enforced inside each card).
+- **New `src/app/work-report/page.tsx`** — a list page, exact same data source and visual pattern as
+  `/work-distributions`' own list (`GET /api/work-distributions`), just linking to `/work-report/[id]`
+  instead. Not a new data model — a Work Report is the same `WorkDistribution` row, different view.
+- **New `src/app/work-report/[id]/page.tsx`** — the "Export Daily Work Report" link plus
+  `GeneralAdminCostsCard`, `InventoryExpenseCard`, `CapitalExpenditureMaterialsCard`, and the Section
+  F → Vehicle Engagement pointer card, moved here verbatim (same components, same
+  `/api/work-distributions/[id]/{general-admin-costs,inventory-expense,capital-expenditure-materials}`
+  endpoints, same permission props) from `work-distributions/[id]/page.tsx`. Reads the same `GET
+  /api/work-distributions/[id]` the roster page already used — no new API route needed. A "← Work
+  Distribution for this day" link goes back; Publish/Lock and Delete stay exclusively on the Work
+  Distribution page (roster-lifecycle actions, not report actions — not duplicated here).
+- **`work-distributions/[id]/page.tsx` trimmed**: "Export Daily Work Report" button replaced with a
+  "Work Report for this day →" pointer (same cross-link convention as the existing "← Daily Work Plan
+  for this day" link); the 4 cards' JSX and their 3 component definitions
+  (`GeneralAdminCostsCard`/`InventoryExpenseCard`/`CapitalExpenditureMaterialsCard`, ~360 lines)
+  deleted along with their now-unused types (`GeneralAdminCost`, `InventoryExpenseEntry`,
+  `CapitalExpenditureMaterial`, `INVENTORY_ITEMS`) and the corresponding fields trimmed off the
+  local `Dist` type — replaced with a single one-line pointer card to `/work-report/[id]`.
+- **Verified live**: both new pages render correctly against the real 07/09/2026 `WorkDistribution`
+  (`/work-report` list shows it, `/work-report/[id]` shows all 4 sections + export link), and
+  confirmed the Work Distribution page for the same day no longer shows any of the 4 cards or the
+  old export link — dispatch groups (including the real 22-worker "Lucas" group with its
+  Phase 34 "from &lt;unit&gt;" requisition tags) render exactly as before, unaffected.
+
+---
+
+## Phase 36 (same session) — Master Data search filters, real Delete on Projects/Topics, and
+## Store & Procurement locked down to its own real head only (Admin/Director excluded)
+
+**1. Search filters.** Added the same client-side search-field pattern already used on the Users
+page (Phase 22) to three more lists: Manpower Types (by label), Drivers & Vehicles (by driver name,
+vehicle, or plate), and each Store & Procurement unit's own Tools & Equipment list (by item name,
+scoped to whichever unit tab is currently open). Each filters the existing already-loaded rows
+client-side (no new API calls), with an empty-state message that distinguishes "None yet" from "no
+results match your search." Verified live: typing "Welder" into Manpower Types' search narrowed 44
+real rows down to the 2 real matches.
+
+**2. Real Delete on Projects & Topics.** Both lists only had an Activate/Deactivate toggle — no
+delete control at all, unlike every other Master Data tab (which all use the shared `RowActions`
+component: a toggle *and* a "×" delete button). The `DELETE /api/projects/[id]` and `DELETE
+/api/topics/[id]` routes already existed and already did a safe soft-deactivate (`active: false`,
+never a hard delete — a Project/Topic may be referenced by real Agenda 2 entries via `topicId`) —
+this was a pure UI gap, no backend change needed. Swapped the bespoke single-toggle-button markup
+for the shared `RowActions` component on both the Projects table and the Topics table, so both now
+show the same toggle + "×" delete pair as everywhere else. Verified live: created a real throwaway
+test Project, called the new Delete button's endpoint directly, confirmed it came back
+`active: false` (soft-deactivated, not destroyed) exactly as designed.
+
+**3. Store & Procurement Master Data restricted to its own real head — Admin and Director both
+explicitly excluded.** Confirmed decision, a step further than any narrowing built so far this
+session: every other Master Data list is Admin/Director-only to manage (with narrower per-feature
+carve-outs elsewhere — Projects & Topics is Admin-only + 3 division heads, Director excluded;
+Manpower Requisition fulfill/cancel is head-only + Director, Admin excluded) — this is the first
+case where **both** Admin and Director are excluded, leaving management to only the real Store &
+Procurement Section head (or a covering ancestor head, same resolution rule as everywhere else).
+- New `canManageStoreProcurementMasterData(user)` in `src/lib/org.ts` — no role bypass at all,
+  calls the same private `isHeadOfNode` resolver Phase 34 already extracted, just with zero special
+  cases for any `systemRole`. Deliberately a *different, narrower* function from the existing
+  `isStoreProcurementHead` (which still has the Admin/Director bypass and still governs Tool
+  Checkouts + the TopNav "Tool Checkouts" link, both untouched — this change is scoped to Master
+  Data's Store & Procurement tab only).
+- New `GET /api/org/am-i-store-procurement-head` — a single boolean, simpler than the node-id-set
+  approach Phase 34 used for Requisitions, since this is one fixed question ("am I the Store &
+  Procurement head") rather than "which of many rows can I act on."
+- `master-data/page.tsx`: new `canManageStoreProcurement` state (fetched from the new endpoint, not
+  `/api/org/my-nodes` — that endpoint still carries the Admin/Director "every node" bypass and would
+  have silently defeated the whole point). The Store & Procurement tab button is now filtered out of
+  the tab bar entirely for anyone who isn't the real head — same "hide the tab, not just its
+  edit controls" precedent already established for Projects & Topics — and `ToolTab`'s `canAdd` prop
+  now reads from this new state instead of the page's blanket `canAddAnything` (Admin/Director).
+- `/api/tools-equipment` (POST) and `/api/tools-equipment/[id]` (PATCH, DELETE): swapped the old
+  `role !== 'ADMIN' && role !== 'DIRECTOR'` check for `canManageStoreProcurementMasterData` —
+  server-enforced, not just a hidden tab.
+- **Verified live, end-to-end, against real data**: the real Admin account (Kuenzang Tobgay, heads
+  zero real org nodes) no longer sees the Store & Procurement tab at all in the tab bar; `GET
+  /api/org/am-i-store-procurement-head` returns `{allowed: false}` for this account; and — the
+  important part — a direct `PATCH /api/tools-equipment/[id]` call against a real tool comes back
+  `403` with the new message, confirming this is genuinely server-enforced. Confirmed via the real
+  org tree that "Deki Yangzom" (a real STAFF-role user, not Admin/Director) is the actual head of
+  "Store & Procurement Section" and would resolve as allowed by the same `isHeadOfNode` logic
+  already proven correct elsewhere this session — **not independently verified by logging in as
+  that real user**, since no second real account's credentials were available this session (same
+  caveat as Phase 34's Admin-exclusion verification).
+- **Found and flagged, not fixed (out of scope for this request)**: while building this, noticed
+  `canManageProjTopics`'s existing client-side check has the identical bug this phase was built to
+  avoid — it derives from `/api/org/my-nodes`, whose Admin/Director bypass means a real Director
+  session currently sees the Projects & Topics edit UI rendered as available (since the 3 named
+  divisions always appear in Director's "every node" list), even though the server-side
+  `canManageProjectsAndTopics` correctly excludes Director and would 403 any actual save — a
+  confusing dead-end, not a security hole (server is correct, only the client-side UI-gating is
+  wrong). Flagged via `spawn_task` (task_e7745ff9) rather than fixed inline, since it's a pre-existing
+  issue unrelated to what was asked this round.
+
+---
+
+## Phase 37 (same session) — real hard-delete for Projects/Topics; found and fixed why the real
+## Store & Procurement head couldn't reach Master Data at all
+
+**1. Projects & Topics now hard-delete, per explicit request** (Phase 36 built the soft-deactivate
+Delete *button* since the existing `DELETE` routes already only soft-deactivated — this phase
+changes what those routes actually do). Checked the live DB first, not assumed: the
+`section_entries_topicId_fkey` constraint is `ON DELETE SET NULL` (confirmed via a direct
+`pg_constraint` query), so a real hard `prisma.topic.delete()`/`prisma.project.delete()` is safe —
+any of the 16 real `SectionEntry` rows currently pointing at a real Topic just have `topicId` reset
+to null (falling back to their own, possibly empty, legacy `topic` text field) rather than being
+deleted themselves or blocked by a foreign-key error. `Topic.project` already cascades
+(`onDelete: Cascade`), so deleting a Project genuinely deletes every Topic under it too, each
+following the same safe SET NULL rule for any entries that referenced it. Added a `confirm()` dialog
+on both delete buttons (matching the "Delete this Work Plan permanently?" pattern already used
+elsewhere) since this is now a real, unrecoverable action, unlike before. **Verified live**: created
+a real throwaway Project + Topic, hard-deleted both via the real endpoints, confirmed the Project no
+longer appears in `GET /api/projects` at all (previously it would've stayed listed, just dimmed/
+inactive).
+
+**2. Real bug found and fixed: the actual Store & Procurement head couldn't reach Master Data at
+all** — reported live by the user testing as that real account right after Phase 36 shipped. Spent
+real effort ruling out a logic bug first, confirmed there wasn't one: wrote a throwaway script
+replicating `canManageStoreProcurementMasterData`'s exact resolution against the live DB and
+confirmed it correctly returns `true` for the real head (**Deki Yangzom**, `systemRole: STAFF`, the
+one real head of "Store & Procurement Section" — checked for duplicate-named org nodes too, found
+none). The actual bug was one layer up, in `TopNav.tsx`: the entire "Master Data" link only ever
+existed inside the `{isAdmin && (...)}`-gated "Admin ▾" dropdown — so a real non-Admin head had
+correct *page-level* permissions (Phase 36's tab-visibility/edit logic was working fine) but **no
+way to ever navigate there** — no route middleware exists in this app, so `/master-data` itself was
+always technically reachable by direct URL, just undiscoverable through the UI for anyone without
+the Admin dropdown. Fixed by adding a second, standalone "Master Data" nav link (reusing the same
+`/api/org/am-i-store-procurement-head` endpoint from Phase 36) shown only to a real non-Admin Store
+& Procurement head — Admin keeps seeing it exactly as before, inside the dropdown only, no
+duplicate. **Lesson, same class as the Phase 26/28 gotchas**: a new server-side permission is
+useless if nothing in the navigation actually offers the page to the newly-permitted user — always
+check "how would this person actually get here," not just "what happens once they're on the page."
+Verified live (as Admin, whose own nav is unaffected — confirmed no duplicate "Master Data" entry
+appears for that account); **not independently verified by logging in as Deki Yangzom herself**,
+same real-second-account caveat as Phases 34 and 36.
+
+**3. Follow-up, same session: a real (non-Admin/Director) Store & Procurement head should see
+*only* the Store & Procurement tab in Master Data** — not Manpower Types/Workers/Drivers & Vehicles
+read-only the way every other tab is visible-to-all today. New `isStoreOnlyHead =
+canManageStoreProcurement && !isAdminOrDirector` in `master-data/page.tsx`: when true, the tab bar
+filter shows only the `tools` tab (all others, including Projects & Topics and SOD Rotation, are
+hidden — unchanged for Admin/Director, who never have `canManageStoreProcurement` true in the first
+place, so this has zero effect on them), and a new `useEffect` force-sets `tab` to `'tools'` the
+moment `isStoreOnlyHead` becomes true — needed because the `tab` state itself defaults to
+`'manpower'` regardless of which tab buttons are visible, so without this a real store head would
+still see the Manpower Types *content* underneath an otherwise-single-button tab bar (the tab state
+and the button-visibility filter are independent; hiding a button doesn't stop already-selected
+content from rendering). Verified live as Admin that this has no effect on their own view (still
+all 5 non-Store-and-Procurement tabs, unchanged) — same real-second-account verification caveat as
+above for confirming Deki Yangzom's own view directly.
+
+---
+
+## Phase 38 (same session) — nav restructuring into a "Report ▾" menu, Manpower Requisitions
+## grouped/filtered by day, and Admin locked out of Tool Checkouts & Vehicle Engagement
+
+**1. Nav restructuring.** "Daily Work Plans" renamed to **"Work Plan"** everywhere it appeared as
+a label/heading (nav, the `/work-plans` page's own `<h1>`, `/work-plans/new`'s heading, and every
+other user-facing "Daily Work Plan" string across the app — Master Data's blurb, Work Distribution/
+Work Report's empty-state text, the site's own `<meta description>` — swept for consistency, not
+just the one nav label). "Work Plan", "Work Distribution", and "Work Report" — the three views of
+the same day's paperwork — are now grouped under one **"Report ▾"** dropdown in `TopNav.tsx` (same
+`Dropdown` component already used for "Admin ▾"), replacing what used to be three separate
+top-level links. "Manpower Requisitions" stays a standalone top-level link, unchanged.
+
+**2. Manpower Requisitions grouped by day, plus a day filter.** With 19 real requisitions now
+accumulated under one flat list, the user asked to "segregate it according to work distribution or
+have a filter... or tell me your idea" — built both, since each complements the other: `groupByDate`
+buckets the incoming/outgoing lists by each requisition's own Agenda 2 entry's Work Plan date
+(the natural "which work distribution" grouping, since it's a 1:1 relationship) and renders one
+card per date with a heading, most recent first; a "Filter by day" `<select>` above both sections
+(only rendered once `allDates.length > 1`, so it stays invisible today with only one real date in
+the system) narrows both the incoming and outgoing lists to a single chosen day at once. Verified
+live against the real 19 requisitions: all correctly bucket under one "07/09/2026" heading (the
+only real date so far); confirmed via a direct data check that the filter dropdown's hide/show
+condition is wired to the real distinct-date count, not just eyeballed.
+
+**3. Admin excluded from Tool Checkouts and Vehicle Engagement — Director keeps full access.**
+Same "Admin explicitly excluded, Director untouched" shape as the Phase 34 Manpower Requisition
+fulfill/cancel narrowing (not the Phase 36 Store-and-Procurement-Master-Data shape, which excludes
+*both*) — confirmed by the user naming only "admin" this time. New `isStoreProcurementHeadStrict`
+and `isMechanicalHeadStrict` in `src/lib/org.ts` (Director bypass kept, Admin bypass removed,
+otherwise identical `isHeadOfNode` resolution) — deliberately **separate** functions from the
+existing `isStoreProcurementHead`/`isMechanicalHead`, which keep their original Admin+Director
+bypass and still govern other things that were *not* asked to change: the shared Work Distribution
+group tool-return route (`groups/[groupId]/tools/[toolRowId]`, where Admin's access comes from a
+different, broader "can manage any unit's dispatch group" bypass this request didn't touch), Section
+F's Daily Work Report pointer card, etc. — confirmed by grep that both old functions have several
+other call sites before touching anything, so the blast radius of this change is exactly the two
+named menus and nothing else.
+- New `GET /api/org/can-access-tool-checkouts` and `GET /api/org/can-access-vehicle-engagement`
+  (one boolean each, same shape as Phase 36's `am-i-store-procurement-head`) — `TopNav.tsx`'s
+  `isProcurementHead`/`isMechanicalHead` nav-visibility flags and `vehicle-engagement/page.tsx`'s
+  own client-side `allowed` gate both switched from the old bypass-including `/api/org/my-nodes`
+  name-matching approach to these two dedicated endpoints.
+- Server-enforced, not just nav-hidden: `/api/tool-checkouts` (GET), `/api/vehicle-engagement` (GET/
+  POST) and `/api/vehicle-engagement/[id]`, plus all 6 `/api/maintenance/**` routes (Maintenance is
+  the second tab of the same Vehicle Engagement page) swapped to the new strict functions. Every
+  stale `"...Admin/Director..."` error message across those files updated to say "not Admin"
+  instead.
+- **Verified live, server-side, as the real Admin account**: `GET /api/tool-checkouts` → `403`
+  ("not Admin"); `GET /api/vehicle-engagement?month=...` → `403` ("not Admin"); confirmed via the
+  live nav that "Tool Checkouts" and "Vehicle Engagement" links are both gone for Admin (only
+  "Report ▾", "Manpower Requisitions", "Dashboard", "Admin ▾" remain), while the "Report ▾" dropdown
+  correctly opens to show Work Plan / Work Distribution / Work Report.
+
+---
+
+## Phase 39 (same session) — two real Project/Topic live-derive gaps found and fixed: Dashboard
+## site names, and duplicate-Work-Plan losing them entirely
+
+Both real bugs traced back to the same root cause: Phase 27's shared Project/Topic model (`topicId`
++ live-derive `linkedTopic.name`) shipped a "5 places" live-derive sweep (Work Plan GET+PDF, Work
+Distribution GET+PDF, daily-report) that turned out to have missed two more call sites that predate
+or sit outside that sweep.
+
+**1. Dashboard showing blank site names.** `src/lib/weeklyExpense.ts`'s `siteLocation` computation
+(`getWeeklyExpenseTree`, feeding both the Weekly Expense Statement tree and the "Top Spending
+Sites/Work Items" list) read only `sourceEntry.topic` — for any entry picked via the Project/Topic
+model (the normal case since Phase 27; `topic` itself is always null for those), this silently
+produced an empty string, so every such group's real site name vanished from the whole Dashboard.
+Fixed to the same `linkedTopic?.name ?? topic ?? ''` precedence used everywhere else, plus added
+`linkedTopic: { select: { name: true } }` to `fetchGroupsInRange`'s `sourceEntry` select (it wasn't
+even being fetched before). **Verified live against real data**: before the fix the API already
+silently returned empty `siteLocation` strings; after, `GET /api/reports/weekly-expense` returns all
+8 real "Top Spending Sites" rows with correct names ("Lucas", "Site Development", "Office",
+"Training Hall", "Carpentry Shed", "Workshop", "Pre-cast Shed", "Jigmeling Camp"), and the live
+Dashboard page renders them correctly.
+
+**2. Duplicating a Work Plan losing every Project/Topic-linked site name.** `POST
+/api/work-plans/[id]/duplicate` explicitly copied `topic: e.topic` onto each cloned `SectionEntry`
+but never copied `topicId` — so a duplicated Agenda 2 entry that had been picked via the Project/
+Topic picker (topic null, topicId set) came out the other side with *both* fields null, silently
+losing its site name completely (not falling back to anything — genuinely blank). One-line fix:
+added `topicId: e.topicId` alongside the existing `topic: e.topic` in the clone's `data`. **Verified
+live end-to-end** with a real duplicate: took the real 07/09/2026 Work Plan (16 of its Agenda 2
+entries Project/Topic-linked), duplicated it to a real throwaway date, confirmed all 16 duplicated
+entries carried `topicId` and displayed correct live-derived names ("Lower Batching Plant", "Stone
+Cutting Shed", "Training Hall", etc.), confirmed the paired Work Distribution's 16 cloned groups
+also showed correct site names — then deleted the whole test duplicate (cascades through its entries
+and paired distribution) and confirmed the real 2 plans were left untouched.
+
+---
+
+## Phase 40 (same session) — Agenda 2's requisition picker skips the unit-selection step (search
+## manpower type directly); a real calendar date picker for the Manpower Requisitions filter
+
+**1. Requisition picker: pick the manpower type directly, unit is derived — no more two-step
+"select unit, then select type."** Real friction the user flagged: the old flow made a head pick
+the target division/section/unit *first* (a plain `<select>`), only then showing that unit's own
+manpower types. New flow: one searchable combined list, one option per (real manpower type, unit
+it's scoped to) pair — e.g. picking "Welder — Civil" sets both the manpower type *and* the target
+unit in a single choice, no separate unit step at all. New shared `useManpowerTypeUnitOptions(
+excludeOrgNodeId)` hook in `work-plans/[id]/page.tsx` (fetches the full company-wide `/api/
+manpower-types?activeOnly=1` list — already carrying each type's `orgNodes` scope since Phase 28's
+multi-select scoping — and flattens it into one option per type/unit pair, grouped into
+`Combobox` sections by unit name) used by **both** requisition entry points in this file:
+`RequisitionPanel` (adding a requisition to an *existing* Agenda 2 entry, via edit) and
+`StagedRequisitionPicker` (adding one while *creating* a new entry, staged until the entry exists) —
+previously near-duplicate two-step pickers, now both thin wrappers around the same hook + a
+`Combobox`. A manpower type scoped to more than one unit correctly produces one option per unit; a
+fully unscoped/company-wide type is deliberately excluded — there's no single real unit's roster it
+could resolve to, so it can't drive a cross-unit requisition. The requesting unit's own node stays
+excluded from the list either way (same "can't requisition from yourself" rule as before). `flatNodes`
+prop dropped from both components' own signatures and their two call sites (the outer
+`EntryList`/`EntryEditForm`/`WorkDistributionForm` threading of `flatNodes` for other purposes is
+untouched). **Verified live end-to-end** against real data: opened a real Agenda 2 entry's edit form,
+confirmed zero `<select>` elements remain in the requisition panel (just the search input), confirmed
+the dropdown groups 48 real (type, unit) options into 7 real unit sections, confirmed typing
+"Welder" narrows it to 2 real matches, selected "Welder" and confirmed it auto-showed "From Civil",
+submitted a real requisition end-to-end (came back as "Welder (1) from Civil — Pending"), then
+cleaned it up (via a throwaway script, since the real Admin account correctly can't cancel a
+requisition for a unit it doesn't head — Phase 34's exclusion firing exactly as intended, confirmed
+along the way rather than fought around).
+
+**2. A real calendar date picker for the Manpower Requisitions day filter**, replacing the plain
+`<select>` from Phase 38. New reusable `src/components/CalendarDatePicker.tsx` — a small popover
+month-grid (Monday-first, matching `mondayOf()`'s weekly convention elsewhere in the app), prev/
+next month navigation, today outlined, selected day filled with a gold gradient, small dots marking
+days that actually have data, "All days"/"Today" quick actions, and a fade+scale-in open animation —
+styled entirely with the app's existing CSS variables (`--color-warm-gold`, `--color-primary-brown`,
+etc.) in a new dedicated block in `globals.css`, no new dependency. Works in plain `'YYYY-MM-DD'`
+values; `manpower-requisitions/page.tsx`'s date-filter comparison switched from exact full-ISO-string
+equality to comparing just the first 10 characters of the (genuinely UTC-midnight-anchored)
+`meetingDate` field against the picker's plain-date value — safe, not the `toISOString().slice(0,10)`
+timezone bug class flagged earlier this session, since nothing here is converting a *locally-built*
+Date to UTC. **Verified live against real data**: the real data now spans 2 distinct real days
+(40 real requisitions across 07/09 and 08/09/2026, confirmed by direct query) — the filter control
+now genuinely renders (Phase 38's `> 1` visibility gate is satisfied for real), opened the popover
+and confirmed "September 2026" renders with 42 day-cells, today (the 8th) correctly outlined, and
+real dots on both the 7th and 8th matching the real data; clicked "7" and confirmed both the
+incoming and outgoing sections correctly narrowed to only 07/09/2026 entries; screenshotted the open
+popover to confirm the visual design; reset back to "All days" afterward to leave the page in its
+default state.
+
+---
+
+## In Progress / Next Steps
+
+**Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none
+requested yet:
+1. If the user ever wants pixel-perfect Garamond in the PDF exports (not just best-effort
+   fallback), that needs a real font file embedded as a data URI in the three PDF template files —
+   flagged, not built, since headless Chromium has no network access and almost certainly no
+   Garamond installed.
+2. The 15 pre-existing Agenda 2 entries were deliberately *not* migrated onto the new Project/Topic
+   model — could be done as an explicit follow-up (create matching Topic records, backfill
+   `topicId`) if the user wants full consistency.
+3. The Odoo 19 CE build brief (Phase 20) is sitting as a delivered document — no session has acted
+   on it yet; it's an optional parallel evaluation, not a commitment.
+4. Re-confirm whether Daily Work Report Section D's "Admin only" should include Director — still
+   open from a prior session, never re-confirmed either way.
+5. `DIRECTOR` still can't reach the Admin nav submenu — long-standing, never re-confirmed.
+
+---
+
+## Open Questions / Unresolved Issues
+
+1. **Admin-only nav scope** — unchanged, still open (see Next Steps #5).
+2. **SOD rotation configuration status** — unchanged from prior sessions.
+3. **`NEXTAUTH_URL`** — unchanged, may still be a LAN IP; check `.env` if it matters.
+4. **Four name-lookup permission helpers, all equally fragile** (`isStoreProcurementHead`,
+   `isConstructionSafetySupervisionHead`, `isMechanicalHead`, and now `canManageProjectsAndTopics`
+   *(new)*) — if any of "Store & Procurement Section" / "Construction & Safety Supervision" /
+   "Mechanical" / the 3 Project-Topic-manager division names is ever renamed, that feature
+   silently stops granting access to anyone but Admin/Director, with zero error surfaced.
+5. **Section D "Admin only" vs "Admin/Director"** — unchanged, still open (see Next Steps #4).
+6. **`standingWorkAssignments.ts`'s 8 hardcoded worker names** — unchanged, same fragility class.
+7. **Section color hex values for 3 of the 7 Google-Sheets-palette-name colors** — unchanged, never
+   re-confirmed against real Sheets swatches. Also now flagged as failing the dataviz skill's
+   strict colorblind-safety check when reused as dashboard chart colors (Phase 19) — kept anyway
+   for brand consistency, every mark still direct-labeled so identity never depends on color alone.
+8. **PDF Garamond is best-effort only** *(new)* — see Next Steps #1.
+9. **15 pre-existing Agenda 2 entries not on the new Project/Topic model** *(new)* — see Next
+   Steps #2. Confirmed this session that these entries' Save button is permanently disabled until
+   migrated (blocked on an empty `topicId`) — doesn't block Manpower Requisitions (those are
+   immediate API calls, not gated on the entry's own Save), but does block any other edit to those
+   15 entries. Real friction the user will eventually hit.
+10. **A dispatched-via-requisition worker's labour cost attributes entirely to the *requesting*
+    unit** *(new)* — e.g. an Electrical worker fulfilling a Civil requisition counts as Civil's
+    expense on the Weekly Expense Dashboard and Daily Work Report Section A, same as any other
+    worker in that group. Deliberate (the requesting unit is where the work actually happens,
+    consistent with how every other WorkDistributionWorker's cost is attributed), but never
+    explicitly asked about — flag if the real payroll/costing process expects it attributed to the
+    *lending* unit instead.
+
+---
+
+## Gotchas & Learnings
+
+*(Carried forward from prior sessions — still true: real production-ish data lives in this DB;
+`npx prisma generate` needs the dev server stopped first on Windows; `prisma db push` data-loss
+warnings need care, not blind `--accept-data-loss`; local Postgres remapped to host port 5434;
+Docker Desktop not running looks like a wrong-password login failure; importing a server-only lib
+into a `'use client'` page risks the client bundle, duplicate small constants instead.)*
+
+**New this session:**
+
+- **`.toISOString().slice(0, 10)` is a landmine for any client-local date.** It converts to UTC
+  first, so in any positive-offset timezone (Bhutan/India, UTC+6/+5:30) a value built from local
+  midnight (or any early-morning local time) lands on the *previous* UTC calendar day. This wasn't
+  hypothetical — it caused a real "dashboard shows next week instead of this week" bug, made worse
+  because the server's own Monday-detection logic then reinterpreted the shifted (wrong) date as a
+  different weekday and rolled back even further. Fixed once in `toLocalISODate()`, then had to be
+  found and re-applied in 3 more places that had the identical latent bug (including one I'd
+  introduced in the very same session, in the SOD-date fix, before the dashboard bug surfaced and
+  prompted a full audit). **Lesson**: the moment you find one instance of this bug class, grep the
+  whole codebase for the same pattern — don't assume it's isolated.
+- **`z-index: -1` inside a `position: relative` parent can sink an element below the page's own
+  base background**, not just behind its siblings — because the parent establishes a local
+  stacking context, and everything with a negative z-index inside it renders behind the *entire*
+  parent box, including whatever's painted behind that box in the outer context (here, the
+  `<body>`'s own gradient). Fixed by using `z-index: 0` for the backdrop layer and `z-index: 1` for
+  the content on top, instead of reaching for negative z-index at all. Caught immediately via a
+  browser screenshot before calling the work done — a good reminder that a purely-CSS "it compiled
+  fine" change still needs an actual visual check.
+- **A schema field can go vestigial, then get genuinely reactivated for a different purpose,
+  twice now.** `Worker.isDriver` (prior session: built for a reverted auto-assign feature, kept,
+  later repurposed for Daily Work Report Section B) and now `ManpowerType.orgNodeId` (built when
+  Master Data was made company-wide, sat unused for several sessions, reactivated this session to
+  drive the worker-picker filter). Keeps validating the "don't reflexively drop an additive column
+  just because its original feature went away" lesson from earlier sessions.
+- **Before shipping a filter that changes what real users see, directly query whether it would
+  actually change anything today.** Before turning on the Manpower Type→worker filter, checked (a)
+  whether every real active worker's designation already matched some real `ManpowerType.label`
+  (it did, 145/145) and (b) whether any real manpower type was already scoped (none were) — so the
+  change was provably a no-op the moment it shipped, only taking effect once someone deliberately
+  scopes a type. Shipping a filter without that check would have risked silently hiding real
+  workers from a real picker the moment the deploy went out.
+- **A new nullable "prefill on create" column never backfills existing rows** — obvious in
+  hindsight, but worth stating plainly since it bit this session (119 dispatched-worker rows had
+  `wage = null` until a deliberate one-time backfill script ran). Whenever a field is designed to
+  be "prefilled when a related record is picked," check immediately whether pre-existing rows of
+  that same kind need the same treatment retroactively.
+- **Automated login via a direct `fetch('/api/auth/callback/credentials')` call (with a fresh
+  `/api/auth/csrf` token) is far more reliable for browser-based verification than simulating
+  clicks/typing on the actual login form.** Coordinate/DOM-event-based form interaction in the
+  automated browser tool proved flaky this session (stale refs after Fast Refresh, focus events
+  not reliably triggering React's synthetic handlers) — the direct-fetch approach sidesteps all of
+  that and was used for every subsequent login this session once discovered.
+- **Real login credentials change over sessions** — the seed Admin password from `.env` no longer
+  matched; the user provided the real current Admin email/password mid-session
+  (`ktobgay@infratech.vajra.bt`) specifically for verification purposes. Worth asking for directly
+  rather than assuming `.env`'s seed value still works, once a session actually needs to click
+  through the real app.
+- **Plan mode, used again for a second genuinely large ambiguous request this session**, caught
+  real architectural forks before any code was written — specifically, whether the new "Project"
+  concept was the same thing as `WorkPlan.projectName` (it wasn't — a separate, deliberately
+  independent list) and whether "admin heads only" meant literally Admin-only or Admin+Director
+  (literally Admin-only, confirmed). Guessing either wrong would have meant redoing the core of the
+  Project/Topic feature after the fact.
+
+**New this session (Phase 28):**
+
+- **A `position: absolute` popover inside a `.table-scroll` (`overflow-x: auto`) ancestor gets
+  clipped by that ancestor's overflow box** — not just horizontally, both axes (an ancestor with
+  `overflow-x` set computes `overflow-y: auto` too, per the CSS spec). Hit this building the new
+  Manpower Type Scope multi-select dropdown: it rendered fine visually in isolation but was
+  invisible/unclickable in the real table. Fixed the same way the `AttendeeForm`-era pattern never
+  needed to: render the open popover through `createPortal` into `document.body`, positioned
+  `fixed` from the trigger's own `getBoundingClientRect()`, computed once at open-time — this
+  escapes the clip entirely since the element is no longer a DOM descendant of the scrolling
+  ancestor. **Caught by actually clicking it in the browser, not just type-checking** — a second
+  reminder (after the login z-index bug in Phase 26) that CSS/layout changes need a real visual
+  check, compiling clean proves nothing about clipping. Known remaining limitation: the popover's
+  `fixed` position is computed once at open-time, not re-synced on scroll — if the page scrolls
+  while it's open it visually drifts from its trigger button (still functions correctly, since the
+  `value`/`onChange` closure is bound to the right row regardless of visual position — just a minor
+  cosmetic gap, not chased further since it's an edge case unlikely to matter in practice).
+- **REBOOT.md's own "verified against real data" claims can go stale within a single gap between
+  sessions** — the previous version of this file stated all 44 manpower types were unscoped
+  (verified at the end of Phase 27). Re-querying at the start of this session found 30 of 44 were
+  already scoped — the user had kept using the feature in the meantime. Re-verify a "current state"
+  claim from a prior REBOOT against the live DB before trusting it for anything migration-shaped;
+  don't treat a memory/handoff document's snapshot as still current without checking.
+- **Real credentials for browser verification have to come from the user directly, every session**
+  — same lesson as Phase 27, reconfirmed: the `.env` seed Admin password (`it.officer@vajrabuilders.bt`
+  / `ChangeMe@123`) still doesn't work, the real Admin login (`ktobgay@infratech.vajra.bt`) is the
+  one that matters and its password can change between sessions. Ask directly rather than guessing
+  or reusing what a prior REBOOT recorded.
+- **Coordinate/DOM-event-based interaction with a `Combobox`-style search input remains flaky in
+  the automated browser tool** (confirms the same finding from Phase 27, this time on the new
+  worker-dispatch picker on `/manpower-requisitions`) — clicking then typing into the input left its
+  `value` empty on inspection. Fell back to the same already-established technique: drive the exact
+  same authenticated session via direct `fetch()` calls to the API routes instead of fighting the
+  UI, which is how the full create → fulfill → undo → cancel requisition lifecycle got verified
+  end-to-end against real data this session.

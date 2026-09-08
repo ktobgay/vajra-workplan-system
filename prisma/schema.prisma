@@ -1,0 +1,748 @@
+// Vajra Builders Pvt. Ltd. — Work Plan System
+// Prisma schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// ACCESS CONTROL
+// ---------------------------------------------------------------------------
+
+// System-wide role. Org-level authority (which unit/section someone can fill
+// on behalf of) is NOT decided by this enum — it comes from OrgNodeHead
+// below, because the same person can be head of several nodes, and a node
+// can have several heads at once.
+enum SystemRole {
+  ADMIN // IT Officer — manages users, org chart, branding
+  DIRECTOR // sees/approves everything, can assign SOD
+  STAFF // everyone else; permissions come from OrgNode headship + SOD assignment
+}
+
+// Tags a User as one of the PIU (Project Implementation Unit) staff roles
+// that Section B of the Daily Work Report totals up. Technicians and
+// Drivers/Operators tracked as site labor stay on Worker.dailyWage instead —
+// this enum only covers the roles that are actual User accounts.
+enum PiuRole {
+  DIRECTOR
+  ENGINEER
+  ADMIN_FINANCE_CSS_STORE
+  DRIVER_OPERATOR
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  designation  String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
+  email        String   @unique
+  passwordHash String
+  systemRole   SystemRole @default(STAFF)
+  piuRole      PiuRole? // tags this person into a Section B PIU Expenditure role
+  salaryPerDay Float? // Nu./day — summed per piuRole on the Daily Work Report
+  signatureUrl String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  headOf              OrgNodeHead[]
+  sodForPlans         WorkPlanSod[]
+  sodGroupMemberships SodGroupMember[]
+  createdEntries      SectionEntry[]   @relation("EntryCreatedBy")
+  attendeeOf          Attendee[]       @relation("AttendeeUser")
+
+  compiledDistributions WorkDistribution[]      @relation("DistributionCompiledBy")
+  createdDistGroups     WorkDistributionGroup[] @relation("DistGroupCreatedBy")
+  createdGeneralAdminCosts GeneralAdminCost[]
+  updatedInventoryEntries  InventoryExpenseEntry[]
+  createdCapitalMaterials  CapitalExpenditureMaterial[]
+  createdVehicleEngagementRecords VehicleEngagementRecord[]
+  createdMaintenanceRecords       MaintenanceRecord[]
+  createdManpowerRequisitions     ManpowerRequisition[]
+
+  @@map("users")
+}
+
+// ---------------------------------------------------------------------------
+// ORGANOGRAM  (Director -> Division -> Section -> Unit)
+// Modeled as a self-referencing tree so depth is flexible: e.g. R&D Lead's
+// units sit directly under the division with no section layer, exactly as
+// in the current organogram.
+// ---------------------------------------------------------------------------
+
+enum OrgNodeType {
+  DIVISION // reports to Director e.g. "Project Engineer"
+  SECTION // e.g. "Fabrication & Production Section"
+  UNIT // e.g. "Timber & Woodwork Fabrication"
+}
+
+model OrgNode {
+  id       String      @id @default(cuid())
+  name     String
+  type     OrgNodeType
+  order    Int         @default(0)
+
+  parentId String?
+  parent   OrgNode?  @relation("NodeParent", fields: [parentId], references: [id])
+  children OrgNode[] @relation("NodeParent")
+
+  // The users responsible for filling Agenda 2 (Daily Work Distribution) for
+  // this node — a node can have more than one head. If a node has no heads,
+  // the nearest ancestor with at least one head is responsible instead —
+  // resolved in code, see src/lib/org.ts.
+  heads OrgNodeHead[]
+
+  entries SectionEntry[]
+
+  manpowerTypes          ManpowerType[]
+  workers                Worker[]
+  driverVehicles         DriverVehicle[]
+  toolsEquipment         ToolEquipment[]
+  workDistributionGroups WorkDistributionGroup[]
+  manpowerRequisitions   ManpowerRequisition[]
+
+  @@map("org_nodes")
+}
+
+model OrgNodeHead {
+  id        String  @id @default(cuid())
+  orgNodeId String
+  orgNode   OrgNode @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+
+  @@unique([orgNodeId, userId])
+  @@map("org_node_heads")
+}
+
+// ---------------------------------------------------------------------------
+// WORK PLAN  (mirrors the existing Word/PDF template exactly)
+// ---------------------------------------------------------------------------
+
+enum WorkPlanStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model WorkPlan {
+  id          String         @id @default(cuid())
+  projectName String         @default("VCSC-2")
+  meetingDate DateTime // date the plan covers / meeting date
+  startTime   String? // "HH:MM" from <input type=time>
+  endTime     String?
+  venue       String?
+  status      WorkPlanStatus @default(DRAFT)
+
+  // "Minutes prepared by" — the Supervisor(s) on Duty for this meeting. There
+  // can be more than one SOD in a day; normally auto-assigned from the SOD
+  // rotation (see SodGroup below) when the plan is created, but can be
+  // added/removed manually as an override.
+  sods WorkPlanSod[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attendees Attendee[]
+  entries   SectionEntry[]
+
+  // Each Work Plan gets exactly one paired Work Distribution roster, created
+  // automatically alongside it (same projectName/date) — see
+  // src/app/api/work-plans/route.ts POST.
+  workDistribution WorkDistribution?
+
+  @@map("work_plans")
+}
+
+model WorkPlanSod {
+  id         String   @id @default(cuid())
+  workPlanId String
+  workPlan   WorkPlan @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@unique([workPlanId, userId])
+  @@map("work_plan_sods")
+}
+
+// ---------------------------------------------------------------------------
+// SOD ROTATION — a weekly-rotating roster of who's Supervisor(s) on Duty.
+// 6 fixed slots (Monday..Saturday, order 0..5); Sunday always uses whichever
+// group is on duty Monday that week. Every week the whole roster shifts
+// forward one day (Monday's group moves to Tuesday, ..., Saturday's group
+// wraps back to Monday) — computed from `anchorMonday`, nothing to update
+// manually. See src/lib/sod.ts.
+// ---------------------------------------------------------------------------
+
+model SodRotationSettings {
+  id           Int      @id @default(1)
+  anchorMonday DateTime // the Monday on which each group's `order` slot is true
+
+  @@map("sod_rotation_settings")
+}
+
+model SodGroup {
+  id      String  @id @default(cuid())
+  order   Int     @unique // 0=Monday .. 5=Saturday at the anchor week
+  label   String // e.g. "Monday"
+  members SodGroupMember[]
+
+  @@map("sod_groups")
+}
+
+model SodGroupMember {
+  id         String   @id @default(cuid())
+  sodGroupId String
+  sodGroup   SodGroup @relation(fields: [sodGroupId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@unique([sodGroupId, userId])
+  @@map("sod_group_members")
+}
+
+model Attendee {
+  id          String   @id @default(cuid())
+  workPlanId  String
+  workPlan    WorkPlan @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+  order       Int      @default(0)
+
+  // Attendees are usually picked from Users, but a meeting can include a
+  // guest with no login (e.g. a visiting director) so name/designation are
+  // still stored as text, with an optional link to a User record.
+  name        String
+  designation String?
+  userId      String?
+  user        User?    @relation("AttendeeUser", fields: [userId], references: [id])
+
+  @@map("attendees")
+}
+
+// The 4 fixed agenda sections from the template. Seeded once; not user editable.
+enum AgendaSection {
+  DRIVERS_OPERATORS // Agenda 1
+  WORK_DISTRIBUTION // Agenda 2
+  OTHER_DISCUSSION // Agenda 3
+  ANNOUNCEMENT // Agenda 4
+}
+
+model SectionEntry {
+  id         String        @id @default(cuid())
+  workPlanId String
+  workPlan   WorkPlan      @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+  section    AgendaSection
+  order      Int           @default(0)
+
+  // Agenda 2 entries are tied to an OrgNode (unit/section/division) so the
+  // PDF groups them exactly like "New carpentry shed", "VAH (2BHK)" etc.
+  // Agenda 1/3/4 entries leave this null and use `topic` as the free-text label.
+  orgNodeId String?
+  orgNode   OrgNode? @relation(fields: [orgNodeId], references: [id])
+
+  topic              String? // free label, e.g. custom site/topic name — Agenda 1/3/4 only; Agenda 2 uses topicId below instead (kept for those, and as a fallback for pre-Topic-model Agenda 2 entries)
+  topicId            String? // WORK_DISTRIBUTION only — shared Topic multiple units can each add their own entry under. See Topic model below.
+  linkedTopic        Topic?   @relation(fields: [topicId], references: [id])
+  discussionPoints   String[] // bullet list, e.g. "Fixing frames and Puff board sheet"
+  manpowerLines      String[] // bullet list, e.g. "Welder (3)", "MSW (6)"
+  actionResponsible  String? // "Action/Responsibility" column text
+
+  createdByUserId String?
+  createdBy       User?   @relation("EntryCreatedBy", fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // A WORK_DISTRIBUTION (Agenda 2) entry can be the source that a Work
+  // Distribution group was pulled from (site location = topic, remarks =
+  // discussionPoints, manpower required = manpowerLines) — see
+  // WorkDistributionGroup.sourceEntryId below.
+  workDistributionGroup WorkDistributionGroup?
+
+  // WORK_DISTRIBUTION only — a unit head can requisition manpower of a given
+  // type/quantity from a different unit against this entry. See
+  // ManpowerRequisition below.
+  manpowerRequisitions ManpowerRequisition[]
+
+  @@map("section_entries")
+}
+
+// ---------------------------------------------------------------------------
+// PROJECT / TOPIC — a shared, managed list (separate from WorkPlan.projectName,
+// which stays a free-text label for the whole day's plan). Any unit head can
+// pick an existing Project + Topic for their own Agenda 2 (WORK_DISTRIBUTION)
+// entry — several units can share the exact same Topic, each contributing
+// their own Discussion/Action-Responsibility/Manpower Required under it,
+// which is the real workflow this replaces free-typed-per-entry topics with.
+// Writable only by canManageProjectsAndTopics() in src/lib/org.ts — Admin, or
+// the head of one of 3 specific named divisions (Director deliberately
+// excluded, see that helper's comment). Soft-deleted (active=false) rather
+// than hard-deleted since a Project/Topic may already be referenced by real
+// SectionEntry rows.
+// ---------------------------------------------------------------------------
+
+model Project {
+  id        String   @id @default(cuid())
+  name      String
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  topics Topic[]
+
+  @@map("projects")
+}
+
+model Topic {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  entries SectionEntry[]
+
+  @@map("topics")
+}
+
+// ---------------------------------------------------------------------------
+// MASTER DATA (Manpower Types, Workers, Drivers/Vehicles, Tools & Equipment)
+// Each list is scoped to an OrgNode: a node's head manages their own
+// entries, Admin/Director manage all and may create global (orgNodeId=null)
+// entries visible to everyone. See src/lib/masterData.ts for the write-access
+// rule and the API routes for the read-scope rule (global + relevant node).
+// ---------------------------------------------------------------------------
+
+model ManpowerType {
+  id        String   @id @default(cuid())
+  label     String // e.g. "Welder", "MSW (Carpenter)"
+  // orgNodes scopes which unit(s) a manpower type belongs to (empty = shared
+  // company-wide). A type can be scoped to more than one division/section/
+  // unit at once — e.g. a trade shared by two units. Drives the Work
+  // Distribution worker-picker: only Workers whose designation matches a
+  // type scoped to that group's org node (or a global/unscoped type) are
+  // offered — see /api/workers and /api/manpower-types GET routes.
+  orgNodes  OrgNode[]
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  requisitions ManpowerRequisition[]
+
+  @@map("manpower_types")
+}
+
+// ---------------------------------------------------------------------------
+// MANPOWER REQUISITION — a unit head can ask another unit for workers of a
+// given type/quantity directly from their own Agenda 2 (WORK_DISTRIBUTION)
+// entry. The requesting unit is always the entry's own orgNode (read live,
+// not stored again here). The target unit's head sees it on the dedicated
+// Manpower Requisitions page and fulfills it by dispatching named workers
+// from his own roster — each dispatched WorkDistributionWorker row is
+// tagged back to this requisition (see WorkDistributionWorker.requisitionId)
+// so fulfilled/remaining quantity is always computed live from how many
+// workers have actually been dispatched, never stored as a separate status.
+// ---------------------------------------------------------------------------
+model ManpowerRequisition {
+  id             String       @id @default(cuid())
+  sectionEntryId String
+  sectionEntry   SectionEntry @relation(fields: [sectionEntryId], references: [id], onDelete: Cascade)
+
+  targetOrgNodeId String
+  targetOrgNode   OrgNode @relation(fields: [targetOrgNodeId], references: [id])
+
+  manpowerTypeId String?
+  manpowerType   ManpowerType? @relation(fields: [manpowerTypeId], references: [id], onDelete: SetNull)
+  // Snapshot of the type's label at request time — survives the type being
+  // renamed (renames already cascade live, see manpower-types PATCH route)
+  // or removed later.
+  manpowerLabel String
+
+  quantity Int
+  order    Int @default(0)
+
+  createdByUserId String?
+  createdBy       User?   @relation(fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+
+  fulfillments WorkDistributionWorker[]
+
+  @@map("manpower_requisitions")
+}
+
+enum Nationality {
+  NATIONAL
+  FOREIGN_WORKER
+}
+
+enum DietPreference {
+  VEG
+  NON_VEG
+}
+
+model Worker {
+  id             String          @id @default(cuid())
+  name           String
+  nationality    Nationality     @default(NATIONAL)
+  designation    String // picked from this node's Manpower Types in the UI, stored as text
+  dietPreference DietPreference?
+  onLongLeave    Boolean         @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  isDriver       Boolean         @default(false) // driver/operator, set here in Master Data — drives the "Drivers/Operators" row of Section B (PIU Expenditure) on the Daily Work Report, summed via dailyWage same as Technicians. (Originally added for an unrelated auto-assign feature that was undone; repurposed here rather than dropped.)
+  dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
+  orgNodeId      String?
+  orgNode        OrgNode?        @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active         Boolean         @default(true)
+  order          Int             @default(0)
+  createdAt      DateTime        @default(now())
+
+  distributionRows WorkDistributionWorker[]
+  maintenanceLabourLines MaintenanceLabourLine[]
+
+  @@map("workers")
+}
+
+model DriverVehicle {
+  id                 String   @id @default(cuid())
+  driverName         String
+  vehicle            String?
+  vehicleNumberPlate String?
+  rate               Float? // fixed Nu./km or Nu./hr hire rate for this vehicle — pre-fills onto each Vehicle Engagement record, stays editable per entry since a rate can occasionally change
+  orgNodeId          String?
+  orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active             Boolean  @default(true)
+  order              Int      @default(0)
+  createdAt          DateTime @default(now())
+
+  distributionGroups WorkDistributionGroup[]
+  engagementRecords  VehicleEngagementRecord[]
+  maintenanceRecords MaintenanceRecord[]
+
+  @@map("driver_vehicles")
+}
+
+// Daily Vehicle Engagement record — the Mechanical unit head's own dedicated
+// daily log (Admin/Director/Mechanical-head only, see isMechanicalHead in
+// src/lib/org.ts), decoupled from any specific Work Distribution/day roster
+// so it can be filled in independent of whether a roster exists for that
+// date. Modeled after the company's existing "ENGAGEMENT" spreadsheet tab.
+// This is the single source for Section F (Capital Expenditure - Vehicle/
+// Machinery) of the Daily Work Report — the daily-report route reads
+// whichever records share that report's date, by date not by a stored link,
+// same "live-derive" spirit as the rest of the app. Replaces the old
+// freeform, per-WorkDistribution VehicleExpenditureEntry.
+model VehicleEngagementRecord {
+  id              String        @id @default(cuid())
+  date            DateTime
+  driverVehicleId String
+  driverVehicle   DriverVehicle @relation(fields: [driverVehicleId], references: [id])
+  site            String
+  kmHr            Float?
+  rate            Float? // pre-filled from DriverVehicle.rate when added, stays editable
+  workExecuted    String?
+  order           Int           @default(0)
+
+  createdByUserId String?
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@map("vehicle_engagement_records")
+}
+
+// Daily Maintenance/Repair report — same Admin/Director/Mechanical-head-only
+// access as Vehicle Engagement, but for repair events rather than daily
+// operation. Modeled on the company's "Repair" spreadsheet tab: one record
+// per repair event (date/site/vehicle + free-text job description), holding
+// per-worker labour lines and per-material lines underneath — same
+// "work item + lines" shape already used elsewhere in this app (e.g.
+// WorkDistributionGroup + its workers/tools subresources).
+model MaintenanceRecord {
+  id              String        @id @default(cuid())
+  date            DateTime
+  site            String
+  driverVehicleId String
+  driverVehicle   DriverVehicle @relation(fields: [driverVehicleId], references: [id])
+  dayWorkDetail   String[] // free-text bullet lines describing the job done
+  overtimeDetail  String[] // free-text bullet lines describing what the OT was for, if any
+  order           Int           @default(0)
+
+  createdByUserId String?
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+
+  labourLines   MaintenanceLabourLine[]
+  materialLines MaintenanceMaterialLine[]
+
+  @@map("maintenance_records")
+}
+
+// Amount = dayWage * (regularHours/8 + otHours/5) — confirmed rule: every 8
+// regular hours earns one full day's wage, every 5 OT hours *also* earns one
+// full day's wage (same wage rate for both, not a discounted OT rate — the
+// source spreadsheet's separate "OT rate" column turned out to be
+// inconsistent/stale data, not a real rule, so this uses the plain
+// dailyWage for both parts instead).
+model MaintenanceLabourLine {
+  id           String            @id @default(cuid())
+  recordId     String
+  record       MaintenanceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  workerId     String
+  worker       Worker            @relation(fields: [workerId], references: [id])
+  regularHours Float?
+  otHours      Float?
+  dayWage      Float? // pre-filled from Worker.dailyWage when added, stays editable
+  order        Int               @default(0)
+
+  @@map("maintenance_labour_lines")
+}
+
+// Amount = qty * rate — computed, not stored.
+model MaintenanceMaterialLine {
+  id       String            @id @default(cuid())
+  recordId String
+  record   MaintenanceRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  toolId   String
+  tool     ToolEquipment     @relation(fields: [toolId], references: [id])
+  qty      Float?
+  unit     String? // pre-filled from ToolEquipment.unit when added, stays editable
+  rate     Float? // pre-filled from ToolEquipment.rate when added, stays editable
+  remarks  String?
+  order    Int               @default(0)
+
+  @@map("maintenance_material_lines")
+}
+
+model ToolEquipment {
+  id        String   @id @default(cuid())
+  name      String
+  rate      Float? // unit price
+  quantity  Float? // how many the unit owns — "Amount" (= rate * quantity) is computed on read, not stored
+  unit      String? // e.g. "nos", "pcs"
+  orgNodeId String?
+  orgNode   OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  groups WorkDistributionGroupTool[]
+  maintenanceMaterialLines MaintenanceMaterialLine[]
+
+  @@map("tools_equipment")
+}
+
+// ---------------------------------------------------------------------------
+// WORK DISTRIBUTION — daily worker dispatch roster (separate document from
+// the Work Plan minutes above). Each unit/section/division head fills the
+// group(s) for their own workers, same responsibility rule as Agenda 2
+// (see src/lib/org.ts -> canUserFillNode / getNodesUserCanFill).
+// ---------------------------------------------------------------------------
+
+model WorkDistribution {
+  id               String         @id @default(cuid())
+  distributionDate DateTime
+  projectName      String         @default("VCSC-2")
+  status           WorkPlanStatus @default(DRAFT)
+
+  // Paired 1:1 with the Work Plan it was created alongside — same day, same
+  // project. Nullable only for rows that predate this pairing.
+  workPlanId String?  @unique
+  workPlan   WorkPlan? @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+
+  compiledByUserId String?
+  compiledBy       User?   @relation("DistributionCompiledBy", fields: [compiledByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  groups                     WorkDistributionGroup[]
+  workers                    WorkDistributionWorker[]
+  generalAdminCosts          GeneralAdminCost[]
+  inventoryExpenseEntries    InventoryExpenseEntry[]
+  capitalExpenditureMaterials CapitalExpenditureMaterial[]
+
+  @@map("work_distributions")
+}
+
+// Section C ("General & Administrative Costs") on the Daily Work Report —
+// freeform description/amount/remarks entered by whoever's permitted, one
+// day at a time. Write path restricted to Admin/Director and the resolved
+// head of the "Construction & Safety Supervision" org node.
+model GeneralAdminCost {
+  id                 String           @id @default(cuid())
+  workDistributionId String
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+
+  description String
+  amount      Float
+  remarks     String?
+  order       Int      @default(0)
+
+  createdByUserId String?
+  createdBy       User?   @relation(fields: [createdByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@map("general_admin_costs")
+}
+
+// Section D ("Inventory Expense") — the row *labels* (Mess expenditure/
+// Fuel-Petrol/Diesel) are fixed, matching the printed template; only Head
+// Count and Amount are entered, one row per fixed label per day. Rate =
+// Amount / Head Count, computed, not stored. Admin/Director only.
+model InventoryExpenseEntry {
+  id                 String           @id @default(cuid())
+  workDistributionId String
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+
+  itemLabel String // one of the fixed labels — see INVENTORY_ITEMS in pdf-template-daily-report.ts
+  headCount Int?
+  amount    Float?
+
+  updatedByUserId String?
+  updatedBy       User?   @relation(fields: [updatedByUserId], references: [id])
+  updatedAt       DateTime @updatedAt
+
+  @@unique([workDistributionId, itemLabel])
+  @@map("inventory_expense_entries")
+}
+
+// Section E ("Capital Expenditure - Material") — freeform, one row per
+// material movement. Net amount = Amount - Material Returned, computed.
+// Write path: Admin/Director or the Store & Procurement Section head (see
+// isStoreProcurementHead) — the same team that owns Tools & Equipment.
+model CapitalExpenditureMaterial {
+  id                 String           @id @default(cuid())
+  workDistributionId String
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+
+  location         String
+  amount           Float
+  materialReturned Float   @default(0)
+  remarks          String?
+  order            Int     @default(0)
+
+  createdByUserId String?
+  createdBy       User?   @relation(fields: [createdByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@map("capital_expenditure_materials")
+}
+
+model WorkDistributionGroup {
+  id                 String           @id @default(cuid())
+  workDistributionId String
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+  order              Int              @default(0)
+
+  // Which unit/section/division this group belongs to — also the source of
+  // who is allowed to fill it (same rule as Agenda 2's orgNodeId).
+  orgNodeId String
+  orgNode   OrgNode @relation(fields: [orgNodeId], references: [id])
+
+  siteLocation    String // pulled from the source entry's topic at creation time
+  driverVehicleId String?
+  driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id])
+  remarks         String[] // pulled from the source entry's discussionPoints at creation time
+  outOfArea       Boolean  @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
+
+  // The Agenda 2 (WORK_DISTRIBUTION) entry on the paired Work Plan this group
+  // was pulled from — siteLocation/remarks are copied from it at creation,
+  // and its manpowerLines drive the "manpower required" checklist when
+  // adding workers. One entry -> at most one group.
+  sourceEntryId String?       @unique
+  sourceEntry   SectionEntry? @relation(fields: [sourceEntryId], references: [id])
+
+  createdByUserId String?
+  createdBy       User?   @relation("DistGroupCreatedBy", fields: [createdByUserId], references: [id])
+  createdAt       DateTime @default(now())
+
+  workers WorkDistributionWorker[]
+  tools   WorkDistributionGroupTool[]
+
+  @@map("work_distribution_groups")
+}
+
+model WorkDistributionWorker {
+  id      String                @id @default(cuid())
+  groupId String
+  group   WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  // Denormalized from group.workDistributionId at creation time — lets us
+  // enforce "a worker can only be in one group per day" with a single DB
+  // constraint below, rather than a slower cross-group application check.
+  workDistributionId String
+  workDistribution    WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+
+  workerId String
+  worker   Worker  @relation(fields: [workerId], references: [id])
+  onLeave  Boolean @default(false)
+  order    Int     @default(0)
+
+  // Set when this worker was dispatched here to fulfill another unit's
+  // Manpower Requisition (see ManpowerRequisition above) rather than being
+  // added directly by this group's own head.
+  requisitionId String?
+  requisition   ManpowerRequisition? @relation(fields: [requisitionId], references: [id])
+
+  // Daily Manpower Expense — pre-filled from Worker.dailyWage when the
+  // worker is dispatched to this group, editable per day thereafter. otCount
+  // is how many separate overtime turns this worker did that day (not a
+  // yes/no flag — a worker can do OT more than once in a day), each worth
+  // one additional `wage`. halfDay marks the worker's *regular* hours as
+  // half a day rather than a full day — halves only the regular-hours
+  // portion, OT turns are unaffected. Amount = wage * ((halfDay ? 0.5 : 1) +
+  // otCount), computed on read, not stored. Feeds Section A (HR
+  // Expenditure) of the Daily Work Report.
+  wage    Float?
+  otCount Float?  @default(0)
+  halfDay Boolean @default(false)
+
+  @@unique([groupId, workerId])
+  @@unique([workDistributionId, workerId])
+  @@map("work_distribution_workers")
+}
+
+model WorkDistributionGroupTool {
+  id           String                @id @default(cuid())
+  groupId      String
+  group        WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  toolId       String
+  tool         ToolEquipment         @relation(fields: [toolId], references: [id])
+  order        Int                   @default(0)
+  quantityUsed Int                   @default(1) // how many units of the tool's quantity this checkout claims
+  returned     Boolean               @default(false) // confirmed by either the using unit's head or the owning section's head
+
+  // Daily Materials Expense — pre-filled from ToolEquipment.rate when
+  // checked out, editable per occasion (a rented/consumable item's rate can
+  // vary day to day). Amount = quantityUsed * rate, computed on read.
+  rate Float?
+
+  @@unique([groupId, toolId])
+  @@map("work_distribution_group_tools")
+}
+
+// ---------------------------------------------------------------------------
+// BRANDING (logo / favicon / colors) — editable by ADMIN from the UI
+// ---------------------------------------------------------------------------
+
+model BrandSettings {
+  id          Int    @id @default(1)
+  companyName String @default("Vajra Builders Pvt. Ltd.")
+  logoUrl     String @default("/branding/logo.png")
+  faviconUrl  String @default("/branding/favicon.ico")
+
+  // Second header line + form-code component on the Daily Work Report PDF.
+  dailyReportSiteLabel String @default("Vajra Construction & Service Center - 2")
+
+  colorPrimaryGreen  String @default("#2E7D32")
+  colorPrimaryBrown  String @default("#3B2618")
+  colorSecondary1    String @default("#1E4F22") // Dark Forest
+  colorSecondary2    String @default("#6A4B33") // Soft Clay
+  colorSecondary3    String @default("#C79341") // Warm Gold
+  colorSecondary4    String @default("#D9C9B8") // Neutral Sand
+
+  @@map("brand_settings")
+}
+

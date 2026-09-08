@@ -1,0 +1,95 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { isSodOfPlan } from '@/lib/sod';
+
+export async function GET(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const plan = await prisma.workPlan.findUnique({
+    where: { id: params.id },
+    include: {
+      sods: { include: { user: { select: { id: true, name: true, designation: true } } } },
+      attendees: {
+        orderBy: { order: 'asc' },
+        include: { user: { select: { id: true, name: true, designation: true } } },
+      },
+      entries: {
+        orderBy: { order: 'asc' },
+        include: {
+          orgNode: true,
+          createdBy: { select: { id: true, name: true, designation: true } },
+          linkedTopic: { include: { project: true } },
+          manpowerRequisitions: {
+            orderBy: { order: 'asc' },
+            include: {
+              targetOrgNode: { select: { id: true, name: true } },
+              fulfillments: { select: { id: true } },
+            },
+          },
+        },
+      },
+      workDistribution: { select: { id: true } },
+    },
+  });
+  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  // An attendee linked to a User should always show that user's *current*
+  // name/designation, not whatever was typed in at the moment they were
+  // added — the stored name/designation columns only matter as a snapshot
+  // for guest attendees with no linked User account.
+  const withLiveAttendees = {
+    ...plan,
+    attendees: plan.attendees.map((a) => ({
+      ...a,
+      name: a.user?.name ?? a.name,
+      designation: a.user?.designation ?? a.designation,
+    })),
+    // Same live-derive: an Agenda 2 entry's displayed topic always reflects
+    // its linked Topic's *current* name, not a stale free-text snapshot.
+    entries: plan.entries.map((e) => ({
+      ...e,
+      topic: e.linkedTopic?.name ?? e.topic,
+    })),
+  };
+  return NextResponse.json(withLiveAttendees);
+}
+
+export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const plan = await prisma.workPlan.findUnique({ where: { id: params.id } });
+  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (plan.status === 'PUBLISHED') {
+    return NextResponse.json({ error: 'This plan is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
+  }
+
+  const role = (session.user as any).role;
+  const userId = (session.user as any).id;
+  const canEdit = role === 'ADMIN' || role === 'DIRECTOR' || (await isSodOfPlan(params.id, userId));
+  if (!canEdit) {
+    return NextResponse.json({ error: 'Only an assigned SOD, Director, or Admin can edit meeting info.' }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const allowed = ['projectName', 'startTime', 'endTime', 'venue'];
+  const data: Record<string, any> = {};
+  for (const key of allowed) if (body[key] !== undefined) data[key] = body[key];
+  if (body.meetingDate) data.meetingDate = new Date(body.meetingDate);
+
+  const updated = await prisma.workPlan.update({ where: { id: params.id }, data });
+  return NextResponse.json(updated);
+}
+
+export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  const role = (session?.user as any)?.role;
+  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+    return NextResponse.json({ error: 'Only Admin or Director can delete a plan' }, { status: 403 });
+  }
+  await prisma.workPlan.delete({ where: { id: params.id } });
+  return NextResponse.json({ ok: true });
+}

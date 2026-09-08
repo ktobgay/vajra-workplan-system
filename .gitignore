@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.env
+.env.local
+*.log
+.DS_Store
+/prisma/dev.db
+
+# Real uploaded e-signature images — personal data, never goes to version control.
+public/signatures/
+
+# TypeScript incremental build cache — regenerated on every compile.
+*.tsbuildinfo

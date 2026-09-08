@@ -1,0 +1,81 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import bcrypt from 'bcryptjs';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+
+export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const role = (session.user as any).role;
+  const isSelf = (session.user as any).id === params.id;
+  const body = await req.json();
+
+  if (role === 'ADMIN') {
+    const data: Record<string, any> = {};
+    for (const key of ['name', 'designation', 'systemRole', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
+    if (body.piuRole !== undefined) data.piuRole = body.piuRole || null;
+    if (body.salaryPerDay !== undefined) {
+      data.salaryPerDay = body.salaryPerDay === '' || body.salaryPerDay === null ? null : Number(body.salaryPerDay);
+    }
+    if (body.password) data.passwordHash = await bcrypt.hash(body.password, 10);
+
+    const updated = await prisma.user.update({
+      where: { id: params.id },
+      data,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        designation: true,
+        systemRole: true,
+        piuRole: true,
+        salaryPerDay: true,
+        active: true,
+      },
+    });
+    return NextResponse.json(updated);
+  }
+
+  // Self-service: any signed-in user may change their own password (nothing
+  // else) after confirming their current one.
+  if (isSelf && body.password) {
+    const user = await prisma.user.findUnique({ where: { id: params.id } });
+    if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+    const currentOk = body.currentPassword && (await bcrypt.compare(body.currentPassword, user.passwordHash));
+    if (!currentOk) {
+      return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
+    }
+
+    await prisma.user.update({ where: { id: params.id }, data: { passwordHash: await bcrypt.hash(body.password, 10) } });
+    return NextResponse.json({ ok: true });
+  }
+
+  return NextResponse.json({ error: 'Only Admin can edit other users.' }, { status: 403 });
+}
+
+export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  const role = (session?.user as any)?.role;
+  if (!session || role !== 'ADMIN') {
+    return NextResponse.json({ error: 'Only Admin can delete users' }, { status: 403 });
+  }
+  if ((session.user as any).id === params.id) {
+    return NextResponse.json({ error: 'You cannot delete your own account.' }, { status: 400 });
+  }
+
+  try {
+    await prisma.user.delete({ where: { id: params.id } });
+  } catch {
+    return NextResponse.json(
+      {
+        error:
+          'This user has existing activity (head assignments, work plans, entries, etc.) and cannot be permanently deleted — deactivate them instead.',
+      },
+      { status: 409 }
+    );
+  }
+  return NextResponse.json({ ok: true });
+}

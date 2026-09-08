@@ -1,0 +1,330 @@
+'use client';
+
+import { useEffect, useState, useCallback } from 'react';
+import { useSession } from 'next-auth/react';
+import { Combobox } from '@/components/Combobox';
+import { CalendarDatePicker } from '@/components/CalendarDatePicker';
+
+type WorkerRow = {
+  id: string;
+  name: string;
+  designation: string;
+  nationality: 'NATIONAL' | 'FOREIGN_WORKER';
+  onLongLeave: boolean;
+};
+
+type Fulfillment = { id: string; worker: { id: string; name: string; designation: string } };
+
+type Requisition = {
+  id: string;
+  quantity: number;
+  manpowerLabel: string;
+  targetOrgNode: { id: string; name: string };
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+  fulfillments: Fulfillment[];
+  sectionEntry: {
+    id: string;
+    orgNodeId: string | null;
+    orgNode: { id: string; name: string } | null;
+    displayTopic: string;
+    workPlan: { id: string; meetingDate: string; status: 'DRAFT' | 'PUBLISHED' } | null;
+  };
+};
+
+function formatDate(d: string) {
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(d));
+}
+
+function status(r: Requisition) {
+  const fulfilled = r.fulfillments.length;
+  if (fulfilled === 0) return { label: 'Pending', done: false };
+  if (fulfilled < r.quantity) return { label: `Partially fulfilled (${fulfilled}/${r.quantity})`, done: false };
+  return { label: `Fulfilled (${fulfilled}/${r.quantity})`, done: true };
+}
+
+// Each requisition's Agenda 2 entry belongs to exactly one Work Plan/Work
+// Distribution day — grouping by that date is the natural "segregate by
+// work distribution" split once there are many days' worth of requisitions
+// mixed together in one flat list.
+function groupByDate(rows: Requisition[]): { date: string; rows: Requisition[] }[] {
+  const map = new Map<string, Requisition[]>();
+  for (const r of rows) {
+    const key = r.sectionEntry.workPlan?.meetingDate || '';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(r);
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0))
+    .map(([date, rows]) => ({ date, rows }));
+}
+
+export default function ManpowerRequisitionsPage() {
+  const { data: session } = useSession();
+  const userId = (session?.user as any)?.id;
+  const role = (session?.user as any)?.role;
+
+  const [rows, setRows] = useState<Requisition[] | null>(null);
+  const [myNodeIds, setMyNodeIds] = useState<Set<string>>(new Set());
+  // Which nodes the current user may actually *act* on (fulfill/cancel) —
+  // deliberately narrower than myNodeIds for Admin: Admin can see every
+  // unit's requisitions (myNodeIds, for oversight) but can only act on ones
+  // for a unit they actually head, same as any other head. Director keeps
+  // full company-wide action rights on both.
+  const [actionableNodeIds, setActionableNodeIds] = useState<Set<string>>(new Set());
+  const [error, setError] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+
+  const load = useCallback(async () => {
+    const [reqRes, nodesRes, actionableRes] = await Promise.all([
+      fetch('/api/manpower-requisitions'),
+      fetch('/api/org/my-nodes'),
+      fetch('/api/org/my-requisition-nodes'),
+    ]);
+    if (!reqRes.ok) {
+      const d = await reqRes.json().catch(() => ({}));
+      setError(d.error || 'Failed to load requisitions.');
+      setRows([]);
+      return;
+    }
+    setError('');
+    setRows(await reqRes.json());
+    const nodes = await nodesRes.json().catch(() => []);
+    setMyNodeIds(new Set((Array.isArray(nodes) ? nodes : []).map((n: any) => n.id)));
+    const actionableIds = await actionableRes.json().catch(() => []);
+    setActionableNodeIds(new Set(Array.isArray(actionableIds) ? actionableIds : []));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (rows === null) return <p>Loading…</p>;
+
+  const canActFor = (orgNodeId: string) => role === 'DIRECTOR' || actionableNodeIds.has(orgNodeId);
+
+  // Plain 'YYYY-MM-DD' — the raw meetingDate is always a genuinely
+  // UTC-midnight-anchored timestamp (parsed server-side from a plain date
+  // string), so slicing the first 10 characters is a safe, timezone-free way
+  // to get its calendar date, matching the plain-date values
+  // CalendarDatePicker itself works in.
+  const availableDates = new Set(
+    rows.map((r) => r.sectionEntry.workPlan?.meetingDate?.slice(0, 10)).filter((d): d is string => !!d)
+  );
+
+  const dateFiltered = dateFilter ? rows.filter((r) => r.sectionEntry.workPlan?.meetingDate?.slice(0, 10) === dateFilter) : rows;
+  const incoming = dateFiltered.filter((r) => myNodeIds.has(r.targetOrgNode.id));
+  const outgoing = dateFiltered.filter((r) => r.sectionEntry.orgNodeId && myNodeIds.has(r.sectionEntry.orgNodeId));
+
+  return (
+    <div>
+      <h1>Manpower Requisitions</h1>
+      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
+        A unit head can ask another unit for workers directly from their own Agenda 2 entry on a Work Plan —
+        e.g. Civil requisitions 3 Welders from Electrical. Fulfilling a requisition dispatches named workers straight
+        onto the requesting unit's Work Distribution roster for that day.
+      </p>
+
+      {availableDates.size > 1 && (
+        <div className="field" style={{ maxWidth: 240 }}>
+          <label>Filter by day</label>
+          <CalendarDatePicker value={dateFilter} onChange={setDateFilter} availableDates={availableDates} />
+        </div>
+      )}
+
+      {error && (
+        <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>
+          {error}
+        </div>
+      )}
+
+      <div className="section-heading">Requisitions to my unit(s) — fulfill by dispatching workers</div>
+      {incoming.length === 0 && (
+        <div className="card">
+          <p style={{ color: 'var(--text-muted)' }}>None right now.</p>
+        </div>
+      )}
+      {groupByDate(incoming).map(({ date, rows }) => (
+        <div className="card" key={date || 'unknown'}>
+          <h4 style={{ marginTop: 0 }}>{date ? formatDate(date) : 'Unknown date'}</h4>
+          {rows.map((r) => (
+            <IncomingCard key={r.id} r={r} canAct={canActFor(r.targetOrgNode.id)} onChanged={load} />
+          ))}
+        </div>
+      ))}
+
+      <div className="section-heading">My unit(s)' outgoing requisitions</div>
+      {outgoing.length === 0 && (
+        <div className="card">
+          <p style={{ color: 'var(--text-muted)' }}>None right now.</p>
+        </div>
+      )}
+      {groupByDate(outgoing).map(({ date, rows }) => (
+        <div className="card" key={date || 'unknown'}>
+          <h4 style={{ marginTop: 0 }}>{date ? formatDate(date) : 'Unknown date'}</h4>
+          {rows.map((r) => (
+            <OutgoingCard key={r.id} r={r} canCancel={!!r.sectionEntry.orgNodeId && canActFor(r.sectionEntry.orgNodeId)} onChanged={load} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RequisitionHeader({ r }: { r: Requisition }) {
+  const s = status(r);
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+      <div>
+        <strong>
+          {r.manpowerLabel} ({r.quantity})
+        </strong>{' '}
+        — {r.sectionEntry.displayTopic || 'Untitled entry'}
+        <div className="meta">
+          {r.sectionEntry.orgNode?.name || 'Unknown unit'} → {r.targetOrgNode.name}
+          {r.sectionEntry.workPlan && ` · ${formatDate(r.sectionEntry.workPlan.meetingDate)}`}
+          {r.createdBy && ` · Requested by ${r.createdBy.name}`}
+        </div>
+      </div>
+      <span className={`tag ${s.done ? 'tag-published' : 'tag-draft'}`}>{s.label}</span>
+    </div>
+  );
+}
+
+function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolean; onChanged: () => void }) {
+  const [options, setOptions] = useState<WorkerRow[]>([]);
+  const [workerId, setWorkerId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const locked = r.sectionEntry.workPlan?.status === 'PUBLISHED';
+  const remaining = Math.max(0, r.quantity - r.fulfillments.length);
+
+  useEffect(() => {
+    fetch(`/api/workers?orgNodeId=${r.targetOrgNode.id}&activeOnly=1`)
+      .then((res) => res.json())
+      .then((d) => setOptions(Array.isArray(d) ? d : []));
+  }, [r.targetOrgNode.id]);
+
+  const dispatchedIds = new Set(r.fulfillments.map((f) => f.worker.id));
+  const available = options.filter((o) => !dispatchedIds.has(o.id) && !o.onLongLeave);
+  const optionLabel = (o: WorkerRow) => `${o.name} — ${o.designation}`;
+
+  async function dispatch() {
+    if (!workerId) return;
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}/fulfill`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workerId }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to dispatch worker.');
+      return;
+    }
+    setWorkerId('');
+    onChanged();
+  }
+
+  async function undo(workerRowId: string) {
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}/fulfill/${workerRowId}`, { method: 'DELETE' });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to undo.');
+      return;
+    }
+    onChanged();
+  }
+
+  return (
+    <div className="node-block">
+      <RequisitionHeader r={r} />
+      {r.fulfillments.length > 0 && (
+        <ul style={{ margin: '8px 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', columnGap: 16, rowGap: 4, listStyle: 'none', padding: 0 }}>
+          {r.fulfillments.map((f) => (
+            <li key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {f.worker.name} — {f.worker.designation}
+              {!locked && canAct && (
+                <button type="button" className="icon-btn" title="Undo dispatch" disabled={busy} onClick={() => undo(f.id)}>
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
+      {!canAct ? (
+        <p className="locked-note">Only this unit's own head (or Director) can dispatch workers for this requisition.</p>
+      ) : locked ? (
+        <p className="locked-note">That day's roster is published and locked.</p>
+      ) : remaining === 0 ? (
+        <p className="meta">Fully fulfilled.</p>
+      ) : (
+        <div className="bullet-input-row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+          <Combobox
+            sections={[{ label: '', options: available }]}
+            value={workerId}
+            onSelect={setWorkerId}
+            getLabel={optionLabel}
+            getSearchText={optionLabel}
+            placeholder="Search or select a worker to dispatch…"
+            emptyText="No worker matches that search."
+          />
+          <button className="btn btn-primary" type="button" disabled={!workerId || busy} onClick={dispatch}>
+            Dispatch
+          </button>
+          {options.length === 0 && (
+            <span className="meta" style={{ padding: '9px 0' }}>
+              No workers set up for this unit yet.
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OutgoingCard({ r, canCancel, onChanged }: { r: Requisition; canCancel: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function cancel() {
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}`, { method: 'DELETE' });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to cancel.');
+      return;
+    }
+    onChanged();
+  }
+
+  return (
+    <div className="node-block">
+      <RequisitionHeader r={r} />
+      {r.fulfillments.length > 0 && (
+        <ul style={{ margin: '8px 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', columnGap: 16, rowGap: 4, listStyle: 'none', padding: 0 }}>
+          {r.fulfillments.map((f) => (
+            <li key={f.id}>
+              {f.worker.name} — {f.worker.designation}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
+      {canCancel && r.fulfillments.length === 0 && (
+        <button className="btn btn-secondary" type="button" disabled={busy} onClick={cancel}>
+          Cancel requisition
+        </button>
+      )}
+    </div>
+  );
+}

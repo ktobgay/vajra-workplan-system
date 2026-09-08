@@ -1,0 +1,253 @@
+import { BrandSettings } from '@prisma/client';
+import { formatTime12h } from './format';
+
+type PlanForPdf = {
+  projectName: string;
+  meetingDate: Date;
+  startTime: string | null;
+  endTime: string | null;
+  venue: string | null;
+  sods: { user: { name: string; designation: string | null } }[];
+  attendees: { name: string; designation: string | null }[];
+  entries: {
+    section: string;
+    topic: string | null;
+    topicId: string | null;
+    discussionPoints: string[];
+    manpowerLines: string[];
+    actionResponsible: string | null;
+    orgNode: { id: string; name: string } | null;
+  }[];
+};
+
+function esc(s: string | null | undefined) {
+  if (!s) return '';
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function fmtDate(d: Date) {
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    .format(d)
+    .replace(/\//g, '/');
+}
+
+function bulletList(items: string[]) {
+  if (!items || items.length === 0) return '';
+  return `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`;
+}
+
+/** Renders a simple Topic/Discussion/Action table — used by Agenda 1, 3, and 4
+ * so all three look identical in the PDF. */
+function renderPlanTable(rows: PlanForPdf['entries']) {
+  if (rows.length === 0) {
+    return `<tr><td>-None-</td><td>-None-</td><td>-None-</td></tr>`;
+  }
+  return rows
+    .map(
+      (e) => `<tr>
+        <td>${esc(e.topic)}</td>
+        <td>${bulletList(e.discussionPoints)}</td>
+        <td>${esc(e.actionResponsible)}</td>
+      </tr>`
+    )
+    .join('');
+}
+
+/** Groups Work Distribution entries under their org node label, matching the
+ * "New carpentry shed / bullets / manpower" layout of the source template.
+ * Several units can share the exact same Topic/Section (see the shared
+ * Project/Topic model) — combined here into one printed row per Topic,
+ * matching the on-screen combined-card treatment: the Topic/Section cell is
+ * shown once, Discussion and Action/Responsibility concatenate every
+ * contributing unit's own bullet lines into one combined bullet list. Only
+ * real Topic-linked entries (topicId set) ever combine; legacy free-text
+ * entries (topicId null) always print their own row, never merged on text
+ * coincidence. */
+function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record<string, string>) {
+  const rows = entries.filter((e) => e.section === 'WORK_DISTRIBUTION');
+  if (rows.length === 0) {
+    return `<tr><td>-None-</td><td>-None-</td><td>-None-</td></tr>`;
+  }
+
+  type Group = { label: string; entries: typeof rows };
+  const groups: Group[] = [];
+  const groupByTopicId = new Map<string, Group>();
+  for (const e of rows) {
+    if (e.topicId) {
+      let g = groupByTopicId.get(e.topicId);
+      if (!g) {
+        g = { label: e.topic || '', entries: [] };
+        groupByTopicId.set(e.topicId, g);
+        groups.push(g);
+      }
+      g.entries.push(e);
+    } else {
+      groups.push({ label: e.topic || '', entries: [e] });
+    }
+  }
+
+  return groups
+    .map((g) => {
+      const discussionPoints = g.entries.flatMap((e) => e.discussionPoints);
+      const manpowerLines = g.entries.flatMap((e) => e.manpowerLines);
+      const actionNotes = g.entries.map((e) => e.actionResponsible).filter(Boolean) as string[];
+      const actionResponsible = `${bulletList(manpowerLines)}${actionNotes.map((a) => `<div>${esc(a)}</div>`).join('')}`;
+      // A single unit's org color only makes sense for a single-unit row —
+      // a combined row spans multiple units, so it gets no left-border color.
+      const singleOrgNode = g.entries.length === 1 ? g.entries[0].orgNode : null;
+      const color = singleOrgNode ? colorMap[singleOrgNode.id] : undefined;
+      const style = color ? ` style="border-left: 4px solid ${color};"` : '';
+      return `<tr>
+        <td${style}>${esc(g.label)}</td>
+        <td>${bulletList(discussionPoints)}</td>
+        <td>${actionResponsible}</td>
+      </tr>`;
+    })
+    .join('');
+}
+
+export function buildWorkPlanHtml(
+  plan: PlanForPdf,
+  brand: BrandSettings,
+  logoDataUri: string | null,
+  colorMap: Record<string, string> = {}
+) {
+  const driversRows = plan.entries.filter((e) => e.section === 'DRIVERS_OPERATORS');
+  const otherRows = plan.entries.filter((e) => e.section === 'OTHER_DISCUSSION');
+  const announcementRows = plan.entries.filter((e) => e.section === 'ANNOUNCEMENT');
+
+  const sodLabel = plan.sods.length
+    ? plan.sods.map((s) => `${esc(s.user.name)}${s.user.designation ? ', ' + esc(s.user.designation) : ''}`).join('; ')
+    : '';
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @page { size: A4; margin: 20mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'EB Garamond', Garamond, 'Times New Roman', Georgia, serif;
+    color: #1a1a1a;
+    font-size: 11.5pt;
+    line-height: 1.4;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 3px solid ${brand.colorPrimaryGreen};
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .header img { width: 46px; height: 46px; object-fit: contain; }
+  .header .company { font-size: 13pt; font-weight: bold; color: ${brand.colorPrimaryBrown}; }
+  h1 {
+    font-size: 15pt;
+    margin: 0 0 14px 0;
+    color: ${brand.colorPrimaryBrown};
+  }
+  table.meta {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14px;
+    font-size: 11pt;
+  }
+  table.meta td { padding: 3px 4px; vertical-align: top; }
+  table.meta td.label { font-weight: bold; width: 22%; }
+  .agenda-title {
+    font-weight: bold;
+    background: ${brand.colorSecondary1};
+    color: #fff;
+    padding: 4px 8px;
+    margin: 16px 0 8px 0;
+  }
+  ol.agenda { margin: 0 0 10px 18px; padding: 0; }
+  table.plan {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 4px;
+    font-size: 10.5pt;
+  }
+  table.plan th, table.plan td {
+    border: 1px solid #444;
+    padding: 5px 7px;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.plan th { background: ${brand.colorSecondary4}; }
+  table.plan ul { margin: 0; padding-left: 16px; }
+  .attendees ol { margin: 0; padding-left: 18px; }
+  .footer-note { margin-top: 22px; font-size: 9.5pt; color: #555; }
+</style>
+</head>
+<body>
+  <div class="header">
+    ${logoDataUri ? `<img src="${logoDataUri}" />` : ''}
+    <div class="company">${esc(brand.companyName)}</div>
+  </div>
+
+  <h1>Work Plan for ${fmtDate(plan.meetingDate)}</h1>
+
+  <div><strong>Meeting Information:</strong></div>
+  <table class="meta">
+    <tr>
+      <td class="label">Project Name</td><td>${esc(plan.projectName)}</td>
+      <td class="label">Date of Meeting</td><td>${fmtDate(plan.meetingDate)}</td>
+    </tr>
+    <tr>
+      <td class="label">Start Time</td><td>${esc(formatTime12h(plan.startTime))}</td>
+      <td class="label">End Time</td><td>${esc(formatTime12h(plan.endTime))}</td>
+    </tr>
+    <tr>
+      <td class="label">Minutes prepared by</td><td>${sodLabel}</td>
+      <td class="label">Venue</td><td>${esc(plan.venue)}</td>
+    </tr>
+  </table>
+
+  <div><strong>Agenda:</strong></div>
+  <ol class="agenda">
+    <li>Drivers and Operator distribution</li>
+    <li>Daily Work Distribution</li>
+    <li>Other Discussions</li>
+    <li>Announcement</li>
+  </ol>
+
+  <div class="attendees">
+    <strong>Attendees:</strong>
+    <ol>
+      ${plan.attendees.map((a) => `<li>${esc(a.name)}${a.designation ? ', ' + esc(a.designation) : ''}</li>`).join('')}
+    </ol>
+  </div>
+
+  <div><strong>Discussion and Issue:</strong></div>
+
+  <div class="agenda-title">Agenda 1: Drivers and Operators Distribution</div>
+  <table class="plan">
+    <tr><th>Topic/Section</th><th>Discussion</th><th>Action/Responsibility</th></tr>
+    ${renderPlanTable(driversRows)}
+  </table>
+
+  <div class="agenda-title">Agenda 2: Daily Work Distribution</div>
+  <table class="plan">
+    <tr><th>Topic/Section</th><th>Discussion</th><th>Action/Responsibility</th></tr>
+    ${renderWorkDistribution(plan.entries, colorMap)}
+  </table>
+
+  <div class="agenda-title">Agenda 3: Other Discussions</div>
+  <table class="plan">
+    <tr><th>Topic/Section</th><th>Discussion</th><th>Action/Responsibility</th></tr>
+    ${renderPlanTable(otherRows)}
+  </table>
+
+  <div class="agenda-title">Agenda 4: Announcement</div>
+  <table class="plan">
+    <tr><th>Topic/Section</th><th>Discussion</th><th>Action/Responsibility</th></tr>
+    ${renderPlanTable(announcementRows)}
+  </table>
+
+  <div class="footer-note">Generated by the Vajra InfraTech Work Plan System.</div>
+</body>
+</html>`;
+}

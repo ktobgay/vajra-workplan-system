@@ -1,0 +1,46 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+
+export async function GET(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const activeOnly = searchParams.get('activeOnly') === '1';
+
+  const where: any = {};
+  if (activeOnly) where.active = true;
+
+  const rows = await prisma.driverVehicle.findMany({
+    where,
+    orderBy: { order: 'asc' },
+  });
+  return NextResponse.json(rows);
+}
+
+export async function POST(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { driverName, vehicle, vehicleNumberPlate, rate } = await req.json();
+  if (!driverName) return NextResponse.json({ error: 'driverName is required' }, { status: 400 });
+
+  const role = (session.user as any).role;
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
+  }
+
+  const count = await prisma.driverVehicle.count();
+  const row = await prisma.driverVehicle.create({
+    data: {
+      driverName,
+      vehicle: vehicle || null,
+      vehicleNumberPlate: vehicleNumberPlate || null,
+      rate: rate === '' || rate == null ? null : Number(rate),
+      order: count,
+    },
+  });
+  return NextResponse.json(row, { status: 201 });
+}

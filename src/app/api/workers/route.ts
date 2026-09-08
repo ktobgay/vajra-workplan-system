@@ -1,0 +1,63 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+
+export async function GET(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const activeOnly = searchParams.get('activeOnly') === '1';
+  const orgNodeId = searchParams.get('orgNodeId');
+
+  const where: any = {};
+  if (activeOnly) where.active = true;
+
+  // Worker itself carries no unit scoping — the scoping signal comes
+  // entirely from ManpowerType.orgNodeId (see that model's comment). Match
+  // by exact designation text against whichever manpower types belong to
+  // this org node (or are left unscoped/shared). A worker whose designation
+  // doesn't match any manpower type at all (e.g. hand-typed, no matching
+  // Master Data row) won't show up for a scoped request — only for the
+  // unfiltered/company-wide listing.
+  if (orgNodeId) {
+    const scopedTypes = await prisma.manpowerType.findMany({
+      where: { active: true, OR: [{ orgNodes: { some: { id: orgNodeId } } }, { orgNodes: { none: {} } }] },
+      select: { label: true },
+    });
+    where.designation = { in: scopedTypes.map((t) => t.label) };
+  }
+
+  const rows = await prisma.worker.findMany({
+    where,
+    orderBy: { order: 'asc' },
+  });
+  return NextResponse.json(rows);
+}
+
+export async function POST(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { name, nationality, designation, dietPreference, dailyWage } = await req.json();
+  if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
+
+  const role = (session.user as any).role;
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
+  }
+
+  const count = await prisma.worker.count();
+  const row = await prisma.worker.create({
+    data: {
+      name,
+      nationality: nationality === 'FOREIGN_WORKER' ? 'FOREIGN_WORKER' : 'NATIONAL',
+      designation,
+      dietPreference: dietPreference === 'VEG' || dietPreference === 'NON_VEG' ? dietPreference : null,
+      dailyWage: dailyWage === '' || dailyWage === null || dailyWage === undefined ? null : Number(dailyWage),
+      order: count,
+    },
+  });
+  return NextResponse.json(row, { status: 201 });
+}

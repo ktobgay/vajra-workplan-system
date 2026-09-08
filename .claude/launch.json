@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "vajra-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "vajra-infratech-website",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\Users\\ktobg\\Downloads\\vajra-infratech-website", "run", "dev", "--", "-p", "3100"],
+      "port": 3100
+    }
+  ]
+}

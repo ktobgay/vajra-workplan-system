@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
+
+export async function PATCH(req: Request, { params }: { params: { id: string; groupId: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
+  if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (dist.status === 'PUBLISHED') {
+    return NextResponse.json({ error: 'Roster is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
+  }
+
+  const groupOrgNodeId = await getGroupOrgNodeId(params.groupId);
+  if (!groupOrgNodeId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  const role = (session.user as any).role;
+  const userId = (session.user as any).id;
+  const isAllowed = await canUserFillNode({ id: userId, systemRole: role }, groupOrgNodeId);
+  if (!isAllowed) {
+    return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const data: Record<string, any> = {};
+
+  if (body.outOfArea !== undefined) data.outOfArea = !!body.outOfArea;
+
+  const updated = await prisma.workDistributionGroup.update({
+    where: { id: params.groupId },
+    data,
+    include: {
+      orgNode: true,
+      driverVehicle: true,
+      createdBy: { select: { id: true, name: true, designation: true } },
+      workers: { include: { worker: true } },
+      tools: { include: { tool: true } },
+      sourceEntry: { select: { id: true, manpowerLines: true } },
+    },
+  });
+  return NextResponse.json(updated);
+}
+
+export async function DELETE(req: Request, { params }: { params: { id: string; groupId: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
+  if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (dist.status === 'PUBLISHED') {
+    return NextResponse.json({ error: 'Roster is published and locked.' }, { status: 423 });
+  }
+
+  const groupOrgNodeId = await getGroupOrgNodeId(params.groupId);
+  if (!groupOrgNodeId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  const role = (session.user as any).role;
+  const userId = (session.user as any).id;
+  const isAllowed = await canUserFillNode({ id: userId, systemRole: role }, groupOrgNodeId);
+  if (!isAllowed) {
+    return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
+  }
+
+  await prisma.workDistributionGroup.delete({ where: { id: params.groupId } });
+  return NextResponse.json({ ok: true });
+}

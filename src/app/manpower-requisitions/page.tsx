@@ -23,6 +23,12 @@ type Requisition = {
   createdBy: { id: string; name: string } | null;
   createdAt: string;
   fulfillments: Fulfillment[];
+  // Live count of workers with this designation actually in the requesting
+  // unit's Work Distribution group today — not just fulfillments.length (see
+  // GET /api/manpower-requisitions). Use this for "is the need actually
+  // met," fulfillments for "who was dispatched through this flow specifically
+  // (and can be undone)."
+  fulfilledCount: number;
   sectionEntry: {
     id: string;
     orgNodeId: string | null;
@@ -37,7 +43,7 @@ function formatDate(d: string) {
 }
 
 function status(r: Requisition) {
-  const fulfilled = r.fulfillments.length;
+  const fulfilled = r.fulfilledCount;
   if (fulfilled === 0) return { label: 'Pending', done: false };
   if (fulfilled < r.quantity) return { label: `Partially fulfilled (${fulfilled}/${r.quantity})`, done: false };
   return { label: `Fulfilled (${fulfilled}/${r.quantity})`, done: true };
@@ -74,6 +80,12 @@ export default function ManpowerRequisitionsPage() {
   const [actionableNodeIds, setActionableNodeIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  // Admin's myNodeIds is every unit company-wide (the oversight bypass) — with
+  // no way to narrow that down, Admin's own incoming/outgoing get buried
+  // among every other unit's. actionableNodeIds (no bypass) doubles as "my
+  // unit(s), strictly" for this toggle. Meaningless for Director (who has the
+  // same bypass on both sets), so only shown for Admin.
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'mine'>('all');
 
   const load = useCallback(async () => {
     const [reqRes, nodesRes, actionableRes] = await Promise.all([
@@ -113,8 +125,9 @@ export default function ManpowerRequisitionsPage() {
   );
 
   const dateFiltered = dateFilter ? rows.filter((r) => r.sectionEntry.workPlan?.meetingDate?.slice(0, 10) === dateFilter) : rows;
-  const incoming = dateFiltered.filter((r) => myNodeIds.has(r.targetOrgNode.id));
-  const outgoing = dateFiltered.filter((r) => r.sectionEntry.orgNodeId && myNodeIds.has(r.sectionEntry.orgNodeId));
+  const scopeNodeIds = role === 'ADMIN' && scopeFilter === 'mine' ? actionableNodeIds : myNodeIds;
+  const incoming = dateFiltered.filter((r) => scopeNodeIds.has(r.targetOrgNode.id));
+  const outgoing = dateFiltered.filter((r) => r.sectionEntry.orgNodeId && scopeNodeIds.has(r.sectionEntry.orgNodeId));
 
   return (
     <div>
@@ -125,12 +138,23 @@ export default function ManpowerRequisitionsPage() {
         onto the requesting unit's Work Distribution roster for that day.
       </p>
 
-      {availableDates.size > 1 && (
-        <div className="field" style={{ maxWidth: 240 }}>
-          <label>Filter by day</label>
-          <CalendarDatePicker value={dateFilter} onChange={setDateFilter} availableDates={availableDates} />
-        </div>
-      )}
+      <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+        {availableDates.size > 1 && (
+          <div className="field" style={{ maxWidth: 240 }}>
+            <label>Filter by day</label>
+            <CalendarDatePicker value={dateFilter} onChange={setDateFilter} availableDates={availableDates} />
+          </div>
+        )}
+        {role === 'ADMIN' && (
+          <div className="field" style={{ maxWidth: 280 }}>
+            <label>Show</label>
+            <select value={scopeFilter} onChange={(e) => setScopeFilter(e.target.value as 'all' | 'mine')}>
+              <option value="all">All units (company-wide oversight)</option>
+              <option value="mine">My unit(s) only</option>
+            </select>
+          </div>
+        )}
+      </div>
 
       {error && (
         <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>
@@ -202,7 +226,7 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const locked = r.sectionEntry.workPlan?.status === 'PUBLISHED';
-  const remaining = Math.max(0, r.quantity - r.fulfillments.length);
+  const remaining = Math.max(0, r.quantity - r.fulfilledCount);
 
   useEffect(() => {
     fetch(`/api/workers?orgNodeId=${r.targetOrgNode.id}&activeOnly=1`)

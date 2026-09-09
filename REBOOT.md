@@ -1360,6 +1360,45 @@ the same one-worker-one-group-per-day DB constraint through a different route
   network requests) — every one returned 200, including ones whose Work Distribution no longer exists
   (handled by returning `{}`).
 
+## Phase 47 (same session) — requisition "fulfilled" now reads live off the roster, not just
+## explicitly-tagged dispatches; Admin gets a "my unit(s) only" filter
+
+**Reported, with a screenshot pair:** a real "MSW (7) — Lucas" requisition showed "PARTIALLY
+FULFILLED (1/7)," but the paired Work Distribution group's own roster already had 7 real MSW workers
+in it — "actually it is fulfilled cause when duplicating manpower also gets duplicated." Root cause:
+`fulfilled` was `r.fulfillments.length` — rows of `WorkDistributionWorker` explicitly tagged with
+*this* `requisitionId`. But `POST /api/work-plans/[id]/duplicate` (Phase before this session)
+carries a group's workers over via `workDistributionWorker.createMany` **without** copying
+`requisitionId` (confirmed reading that route directly) — so a worker who satisfied a requisition on
+day N shows up on day N+1's carried-over roster as just an ordinary group member, no longer tied to
+any requisition. Meanwhile a *fresh* requisition for day N+1 starts at 0 tagged fulfillments even
+though the actual headcount need may already be met by the carried-over roster.
+
+**Fix:** `GET /api/manpower-requisitions` now also computes `fulfilledCount` per row — a live count
+of workers in the requesting entry's Work Distribution group whose designation matches
+`manpowerLabel` (same "count what's actually there" approach as Phase 43's `ManpowerChecklist`,
+applied here). The client's `status()` and the dispatch form's `remaining` now read `fulfilledCount`
+instead of `fulfillments.length`. `fulfillments` itself is untouched and still drives the
+"who was dispatched, with an Undo button" list and the cancel-eligibility check (`DELETE` correctly
+still refuses to cancel a requisition with tracked dispatches) — those are a genuinely different
+question ("who did this specific flow send") from "is the need met."
+- **Verified live against real data**: the exact real "MSW (7) — Lucas" requisition
+  (`cmttlx5vd009413bp0yu6zez1`) now returns `fulfilledCount: 7` (vs. the old `fulfillments.length: 1`)
+  and the page renders "FULFILLED (7/7)".
+
+**Second, unrelated report on the same page:** "Admin can see all the incoming & outgoing
+requisitions from other units as well and his unit as well so give a option to choose show his unit
+only & other units." Admin's `myNodeIds` (from `/api/org/my-nodes`) is every unit company-wide — the
+deliberate oversight bypass — with no way to narrow it down. `actionableNodeIds` (from
+`/api/org/my-requisition-nodes`, already fetched for the Dispatch/Cancel-button gating) is exactly
+the no-bypass "nodes Admin literally heads" set, so no new endpoint was needed. Added a "Show: All
+units (company-wide oversight) / My unit(s) only" `<select>`, visible only for `role === 'ADMIN'`
+(meaningless for Director, who has the same full-bypass on both sets) — switches which set the
+incoming/outgoing filters use.
+- **Verified live**: switching the real Admin account to "My unit(s) only" correctly shows "None
+  right now" on both lists (the real Admin heads zero nodes), confirming the filter reaches the
+  already-correct no-bypass set rather than silently no-op'ing.
+
 ---
 
 ## In Progress / Next Steps

@@ -37,15 +37,33 @@ export async function GET() {
     },
   });
 
-  const withDisplayTopic = rows.map((r) => ({
-    ...r,
-    sectionEntry: {
-      ...r.sectionEntry,
-      displayTopic: r.sectionEntry.linkedTopic?.name ?? r.sectionEntry.topic ?? '',
-    },
-  }));
+  // "Fulfilled" is read live off the requesting unit's actual Work
+  // Distribution roster (how many workers of the requisitioned designation
+  // are really in the group today), not just rows explicitly tagged with
+  // this requisitionId — duplicating a Work Plan carries a group's workers
+  // over without preserving that tag (see the duplicate route), so a worker
+  // who already satisfies the need would otherwise show as an unfulfilled
+  // gap forever after the day it was first dispatched.
+  const groups = await prisma.workDistributionGroup.findMany({
+    where: { sourceEntryId: { in: rows.map((r) => r.sectionEntry.id) } },
+    select: { sourceEntryId: true, workers: { where: { onLeave: false }, select: { worker: { select: { designation: true } } } } },
+  });
+  const designationsByEntryId = new Map(groups.map((g) => [g.sourceEntryId!, g.workers.map((w) => w.worker.designation)]));
 
-  return NextResponse.json(withDisplayTopic);
+  const withComputed = rows.map((r) => {
+    const designations = designationsByEntryId.get(r.sectionEntry.id) || [];
+    const fulfilledCount = designations.filter((d) => d.trim().toLowerCase() === r.manpowerLabel.trim().toLowerCase()).length;
+    return {
+      ...r,
+      fulfilledCount,
+      sectionEntry: {
+        ...r.sectionEntry,
+        displayTopic: r.sectionEntry.linkedTopic?.name ?? r.sectionEntry.topic ?? '',
+      },
+    };
+  });
+
+  return NextResponse.json(withComputed);
 }
 
 /**

@@ -137,6 +137,8 @@ export function buildDailyWorkReportHtml(
   }));
   const sectionFTotal = sectionFComputed.reduce((sum, r) => sum + (r.amount ?? 0), 0);
 
+  const grandTotal = sectionATotal + sectionBTotal + sectionCTotal + sectionDTotal + sectionETotal + sectionFTotal;
+
   const sodLabel = dist.workPlan?.sods.length
     ? dist.workPlan.sods.map(
         (s) =>
@@ -331,8 +333,8 @@ export function buildDailyWorkReportHtml(
     </tbody>
   </table>
 
-  <h2 class="section">Total Amount (Section A — HR Expenditure)</h2>
-  <table class="rep"><tbody><tr class="total"><td>Total</td><td style="text-align:right;">${money(sectionATotal)}</td></tr></tbody></table>
+  <h2 class="section" style="background:${brand.colorPrimaryGreen};">Total Expenditure of the Day</h2>
+  <table class="rep"><tbody><tr class="total"><td>Total</td><td style="text-align:right;">Nu.${money(grandTotal)}</td></tr></tbody></table>
 
   <div class="prepared">
     <div>Prepared by:</div>

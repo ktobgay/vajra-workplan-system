@@ -1301,6 +1301,29 @@ simply gone; `orgNodeId` is still auto-set from their one node the same way it a
 - **Verified live**: reloaded a real Agenda 2 entry's edit form (as Admin, who can still reassign
   units) and confirmed "PROJECT & TOPIC / SECTION" now renders first, "UNIT / SECTION" second.
 
+## Phase 45 (same session) — Daily Work Report PDF's final total was a mislabeled duplicate of
+## Section A, not a real grand total
+
+**Reported:** a screenshot of the old Excel/Word template's final rows ("Total Expenditure of the
+Day: Nu.369,247.60" with signatures) vs. what the app's export shows instead. Root cause was obvious
+once found, in `buildDailyWorkReportHtml` (`src/lib/pdf-template-daily-report.ts`): the report
+correctly computes six section subtotals (A. HR Expenditure, B. PIU Expenditure, C. General & Admin
+Costs, D. Inventory Expense, E. Capital Expenditure - Material, F. Capital Expenditure - Vehicle/
+Machinery), but the very last block of the template — clearly meant to be the whole report's grand
+total — was hardcoded as `<h2 class="section">Total Amount (Section A — HR Expenditure)</h2>` and
+re-rendered `sectionATotal` a second time, instead of summing all six sections under a real "Total
+Expenditure of the Day" heading like the old template had.
+
+**Fix:** added `grandTotal = sectionATotal + sectionBTotal + sectionCTotal + sectionDTotal +
+sectionETotal + sectionFTotal`; changed the final heading to "Total Expenditure of the Day" (styled
+with `brand.colorPrimaryGreen`, matching the old template's green banner) and its total cell to
+`Nu.${money(grandTotal)}`.
+- **Verified live against real data**: logged in as the real Admin via script, fetched the actual
+  `GET /api/work-distributions/<id>/daily-report` PDF for the real 09/09/2026 distribution, and read
+  it back — confirmed the final page now reads "Total Expenditure of the Day — Total Nu.64,863.02",
+  the correct sum of that day's real A (0.00, wages not yet set) + B (64,863.02) + C/D/E/F (0.00 each)
+  sections, instead of the old mislabeled duplicate.
+
 ---
 
 ## In Progress / Next Steps

@@ -29,11 +29,16 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
 
   const existingInDistribution = await prisma.workDistributionWorker.findUnique({
     where: { workDistributionId_workerId: { workDistributionId: params.id, workerId } },
-    include: { group: { select: { siteLocation: true } } },
+    include: { group: { select: { siteLocation: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } } } },
   });
   if (existingInDistribution) {
+    // Live-derive the site name the same way GET /api/work-distributions/[id]
+    // does — the group's own siteLocation can be a stale snapshot once its
+    // Agenda 2 entry's Topic/Section is reassigned.
+    const g = existingInDistribution.group;
+    const liveSiteLocation = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : g.siteLocation;
     return NextResponse.json(
-      { error: `This worker is already assigned to "${existingInDistribution.group.siteLocation}" today.` },
+      { error: `This worker is already assigned to "${liveSiteLocation}" today.` },
       { status: 409 }
     );
   }

@@ -5,6 +5,54 @@ import { prisma } from '@/lib/prisma';
 import { canActOnRequisitionForNode } from '@/lib/org';
 
 /**
+ * Every worker currently assigned to *any* group in this requisition's
+ * Work Distribution today, and exactly where — lets the dispatch picker
+ * show "already at X" up front instead of the head only finding out after
+ * an attempted dispatch fails with a generic 409 (same worker-visibility
+ * fix as the Work Distribution page's own AddWorkerForm, applied here since
+ * dispatching from a Manpower Requisition hits the exact same "one worker,
+ * one group per day" constraint).
+ */
+export async function GET(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const requisition = await prisma.manpowerRequisition.findUnique({
+    where: { id: params.id },
+    select: { sectionEntry: { select: { workPlan: { select: { workDistribution: { select: { id: true } } } } } } },
+  });
+  const distId = requisition?.sectionEntry.workPlan?.workDistribution?.id;
+  if (!distId) return NextResponse.json({});
+
+  const rows = await prisma.workDistributionWorker.findMany({
+    where: { workDistributionId: distId },
+    select: {
+      workerId: true,
+      group: {
+        select: {
+          siteLocation: true,
+          orgNode: { select: { name: true } },
+          sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } }, orgNode: { select: { name: true } } } },
+        },
+      },
+    },
+  });
+  // Site location & unit/section always reflect the *current* Agenda 2 entry,
+  // not the group's own (possibly stale) snapshot — same live-derive as
+  // GET /api/work-distributions/[id].
+  const assignments: Record<string, { siteLocation: string; orgNodeName: string }> = {};
+  for (const r of rows) {
+    const g = r.group;
+    const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
+    assignments[r.workerId] = {
+      siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
+      orgNodeName: (g.sourceEntry?.orgNode || g.orgNode).name,
+    };
+  }
+  return NextResponse.json(assignments);
+}
+
+/**
  * Fulfill a Manpower Requisition by dispatching a named worker from the
  * target unit's own roster onto the requesting unit's Work Distribution
  * group for that same day — same real dispatch as adding a worker directly
@@ -61,6 +109,17 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true } });
   if (!worker) return NextResponse.json({ error: 'Worker not found.' }, { status: 404 });
+
+  const existingInDistribution = await prisma.workDistributionWorker.findUnique({
+    where: { workDistributionId_workerId: { workDistributionId: dist.id, workerId } },
+    include: { group: { select: { siteLocation: true, orgNode: { select: { name: true } } } } },
+  });
+  if (existingInDistribution) {
+    return NextResponse.json(
+      { error: `This worker is already assigned to "${existingInDistribution.group.siteLocation}" (${existingInDistribution.group.orgNode.name}) today.` },
+      { status: 409 }
+    );
+  }
 
   let group = await prisma.workDistributionGroup.findUnique({ where: { sourceEntryId: requisition.sectionEntry.id } });
   if (!group) {

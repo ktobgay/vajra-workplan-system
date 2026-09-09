@@ -1324,6 +1324,42 @@ with `brand.colorPrimaryGreen`, matching the old template's green banner) and it
   the correct sum of that day's real A (0.00, wages not yet set) + B (64,863.02) + C/D/E/F (0.00 each)
   sections, instead of the old mislabeled duplicate.
 
+## Phase 46 (same session) — Manpower Requisition's dispatch picker now shows where a worker is
+## already assigned, instead of a generic "already assigned somewhere" after the fact
+
+**Reported:** a screenshot of dispatching "Som Maya Tamang — MSW" against a real requisition, showing
+only "This worker is already assigned somewhere today." with no way to find out where. This is the
+same class of gap Phase 41 fixed on the Work Distribution page's own AddWorkerForm, but that fix
+never touched the *Manpower Requisition* dispatch path — a separate form, on a separate page, hitting
+the same one-worker-one-group-per-day DB constraint through a different route
+(`POST /api/manpower-requisitions/[id]/fulfill`), whose generic 409 message was never updated.
+
+**Fix, same shape as Phase 41:**
+- Added `GET /api/manpower-requisitions/[id]/fulfill` — every worker currently assigned anywhere in
+  that requisition's Work Distribution today, keyed by workerId, with their live site location and
+  unit/section.
+- `manpower-requisitions/page.tsx`'s `IncomingCard` now fetches this alongside the target unit's
+  worker list, splits the `Combobox` into "Available" / "Already assigned elsewhere today" sections
+  (same pattern as `AddWorkerForm`), labels an assigned-elsewhere option with exactly where, and
+  disables "Dispatch" with an inline red explanation when one is selected — instead of only finding
+  out after a failed POST.
+- Also improved the POST route's own 409 (still the correct behavior for a genuine race) to name the
+  location instead of the generic message, and gave `/api/work-distributions/[id]/groups/[groupId]/
+  workers`'s equivalent 409 the same treatment.
+- **Bug caught while building this**: the new endpoint's first draft read `group.siteLocation` and
+  `group.orgNode.name` straight off the DB — but those are snapshots that go stale the moment an
+  Agenda 2 entry's Topic/Section is reassigned (`GET /api/work-distributions/[id]` already
+  live-derives this from `sourceEntry.linkedTopic`/`topic`, per its own comment). Confirmed against
+  real data before fixing: the real "Som Maya Tamang" showed `siteLocation: ""` from the naive
+  version, but the correct live value is `"Lower Batching Plant"`. Rewrote the endpoint (and the two
+  409 messages) to live-derive the same way, then re-verified she now correctly shows
+  `"Lower Batching Plant"`.
+- **Verified live against real data**: hit the new endpoint for the exact real requisition from the
+  screenshot ("MSW (7) — Lucas", targeting HR & Admin Head) and confirmed it correctly reports her
+  location; then hit it for all 128 real requisitions currently in the database (via the page's own
+  network requests) — every one returned 200, including ones whose Work Distribution no longer exists
+  (handled by returning `{}`).
+
 ---
 
 ## In Progress / Next Steps

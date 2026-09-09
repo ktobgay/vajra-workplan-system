@@ -193,6 +193,11 @@ function RequisitionHeader({ r }: { r: Requisition }) {
 
 function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolean; onChanged: () => void }) {
   const [options, setOptions] = useState<WorkerRow[]>([]);
+  // Every worker assigned to any group in this requisition's Work
+  // Distribution today, and exactly where — shown up front in the picker
+  // instead of only surfacing after a failed dispatch attempt (see
+  // GET /api/manpower-requisitions/[id]/fulfill).
+  const [workerAssignments, setWorkerAssignments] = useState<Map<string, { siteLocation: string; orgNodeName: string }>>(new Map());
   const [workerId, setWorkerId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -203,11 +208,28 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
     fetch(`/api/workers?orgNodeId=${r.targetOrgNode.id}&activeOnly=1`)
       .then((res) => res.json())
       .then((d) => setOptions(Array.isArray(d) ? d : []));
-  }, [r.targetOrgNode.id]);
+    fetch(`/api/manpower-requisitions/${r.id}/fulfill`)
+      .then((res) => res.json())
+      .then((d) => setWorkerAssignments(new Map(Object.entries(d || {}))));
+  }, [r.targetOrgNode.id, r.id]);
 
   const dispatchedIds = new Set(r.fulfillments.map((f) => f.worker.id));
-  const available = options.filter((o) => !dispatchedIds.has(o.id) && !o.onLongLeave);
-  const optionLabel = (o: WorkerRow) => `${o.name} — ${o.designation}`;
+  const pickable = options.filter((o) => !dispatchedIds.has(o.id) && !o.onLongLeave);
+  const isAssignedElsewhere = (o: WorkerRow) => workerAssignments.has(o.id);
+  const available = pickable.filter((o) => !isAssignedElsewhere(o));
+  const assignedElsewhere = pickable.filter(isAssignedElsewhere);
+
+  const optionLabel = (o: WorkerRow) => {
+    if (!isAssignedElsewhere(o)) return `${o.name} — ${o.designation}`;
+    const at = workerAssignments.get(o.id)!;
+    return `${o.name} — ${o.designation} (already at "${at.siteLocation}" — ${at.orgNodeName})`;
+  };
+  const sections = [
+    { label: assignedElsewhere.length > 0 ? 'Available' : '', options: available },
+    { label: 'Already assigned elsewhere today', options: assignedElsewhere },
+  ].filter((s) => s.options.length > 0);
+  const selected = pickable.find((o) => o.id === workerId);
+  const selectedAt = selected ? workerAssignments.get(selected.id) : undefined;
 
   async function dispatch() {
     if (!workerId) return;
@@ -268,7 +290,7 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
       ) : (
         <div className="bullet-input-row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
           <Combobox
-            sections={[{ label: '', options: available }]}
+            sections={sections}
             value={workerId}
             onSelect={setWorkerId}
             getLabel={optionLabel}
@@ -276,9 +298,20 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
             placeholder="Search or select a worker to dispatch…"
             emptyText="No worker matches that search."
           />
-          <button className="btn btn-primary" type="button" disabled={!workerId || busy} onClick={dispatch}>
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={!workerId || busy || !!selectedAt}
+            title={selectedAt ? `Already assigned to "${selectedAt.siteLocation}" (${selectedAt.orgNodeName}) — remove them there first.` : undefined}
+            onClick={dispatch}
+          >
             Dispatch
           </button>
+          {selectedAt && (
+            <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
+              Already assigned to "{selectedAt.siteLocation}" ({selectedAt.orgNodeName}) today — remove them there first.
+            </span>
+          )}
           {options.length === 0 && (
             <span className="meta" style={{ padding: '9px 0' }}>
               No workers set up for this unit yet.

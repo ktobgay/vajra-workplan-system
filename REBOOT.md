@@ -1271,6 +1271,36 @@ entries always have `outstanding: 0`.
   designations like `FUEL TANKER ASST: 1`, `CNC-MECHANIC: 1` now show up alongside the formally
   requisitioned ones.
 
+## Phase 44 (same session) — Work Plan Agenda 2 no longer makes you "choose" a Unit/Section before
+## Project & Topic — a Topic was never actually scoped to a unit
+
+**Reported:** "during work plan first we choose unit/section then project & topic/section and that
+topic/section belongs to that unit/section but it is not like that... every unit/section can work on
+every topic/section." Checked the data model and API first, since this could have been either a UI
+misunderstanding or a real scoping bug: `Topic`/`Project` in `schema.prisma` carry no `orgNode`
+relation at all, and `GET /api/topics` has never filtered by org node — a Topic has always been
+global/shared, exactly as the user described it should be. The bug was purely in the form: both the
+add form (`WorkDistributionForm`) and edit form (`EditEntryForm`) rendered "Unit / Section" *before*
+"Project & Topic / Section," visually implying the second depends on the first, when the two fields
+have always been independent — "Unit / Section" only records which of the current head's own units
+is filing this entry.
+
+**Real-data check before touching anything:** queried every real `OrgNodeHead` row — all 12 real
+heads govern exactly one unit each, no one heads more than one. So in current practice the "Unit /
+Section" selector was never actually a *choice* — it already rendered as a static, non-interactive
+box (see the old `nodes.length === 1` branch), just positioned first and labeled like a required
+step.
+
+**Fix:** reordered both forms to lead with "Project & Topic / Section." "Unit / Section" now only
+renders at all when there's an actual decision to make: the add form shows it only if the head
+governs more than one unit (`nodes.length > 1`, true for nobody today, preserved for correctness if
+it ever is); the edit form shows it only in that same case, or when an Admin/Director is editing an
+entry that currently belongs to a unit outside their own list (a real capability — reassigning an
+entry's unit — kept, just no longer presented as step one). For every real head today, the field is
+simply gone; `orgNodeId` is still auto-set from their one node the same way it always was.
+- **Verified live**: reloaded a real Agenda 2 entry's edit form (as Admin, who can still reassign
+  units) and confirmed "PROJECT & TOPIC / SECTION" now renders first, "UNIT / SECTION" second.
+
 ---
 
 ## In Progress / Next Steps

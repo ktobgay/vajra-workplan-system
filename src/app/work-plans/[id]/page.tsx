@@ -918,25 +918,6 @@ function EntryEditForm({
 
   return (
     <div className="node-block">
-      {showManpower && entry.orgNode && (
-        <div className="field">
-          <label>Unit / Section</label>
-          {nodes.length === 1 && nodes[0].id === orgNodeId ? (
-            <div style={{ padding: '9px 12px', background: 'var(--bg-page)', borderRadius: 8, fontSize: 14 }}>
-              {nodes[0].name} <span className="meta">({nodes[0].type})</span>
-            </div>
-          ) : (
-            <select value={orgNodeId} onChange={(e) => setOrgNodeId(e.target.value)}>
-              {!nodes.some((n) => n.id === orgNodeId) && <option value={orgNodeId}>{entry.orgNode.name}</option>}
-              {nodes.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.name} ({n.type})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
       {showManpower ? (
         <div className="field">
           <label>Project &amp; Topic / Section</label>
@@ -946,6 +927,23 @@ function EntryEditForm({
         <div className="field">
           <label>Topic / Section</label>
           <input value={topic} onChange={(e) => setTopic(e.target.value)} />
+        </div>
+      )}
+      {/* A Topic/Section isn't scoped to any unit — every unit can work on
+          any topic. Only show a unit picker when there's an actual choice:
+          the head governs more than one unit, or (Admin/Director) this
+          entry currently belongs to a unit outside the editor's own. */}
+      {showManpower && entry.orgNode && !(nodes.length === 1 && nodes[0].id === orgNodeId) && (
+        <div className="field">
+          <label>Unit / Section</label>
+          <select value={orgNodeId} onChange={(e) => setOrgNodeId(e.target.value)}>
+            {!nodes.some((n) => n.id === orgNodeId) && <option value={orgNodeId}>{entry.orgNode.name}</option>}
+            {nodes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name} ({n.type})
+              </option>
+            ))}
+          </select>
         </div>
       )}
       <div className="field">
@@ -1253,12 +1251,15 @@ function WorkDistributionForm({
   return (
     <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
       <div className="field">
-        <label>Unit / Section</label>
-        {nodes.length === 1 ? (
-          <div style={{ padding: '9px 12px', background: 'var(--bg-page)', borderRadius: 8, fontSize: 14 }}>
-            {nodes[0].name} <span className="meta">({nodes[0].type})</span>
-          </div>
-        ) : (
+        <label>Project &amp; Topic / Section</label>
+        <ProjectTopicPicker projectId={projectId} topicId={topicId} onChangeProject={setProjectId} onChangeTopic={setTopicId} />
+      </div>
+      {/* A Topic/Section isn't scoped to any unit — every unit can work on
+          any topic. This only needs to ask which unit files the entry when
+          the head governs more than one; otherwise it's implicit. */}
+      {nodes.length > 1 && (
+        <div className="field">
+          <label>Unit / Section</label>
           <select value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
             {nodes.map((n) => (
               <option key={n.id} value={n.id}>
@@ -1266,12 +1267,8 @@ function WorkDistributionForm({
               </option>
             ))}
           </select>
-        )}
-      </div>
-      <div className="field">
-        <label>Project &amp; Topic / Section</label>
-        <ProjectTopicPicker projectId={projectId} topicId={topicId} onChangeProject={setProjectId} onChangeTopic={setTopicId} />
-      </div>
+        </div>
+      )}
       <div className="field">
         <label>Discussion (work items)</label>
         <BulletEditor values={points} onChange={setPoints} />

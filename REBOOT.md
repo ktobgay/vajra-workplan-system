@@ -1399,6 +1399,55 @@ incoming/outgoing filters use.
   right now" on both lists (the real Admin heads zero nodes), confirming the filter reaches the
   already-correct no-bypass set rather than silently no-op'ing.
 
+## Phase 48 (same session) — Work Plan Attendees now double as a daily attendance register, plus a
+## new Admin-only Attendance report
+
+**Requested:** auto-populate every active User as an Attendee (instead of hand-picking who attended),
+mark anyone not present as Absent/Leave/Late Present with a remark, and give Admin a dedicated,
+Admin-only place to review attendance across days.
+
+**Schema:** new `AttendeeStatus` enum (`PRESENT` default, `ABSENT`, `LEAVE`, `LATE_PRESENT`) plus
+`status`/`remark` columns on `Attendee`. Pushed with `prisma db push` — additive only, all 58 real
+pre-existing Attendee rows backfilled to `PRESENT`/`null`, confirmed via a real-data query before
+moving on, no data lost. **Gotcha hit again** (documented in this file's own "Gotchas" section from a
+prior session): `prisma generate` failed with `EPERM` because the Windows dev server process still
+held the query engine DLL open. Stopped the dev server process (`Stop-Process`), regenerated
+successfully, restarted it via `preview_start` — the local dev server is disposable/restartable, not
+something that needed asking first.
+
+**Auto-population:** `POST /api/work-plans` and `POST /api/work-plans/[id]/duplicate` both now seed
+Attendee rows from every active User (status `PRESENT`) instead of the old behavior (nothing seeded
+on create; duplicate copied the *previous* day's attendee list verbatim, snapshot warts and all). A
+new day always starts everyone back at Present — carrying over yesterday's Absent/Leave would be
+actively wrong for a daily register — and picks up anyone hired or deactivated since. The manual
+"Someone not listed…" add flow is untouched (still there for one-off guests); the "pick from Users"
+side of that same form now excludes users who are already auto-populated attendees (used to offer
+duplicate rows) and — a real pre-existing gap noticed while touching this code — now actually passes
+`userId` when adding an existing User this way, so they get the same live name/designation derive as
+everyone else instead of a frozen name/designation snapshot.
+
+**Marking attendance:** new `PATCH /api/work-plans/[id]/attendees/[attendeeId]` (status and/or
+remark, same Admin/Director/assigned-SOD permission as the existing POST/DELETE on this resource;
+setting status back to `PRESENT` clears any remark). `work-plans/[id]/page.tsx`'s Attendees section is
+now a table (Name / Status dropdown / Remark input) instead of a plain add/remove list; DELETE is
+kept for correcting a genuine mistake, not as the "mark not present" action anymore.
+
+**Admin-only Attendance report:** new `GET /api/attendance` (strictly `role === 'ADMIN'`, no Director
+bypass — same pattern as the other Admin-only screens like Master Data → Store & Procurement) returns
+every Work Plan with its live-derived attendee list. New `/attendance` page: a day picker
+(`CalendarDatePicker`, same component as Manpower Requisitions' date filter) defaulting to the most
+recent day, a search box, Present/Absent/Leave/Late-Present counts, and the full roster with remarks —
+read-only; attendance is still marked from the Work Plan itself. Added to `ADMIN_NAV` in `TopNav.tsx`
+(the same array gating Master Data/Org Chart/Users/Branding to `isAdmin` only).
+- **Verified live against real data**: duplicated the real 09/09/2026 plan onto a scratch date
+  (2099-01-01, cleaned up after), confirmed all 25 real active Users auto-populated as `PRESENT`;
+  PATCHed one to `ABSENT` with a remark via two independent calls (status-only, then remark-only) and
+  confirmed both applied correctly without clobbering each other; confirmed the new `/attendance` page
+  showed the same real name, `ABSENT`, and remark, with correct counts (24 Present / 1 Absent).
+  Deleted the scratch plan, then confirmed `/attendance` reverted to the real 09/09/2026 data
+  untouched. Also drove the real Work Plan page's status `<select>` end-to-end (not just the API) on a
+  real existing attendee row, confirmed the change persisted, then reverted it back to `PRESENT`.
+
 ---
 
 ## In Progress / Next Steps

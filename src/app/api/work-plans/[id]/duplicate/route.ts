@@ -26,7 +26,6 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const source = await prisma.workPlan.findUnique({
     where: { id: params.id },
     include: {
-      attendees: { orderBy: { order: 'asc' } },
       entries: { orderBy: { order: 'asc' } },
       workDistribution: {
         include: {
@@ -65,15 +64,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     });
   }
 
-  if (source.attendees.length > 0) {
+  // Attendees are re-populated fresh from the current active Users list, not
+  // copied from the source day — this is a new day's attendance register, so
+  // everyone starts back at PRESENT rather than carrying over who was marked
+  // absent/on leave yesterday, and anyone hired or deactivated since then is
+  // picked up correctly. Same seeding as POST /api/work-plans.
+  const activeUsers = await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, designation: true } });
+  if (activeUsers.length > 0) {
     await prisma.attendee.createMany({
-      data: source.attendees.map((a, i) => ({
-        workPlanId: newPlan.id,
-        name: a.name,
-        designation: a.designation,
-        userId: a.userId,
-        order: i,
-      })),
+      data: activeUsers.map((u, i) => ({ workPlanId: newPlan.id, userId: u.id, name: u.name, designation: u.designation, order: i })),
     });
   }
 

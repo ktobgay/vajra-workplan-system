@@ -203,11 +203,22 @@ model SodGroupMember {
   @@map("sod_group_members")
 }
 
+// Present is the default the day starts with — auto-populated for every
+// active User when a Work Plan is created (see POST /api/work-plans and its
+// duplicate route). LATE_PRESENT covers someone who showed up but after the
+// meeting started ("LP" in the old paper register).
+enum AttendeeStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+  LATE_PRESENT
+}
+
 model Attendee {
-  id          String   @id @default(cuid())
+  id          String         @id @default(cuid())
   workPlanId  String
-  workPlan    WorkPlan @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
-  order       Int      @default(0)
+  workPlan    WorkPlan       @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+  order       Int            @default(0)
 
   // Attendees are usually picked from Users, but a meeting can include a
   // guest with no login (e.g. a visiting director) so name/designation are
@@ -215,7 +226,12 @@ model Attendee {
   name        String
   designation String?
   userId      String?
-  user        User?    @relation("AttendeeUser", fields: [userId], references: [id])
+  user        User?          @relation("AttendeeUser", fields: [userId], references: [id])
+
+  status      AttendeeStatus @default(PRESENT)
+  // Reason for anything other than PRESENT — e.g. "Sick leave", "Site visit,
+  // arrived 10am". Shown/collected only when status isn't PRESENT.
+  remark      String?
 
   @@map("attendees")
 }

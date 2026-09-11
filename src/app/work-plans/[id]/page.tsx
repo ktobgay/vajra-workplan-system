@@ -42,7 +42,7 @@ type Plan = {
   venue: string | null;
   status: 'DRAFT' | 'PUBLISHED';
   sods: { id: string; user: { id: string; name: string; designation: string | null } }[];
-  attendees: { id: string; name: string; designation: string | null }[];
+  attendees: AttendeeRow[];
   entries: Entry[];
   workDistribution: { id: string } | null;
 };
@@ -50,6 +50,15 @@ type Plan = {
 type OrgNode = { id: string; name: string; type: string };
 type UserRow = { id: string; name: string; designation: string | null };
 type ManpowerTypeRow = { id: string; label: string };
+type AttendeeStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE_PRESENT';
+type AttendeeRow = { id: string; name: string; designation: string | null; userId: string | null; status: AttendeeStatus; remark: string | null };
+
+const ATTENDEE_STATUS_LABELS: Record<AttendeeStatus, string> = {
+  PRESENT: 'Present',
+  ABSENT: 'Absent',
+  LEAVE: 'Leave',
+  LATE_PRESENT: 'Late Present (LP)',
+};
 
 function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: string[]) => void }) {
   const [draft, setDraft] = useState('');
@@ -619,36 +628,47 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         </div>
       </div>
 
-      {/* Attendees */}
+      {/* Attendees — auto-populated from every active User; this doubles as
+          the day's attendance register (see Admin's Attendance report). */}
       <div className="card">
         <h3>Attendees</h3>
-        <p className="locked-note">Filled by an assigned SOD (or Admin/Director) — picked from Users.</p>
-        <ol
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            columnGap: 24,
-            rowGap: 4,
-          }}
-        >
-          {plan.attendees.map((a) => (
-            <li key={a.id}>
-              {a.name}
-              {a.designation ? `, ${a.designation}` : ''}
-              {!locked && (isAdminOrDirector || isSod) && (
-                <button
-                  className="icon-btn"
-                  style={{ marginLeft: 8 }}
-                  onClick={() => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'DELETE')}
-                >
-                  ×
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
+        <p className="locked-note">
+          Auto-filled from every active User, defaulting to Present. An assigned SOD (or Admin/Director) marks
+          anyone who isn't.
+        </p>
+        <table className="plan-table" style={{ marginTop: 8 }}>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th style={{ width: 170 }}>Status</th>
+              <th>Remark</th>
+              {!locked && (isAdminOrDirector || isSod) && <th style={{ width: 32 }}></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {plan.attendees.map((a) => (
+              <AttendeeRowView
+                key={a.id}
+                a={a}
+                editable={!locked && (isAdminOrDirector || isSod)}
+                onUpdate={(data) => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'PATCH', data)}
+                onDelete={() => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'DELETE')}
+              />
+            ))}
+            {plan.attendees.length === 0 && (
+              <tr>
+                <td colSpan={4} style={{ color: 'var(--text-muted)' }}>
+                  None yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
         {!locked && (isAdminOrDirector || isSod) && (
-          <AttendeeForm users={users} onAdd={(v) => api(`/api/work-plans/${plan.id}/attendees`, 'POST', v)} />
+          <AttendeeForm
+            users={users.filter((u) => !plan.attendees.some((a) => a.userId === u.id))}
+            onAdd={(v) => api(`/api/work-plans/${plan.id}/attendees`, 'POST', v)}
+          />
         )}
       </div>
 
@@ -994,12 +1014,75 @@ function EntryEditForm({
   );
 }
 
+function AttendeeRowView({
+  a,
+  editable,
+  onUpdate,
+  onDelete,
+}: {
+  a: AttendeeRow;
+  editable: boolean;
+  onUpdate: (data: { status?: AttendeeStatus; remark?: string }) => void;
+  onDelete: () => void;
+}) {
+  const [remarkDraft, setRemarkDraft] = useState(a.remark || '');
+
+  useEffect(() => {
+    setRemarkDraft(a.remark || '');
+  }, [a.remark]);
+
+  return (
+    <tr>
+      <td>
+        {a.name}
+        {a.designation ? `, ${a.designation}` : ''}
+      </td>
+      <td>
+        {editable ? (
+          <select value={a.status} onChange={(e) => onUpdate({ status: e.target.value as AttendeeStatus })}>
+            {Object.entries(ATTENDEE_STATUS_LABELS).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className={`tag ${a.status === 'PRESENT' ? 'tag-published' : 'tag-draft'}`}>{ATTENDEE_STATUS_LABELS[a.status]}</span>
+        )}
+      </td>
+      <td>
+        {a.status === 'PRESENT' ? (
+          <span className="meta">—</span>
+        ) : editable ? (
+          <input
+            placeholder="Reason…"
+            value={remarkDraft}
+            onChange={(e) => setRemarkDraft(e.target.value)}
+            onBlur={() => {
+              if (remarkDraft !== (a.remark || '')) onUpdate({ remark: remarkDraft });
+            }}
+          />
+        ) : (
+          a.remark || <span className="meta">—</span>
+        )}
+      </td>
+      {editable && (
+        <td>
+          <button className="icon-btn" title="Remove attendee" onClick={onDelete}>
+            ×
+          </button>
+        </td>
+      )}
+    </tr>
+  );
+}
+
 function AttendeeForm({
   users,
   onAdd,
 }: {
   users: UserRow[];
-  onAdd: (v: { name: string; designation: string }) => void;
+  onAdd: (v: { name: string; designation: string; userId?: string }) => void;
 }) {
   const [selectedId, setSelectedId] = useState('');
   const [manual, setManual] = useState(false);
@@ -1025,7 +1108,7 @@ function AttendeeForm({
           onClick={() => {
             const u = users.find((d) => d.id === selectedId);
             if (!u) return;
-            onAdd({ name: u.name, designation: u.designation || '' });
+            onAdd({ name: u.name, designation: u.designation || '', userId: u.id });
             setSelectedId('');
           }}
         >

@@ -20,6 +20,7 @@ const ADMIN_NAV = [
   { href: '/master-data', label: 'Master Data' },
   { href: '/org', label: 'Org Chart & Heads' },
   { href: '/users', label: 'Users' },
+  { href: '/attendance', label: 'Attendance' },
   { href: '/settings/branding', label: 'Branding' },
 ];
 

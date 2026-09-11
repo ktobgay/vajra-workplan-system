@@ -419,7 +419,10 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
   const isSod = !!plan?.sods.some((s) => s.user.id === userId);
   const locked = plan?.status === 'PUBLISHED';
-  const canEditMeetingInfo = !locked && (isAdminOrDirector || isSod);
+  // Meeting Info & Attendees are Admin/Director-only to even see, no SOD
+  // exception — a regular head/staff (including the assigned SOD) only sees
+  // Agenda 1/3/4 and their own unit's Agenda 2 rows.
+  const canEditMeetingInfo = !locked && isAdminOrDirector;
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/work-plans/${params.id}`);
@@ -559,7 +562,8 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         </div>
       )}
 
-      {/* Meeting information */}
+      {/* Meeting information — Admin/Director only */}
+      {isAdminOrDirector && (
       <div className="card">
         <h3>Meeting Information</h3>
         {canEditMeetingInfo ? (
@@ -627,22 +631,22 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
           )}
         </div>
       </div>
+      )}
 
       {/* Attendees — auto-populated from every active User; this doubles as
-          the day's attendance register (see Admin's Attendance report). */}
+          the day's attendance register (see Admin's Attendance report).
+          Admin/Director only. */}
+      {isAdminOrDirector && (
       <div className="card">
         <h3>Attendees</h3>
-        <p className="locked-note">
-          Auto-filled from every active User, defaulting to Present. An assigned SOD (or Admin/Director) marks
-          anyone who isn't.
-        </p>
+        <p className="locked-note">Auto-filled from every active User, defaulting to Present. Admin or Director marks anyone who isn't.</p>
         <table className="plan-table" style={{ marginTop: 8 }}>
           <thead>
             <tr>
               <th>Name</th>
               <th style={{ width: 170 }}>Status</th>
               <th>Remark</th>
-              {!locked && (isAdminOrDirector || isSod) && <th style={{ width: 32 }}></th>}
+              {!locked && <th style={{ width: 32 }}></th>}
             </tr>
           </thead>
           <tbody>
@@ -650,7 +654,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
               <AttendeeRowView
                 key={a.id}
                 a={a}
-                editable={!locked && (isAdminOrDirector || isSod)}
+                editable={!locked}
                 onUpdate={(data) => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'PATCH', data)}
                 onDelete={() => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'DELETE')}
               />
@@ -664,13 +668,14 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
             )}
           </tbody>
         </table>
-        {!locked && (isAdminOrDirector || isSod) && (
+        {!locked && (
           <AttendeeForm
             users={users.filter((u) => !plan.attendees.some((a) => a.userId === u.id))}
             onAdd={(v) => api(`/api/work-plans/${plan.id}/attendees`, 'POST', v)}
           />
         )}
       </div>
+      )}
 
       {/* Agenda 1 */}
       <div className="section-heading">Agenda 1: Drivers and Operators Distribution</div>
@@ -689,6 +694,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       <div className="card">
         <p className="locked-note">
           Each unit/section head fills their own row. If a unit has no head, its section head fills it instead.
+          {!isAdminOrDirector && ' You only see your own unit(s)’ row(s) here — Admin/Director see every unit.'}
         </p>
         <EntryList
           entries={distributionEntries}

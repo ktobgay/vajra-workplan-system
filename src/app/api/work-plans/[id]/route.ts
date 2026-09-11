@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isSodOfPlan } from '@/lib/sod';
+import { getNodesUserCanFill } from '@/lib/org';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -54,7 +54,28 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       topic: e.linkedTopic?.name ?? e.topic,
     })),
   };
-  return NextResponse.json(withLiveAttendees);
+
+  // Meeting Info, Attendees, and other units' Agenda 2 entries are
+  // Admin/Director-only — enforced here, not just hidden in the UI, so a
+  // non-admin can't see them by reading the API response directly. Everyone
+  // still sees Agenda 1/3/4 (open floor) and their own unit's Agenda 2 rows.
+  const role = (session.user as any).role;
+  const userId = (session.user as any).id;
+  if (role === 'ADMIN' || role === 'DIRECTOR') {
+    return NextResponse.json(withLiveAttendees);
+  }
+  const myNodes = await getNodesUserCanFill(userId, role);
+  const myNodeIds = new Set(myNodes.map((n) => n.id));
+  const restricted = {
+    ...withLiveAttendees,
+    startTime: null,
+    endTime: null,
+    venue: null,
+    sods: [],
+    attendees: [],
+    entries: withLiveAttendees.entries.filter((e) => e.section !== 'WORK_DISTRIBUTION' || (e.orgNode && myNodeIds.has(e.orgNode.id))),
+  };
+  return NextResponse.json(restricted);
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -68,10 +89,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
 
   const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  const canEdit = role === 'ADMIN' || role === 'DIRECTOR' || (await isSodOfPlan(params.id, userId));
-  if (!canEdit) {
-    return NextResponse.json({ error: 'Only an assigned SOD, Director, or Admin can edit meeting info.' }, { status: 403 });
+  // Meeting Info is Admin/Director-only to view at all (see the Work Plan
+  // page) — editing follows the same line, no SOD exception.
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can edit meeting info.' }, { status: 403 });
   }
 
   const body = await req.json();

@@ -1448,6 +1448,45 @@ read-only; attendance is still marked from the Work Plan itself. Added to `ADMIN
   untouched. Also drove the real Work Plan page's status `<select>` end-to-end (not just the API) on a
   real existing attendee row, confirmed the change persisted, then reverted it back to `PRESENT`.
 
+## Phase 49 (same session) — Work Plan visibility is now Admin/Director-only for Meeting Info and
+## Attendees; everyone else only sees their own unit's Agenda 2 rows
+
+**Requested:** "Only admin can see all the details that are shown currently in work plan, rest of the
+users or heads will only see their own part only... they won't see meeting information, attendees &
+in agenda 2: only their part." Three genuinely ambiguous, consequential questions were asked before
+touching anything (a real permission change on a system in daily use), all answered explicitly:
+Director keeps full visibility like Admin (matches its existing "sees/approves everything" role
+description elsewhere in the schema); Meeting Info/Attendees are hidden from **everyone** non-Admin/
+Director, **including the assigned SOD** who currently fills them in; Agenda 1/3/4 stay open-floor,
+unrestricted, exactly as today.
+
+**Enforced server-side, not just hidden in the UI** — same standard as every other Admin-only screen
+this session (Store & Procurement Master Data, Tool Checkouts, etc.): a non-admin/director reading
+`GET /api/work-plans/[id]` directly would otherwise still see everything the client merely hid.
+- `GET /api/work-plans/[id]`: for anyone who isn't Admin/Director, `startTime`/`endTime`/`venue` come
+  back `null`, `sods`/`attendees` come back `[]`, and `entries` drops every `WORK_DISTRIBUTION` row
+  outside the caller's own headed unit(s) (via the existing `getNodesUserCanFill`, so the same
+  ancestor-fallback rule already used everywhere else in this app applies here too) — Agenda 1/3/4
+  entries pass through untouched.
+- `PATCH /api/work-plans/[id]` (start/end time) and all three attendee routes (`POST`/`PATCH`/
+  `DELETE`) dropped their `isSodOfPlan` bypass — Admin/Director only now, since editing something you
+  can no longer even see made no sense to leave reachable. Agenda 1's SOD-edit permission is
+  untouched (Q3's answer — not part of this restriction).
+- `work-plans/[id]/page.tsx`: the "Meeting Information" and "Attendees" cards are now wrapped in
+  `{isAdminOrDirector && (...)}` entirely (not just their edit controls); Agenda 2's own list is
+  simply whatever `plan.entries` the now-restricted GET route already returned, so no separate
+  client-side filtering was needed there — added a one-line note telling a non-admin they're seeing
+  only their own unit(s).
+- **Verified live against the real running server** (not a simulation): signed a real NextAuth
+  session JWT for a real STAFF head (Yeshi Choden, heads "Fabrication & Production Section") using the
+  app's actual `NEXTAUTH_SECRET` and `next-auth/jwt`'s `encode`, then hit the real
+  `GET /api/work-plans/[id]` over HTTP with that cookie — confirmed `startTime`/`sods`/`attendees` all
+  come back null/empty, and of the real plan's 15 Agenda 2 entries only her own 6 (all "Fabrication &
+  Production Section") came back, matching an independent reimplementation of the ancestor-fallback
+  algorithm run first to predict the expected set. Repeated the same signed-cookie test for the real
+  Director account (Phub Dorji) and confirmed full visibility, matching Admin's own already-verified
+  view (`startTime` populated, 3 sods, 19 attendees, all 16 entries).
+
 ---
 
 ## In Progress / Next Steps

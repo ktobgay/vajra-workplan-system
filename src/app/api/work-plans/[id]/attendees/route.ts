@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isSodOfPlan } from '@/lib/sod';
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -14,13 +13,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({ error: 'Plan is published and locked.' }, { status: 423 });
   }
 
+  // Attendees are Admin/Director-only, same as Meeting Info — no SOD
+  // exception (Attendees isn't visible to a non-admin/director at all).
   const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR' && !(await isSodOfPlan(params.id, userId))) {
-    return NextResponse.json(
-      { error: 'Only the Supervisor on Duty (SOD) assigned to this meeting can fill attendees.' },
-      { status: 403 }
-    );
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 
   const { name, designation, userId: linkedUserId } = await req.json();

@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isSodOfPlan } from '@/lib/sod';
 
 const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'LATE_PRESENT'];
 
@@ -19,10 +18,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string; at
     return NextResponse.json({ error: 'Plan is published and locked.' }, { status: 423 });
   }
 
+  // Attendees are Admin/Director-only, same as Meeting Info — no SOD
+  // exception (Attendees isn't visible to a non-admin/director at all).
   const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR' && !(await isSodOfPlan(params.id, userId))) {
-    return NextResponse.json({ error: 'Only an assigned SOD can edit attendees.' }, { status: 403 });
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 
   const { status, remark } = await req.json();
@@ -51,9 +51,8 @@ export async function DELETE(req: Request, { params }: { params: { id: string; a
   }
 
   const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR' && !(await isSodOfPlan(params.id, userId))) {
-    return NextResponse.json({ error: 'Only an assigned SOD can edit attendees.' }, { status: 403 });
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 
   await prisma.attendee.delete({ where: { id: params.attendeeId } });

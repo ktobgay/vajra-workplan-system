@@ -1487,6 +1487,29 @@ this session (Store & Procurement Master Data, Tool Checkouts, etc.): a non-admi
   Director account (Phub Dorji) and confirmed full visibility, matching Admin's own already-verified
   view (`startTime` populated, 3 sods, 19 attendees, all 16 entries).
 
+## Phase 50 (same session) — monthly attendance export (CSV)
+
+**Requested:** export a whole month's attendance from the Admin-only Attendance page. Went with CSV
+rather than adding a new library (no `exceljs`/`xlsx` dependency in this project, and CSV opens
+directly in Excel — same "don't add a dependency you don't need" call as everywhere else this
+session) or building a new PDF template (this isn't a printable form like the Daily Work Report,
+it's raw data someone will filter/pivot).
+
+**New `GET /api/attendance/export?month=YYYY-MM`** (Admin-only, same as the rest of `/attendance`):
+one row per person who appears as an attendee anywhere that month, one column per calendar day (P/A/
+L/LP), plus monthly Present/Absent/Leave/Late-Present totals. `month` range math uses `Date.UTC(...)`
+throughout, not local-timezone `Date` — same reasoning as `meetingDate` being a genuinely
+UTC-midnight-anchored value everywhere else in this app; a positive-offset timezone doing this with
+local dates would risk shifting a day. UTF-8 BOM prefix so Excel doesn't mis-decode names with
+non-ASCII characters.
+
+**Attendance page**: added a month `<input type="month">` (defaulting to whatever day is currently
+selected) and an "Export monthly attendance (CSV)" link next to the day/search filters.
+- **Verified live against real data**: fetched the real September 2026 export as the real Admin —
+  confirmed the header row has all 30 day columns plus the 4 totals, and real users' `P` marks land
+  exactly on the 3 real days that actually have a Work Plan (07/08/09), every other day blank, matching
+  the real underlying data. Confirmed a malformed/missing `month` param 400s.
+
 ---
 
 ## In Progress / Next Steps

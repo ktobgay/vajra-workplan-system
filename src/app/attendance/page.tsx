@@ -28,6 +28,7 @@ export default function AttendancePage() {
   const [error, setError] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [exportMonth, setExportMonth] = useState('');
 
   const load = useCallback(async () => {
     const res = await fetch('/api/attendance');
@@ -79,6 +80,8 @@ export default function AttendancePage() {
     {} as Record<AttendeeStatus, number>
   );
 
+  const effectiveMonth = exportMonth || effectiveDate.slice(0, 7) || '';
+
   return (
     <div>
       <h1>Attendance</h1>
@@ -102,6 +105,17 @@ export default function AttendancePage() {
               <label>Search</label>
               <input placeholder="Name or designation…" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
+            <div className="field" style={{ maxWidth: 200 }}>
+              <label>Export month</label>
+              <input type="month" value={effectiveMonth} onChange={(e) => setExportMonth(e.target.value)} />
+            </div>
+            <a
+              className="btn btn-secondary"
+              href={`/api/attendance/export?month=${effectiveMonth}`}
+              style={{ marginBottom: 1 }}
+            >
+              Export monthly attendance (CSV)
+            </a>
           </div>
 
           {plan && (

@@ -234,11 +234,16 @@ function RequisitionPanel({
   entryId,
   requisitions,
   excludeOrgNodeId,
+  hasDiscussion,
   onChanged,
 }: {
   entryId: string;
   requisitions: Requisition[];
   excludeOrgNodeId: string;
+  // The target unit only sees "MSW (7) requested by X" with no idea what
+  // it's for unless this entry's Discussion (work items) says so — require
+  // it before a new requisition can be raised, same as the add-entry flow.
+  hasDiscussion: boolean;
   onChanged: () => void;
 }) {
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
@@ -302,6 +307,11 @@ function RequisitionPanel({
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
+      {!hasDiscussion && (
+        <div className="meta" style={{ color: '#b03434', marginBottom: 6 }}>
+          Fill in Discussion (work items) above first, so the unit you're asking knows what the manpower is for.
+        </div>
+      )}
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
         <Combobox
           sections={sections}
@@ -319,7 +329,7 @@ function RequisitionPanel({
           onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
           style={{ width: 70 }}
         />
-        <button type="button" className="btn btn-secondary" disabled={!selectedId || busy} onClick={addRequisition}>
+        <button type="button" className="btn btn-secondary" disabled={!selectedId || busy || !hasDiscussion} onClick={addRequisition}>
           + Requisition manpower
         </button>
       </div>
@@ -1006,6 +1016,7 @@ function EntryEditForm({
           entryId={entry.id}
           requisitions={entry.manpowerRequisitions}
           excludeOrgNodeId={orgNodeId || entry.orgNode.id}
+          hasDiscussion={points.length > 0}
           onChanged={onReload}
         />
       )}
@@ -1221,11 +1232,16 @@ type StagedRequisition = {
 // POSTed once the new entry has been created and its real id is known.
 function StagedRequisitionPicker({
   excludeOrgNodeId,
+  hasDiscussion,
   staged,
   onStage,
   onRemove,
 }: {
   excludeOrgNodeId: string;
+  // The unit being asked only sees "MSW (7) requested by X" with no idea
+  // what it's for unless Discussion (work items) above says so — require it
+  // before a requisition can be staged.
+  hasDiscussion: boolean;
   staged: StagedRequisition[];
   onStage: (r: StagedRequisition) => void;
   onRemove: (key: string) => void;
@@ -1253,6 +1269,11 @@ function StagedRequisitionPicker({
           ))}
         </ul>
       )}
+      {!hasDiscussion && (
+        <div className="meta" style={{ color: '#b03434', marginBottom: 6 }}>
+          Fill in Discussion (work items) above first, so the unit you're asking knows what the manpower is for.
+        </div>
+      )}
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
         <Combobox
           sections={sections}
@@ -1273,7 +1294,7 @@ function StagedRequisitionPicker({
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={!selected}
+          disabled={!selected || !hasDiscussion}
           onClick={() => {
             if (!selected) return;
             onStage({
@@ -1382,11 +1403,17 @@ function WorkDistributionForm({
       </div>
       <StagedRequisitionPicker
         excludeOrgNodeId={nodeId}
+        hasDiscussion={points.length > 0}
         staged={stagedRequisitions}
         onStage={(r) => setStagedRequisitions((prev) => [...prev, r])}
         onRemove={(key) => setStagedRequisitions((prev) => prev.filter((r) => r.key !== key))}
       />
-      <button className="btn btn-primary" type="button" disabled={!nodeId || !topicId || submitting} onClick={submit}>
+      <button
+        className="btn btn-primary"
+        type="button"
+        disabled={!nodeId || !topicId || submitting || (stagedRequisitions.length > 0 && points.length === 0)}
+        onClick={submit}
+      >
         {submitting ? 'Adding…' : 'Add entry for this unit/section'}
       </button>
     </div>

@@ -1522,6 +1522,28 @@ convention as Master Data's search tabs.
   matches (Kezang Loday, Kezang Tshomo); an unmatched query showed the correct empty-state message;
   clearing the search restored all 25 rows.
 
+## Phase 52 (same session) — Discussion (work items) is now required before requisitioning manpower
+## from another unit
+
+**Requested:** "while putting requisition manpower from another unit we have to also fill in a
+discussion (work items) for what the requisition is for." Previously nothing stopped a head from
+staging/raising a requisition with an entirely empty Discussion — the target unit's head would see
+only "MSW (7) requested by X," no indication of what the work actually is.
+
+**Fix, both places a requisition can be created:**
+- `StagedRequisitionPicker` (creating a *new* Agenda 2 entry, `WorkDistributionForm`): "+ Add
+  requisition" is now disabled and shows "Fill in Discussion (work items) above first, so the unit
+  you're asking knows what the manpower is for." until at least one Discussion bullet exists. The
+  final "Add entry for this unit/section" button also re-checks this at submit time (a user could
+  stage while Discussion was filled, then clear it before submitting) — disabled whenever
+  `stagedRequisitions.length > 0 && points.length === 0`.
+- `RequisitionPanel` (adding a requisition to an *already-saved* entry via edit): same disabled state
+  and warning, gated on the edit form's live Discussion draft (`points.length > 0`), passed down as a
+  new `hasDiscussion` prop.
+- **Verified live**: opened a real Agenda 2 entry's edit form, removed its one Discussion bullet —
+  the warning appeared and "+ Requisition manpower" disabled immediately; retyped a work item — the
+  warning disappeared. Cancelled without saving so no real data changed.
+
 ---
 
 ## In Progress / Next Steps

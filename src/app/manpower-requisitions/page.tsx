@@ -19,6 +19,7 @@ type Requisition = {
   id: string;
   quantity: number;
   manpowerLabel: string;
+  purpose: string | null;
   targetOrgNode: { id: string; name: string };
   createdBy: { id: string; name: string } | null;
   createdAt: string;
@@ -209,6 +210,11 @@ function RequisitionHeader({ r }: { r: Requisition }) {
           {r.sectionEntry.workPlan && ` · ${formatDate(r.sectionEntry.workPlan.meetingDate)}`}
           {r.createdBy && ` · Requested by ${r.createdBy.name}`}
         </div>
+        {r.purpose && (
+          <div className="meta" style={{ fontStyle: 'italic' }}>
+            For: {r.purpose}
+          </div>
+        )}
       </div>
       <span className={`tag ${s.done ? 'tag-published' : 'tag-draft'}`}>{s.label}</span>
     </div>

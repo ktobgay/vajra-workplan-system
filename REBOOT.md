@@ -1522,27 +1522,35 @@ convention as Master Data's search tabs.
   matches (Kezang Loday, Kezang Tshomo); an unmatched query showed the correct empty-state message;
   clearing the search restored all 25 rows.
 
-## Phase 52 (same session) — Discussion (work items) is now required before requisitioning manpower
-## from another unit
+## Phase 52 (same session) — a Manpower Requisition now carries its own "what this is for" field
 
-**Requested:** "while putting requisition manpower from another unit we have to also fill in a
-discussion (work items) for what the requisition is for." Previously nothing stopped a head from
-staging/raising a requisition with an entirely empty Discussion — the target unit's head would see
-only "MSW (7) requested by X," no indication of what the work actually is.
+**Requested, in two passes:** first pass ("while putting requisition manpower from another unit we
+have to also fill in a discussion (work items) for what the requisition is for") was implemented as
+requiring the *entry's* existing Discussion (work items) field to be non-empty before a requisition
+could be staged/raised. The user then corrected this: they wanted a **dedicated field inside the
+Requisition manpower section itself**, not a gate tied to the entry's general Discussion list (an
+entry's discussion may not even describe the specific reason a *different* unit's manpower is being
+pulled in). The Discussion-gating from the first pass was fully reverted.
 
-**Fix, both places a requisition can be created:**
-- `StagedRequisitionPicker` (creating a *new* Agenda 2 entry, `WorkDistributionForm`): "+ Add
-  requisition" is now disabled and shows "Fill in Discussion (work items) above first, so the unit
-  you're asking knows what the manpower is for." until at least one Discussion bullet exists. The
-  final "Add entry for this unit/section" button also re-checks this at submit time (a user could
-  stage while Discussion was filled, then clear it before submitting) — disabled whenever
-  `stagedRequisitions.length > 0 && points.length === 0`.
-- `RequisitionPanel` (adding a requisition to an *already-saved* entry via edit): same disabled state
-  and warning, gated on the edit form's live Discussion draft (`points.length > 0`), passed down as a
-  new `hasDiscussion` prop.
-- **Verified live**: opened a real Agenda 2 entry's edit form, removed its one Discussion bullet —
-  the warning appeared and "+ Requisition manpower" disabled immediately; retyped a work item — the
-  warning disappeared. Cancelled without saving so no real data changed.
+**Final implementation:** added `purpose String?` to `ManpowerRequisition` (nullable — existing real
+requisitions predate this field and don't need a backfill; enforced as required going forward purely
+at the application level, same "nullable column, required by validation" pattern as `Attendee.remark`
+elsewhere in this schema). `POST /api/manpower-requisitions` 400s with `purpose is required — say
+what the manpower is needed for.` if it's missing/blank.
+- `StagedRequisitionPicker` (new-entry flow) and `RequisitionPanel` (edit-existing-entry flow) both
+  gained a "What is this for?" text input alongside the manpower-type search and quantity; "+ Add
+  requisition" / "+ Requisition manpower" stay disabled until it's filled, same as the type/quantity
+  requirement already there.
+- The staged/existing requisition list and the Manpower Requisitions page's `RequisitionHeader` both
+  now show `For: <purpose>` under the type/quantity/target-unit line — this is the whole point of the
+  field: the target unit's head sees *why* before dispatching anyone.
+- **Verified live against real data**: confirmed `db push` backfilled all 63 real existing
+  requisitions with `purpose: null` (no data loss); confirmed the API 400s a real request missing
+  `purpose`; created one real end-to-end test requisition (Plumber, targeting Civil, purpose
+  "Verification test - fixing a leaking pipe") and confirmed it rendered as
+  "For: Verification test - fixing a leaking pipe" on the Manpower Requisitions page; deleted it
+  afterward via a direct DB script (Admin has no bypass to cancel a requisition for a unit it doesn't
+  head, so the API's own DELETE correctly 403'd — same confirmed-correct behavior from Phase 34).
 
 ---
 

@@ -77,7 +77,7 @@ export async function POST(req: Request) {
 
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
-  const { sectionEntryId, targetOrgNodeId, manpowerTypeId, quantity } = await req.json();
+  const { sectionEntryId, targetOrgNodeId, manpowerTypeId, quantity, purpose } = await req.json();
 
   if (!sectionEntryId || !targetOrgNodeId || !manpowerTypeId) {
     return NextResponse.json({ error: 'sectionEntryId, targetOrgNodeId and manpowerTypeId are required' }, { status: 400 });
@@ -85,6 +85,10 @@ export async function POST(req: Request) {
   const qty = Number(quantity);
   if (!Number.isFinite(qty) || qty < 1) {
     return NextResponse.json({ error: 'quantity must be at least 1' }, { status: 400 });
+  }
+  const trimmedPurpose = (purpose ?? '').trim();
+  if (!trimmedPurpose) {
+    return NextResponse.json({ error: 'purpose is required — say what the manpower is needed for.' }, { status: 400 });
   }
 
   const entry = await prisma.sectionEntry.findUnique({
@@ -122,6 +126,7 @@ export async function POST(req: Request) {
       manpowerTypeId,
       manpowerLabel: manpowerType.label,
       quantity: Math.round(qty),
+      purpose: trimmedPurpose,
       createdByUserId: userId,
       order: count,
     },

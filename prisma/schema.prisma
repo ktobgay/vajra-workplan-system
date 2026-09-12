@@ -379,6 +379,13 @@ model ManpowerRequisition {
   quantity Int
   order    Int @default(0)
 
+  // What the requisitioned manpower is actually needed for — shown to the
+  // target unit's head alongside the type/quantity so they're not just told
+  // "MSW (7)" with no context. Required going forward at the API level;
+  // nullable here so requisitions created before this field existed don't
+  // need a backfill.
+  purpose String?
+
   createdByUserId String?
   createdBy       User?   @relation(fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())

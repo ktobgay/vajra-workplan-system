@@ -13,6 +13,7 @@ type Requisition = {
   manpowerTypeId: string | null;
   manpowerLabel: string;
   quantity: number;
+  purpose: string | null;
   fulfillments: { id: string }[];
 };
 
@@ -234,34 +235,36 @@ function RequisitionPanel({
   entryId,
   requisitions,
   excludeOrgNodeId,
-  hasDiscussion,
   onChanged,
 }: {
   entryId: string;
   requisitions: Requisition[];
   excludeOrgNodeId: string;
-  // The target unit only sees "MSW (7) requested by X" with no idea what
-  // it's for unless this entry's Discussion (work items) says so — require
-  // it before a new requisition can be raised, same as the add-entry flow.
-  hasDiscussion: boolean;
   onChanged: () => void;
 }) {
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
   const [selectedId, setSelectedId] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [purpose, setPurpose] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const selected = sections.flatMap((s) => s.options).find((o) => o.id === selectedId);
 
   async function addRequisition() {
-    if (!selected) return;
+    if (!selected || !purpose.trim()) return;
     setBusy(true);
     setError('');
     const res = await fetch('/api/manpower-requisitions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sectionEntryId: entryId, targetOrgNodeId: selected.orgNodeId, manpowerTypeId: selected.manpowerTypeId, quantity }),
+      body: JSON.stringify({
+        sectionEntryId: entryId,
+        targetOrgNodeId: selected.orgNodeId,
+        manpowerTypeId: selected.manpowerTypeId,
+        quantity,
+        purpose: purpose.trim(),
+      }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -271,6 +274,7 @@ function RequisitionPanel({
     }
     setSelectedId('');
     setQuantity(1);
+    setPurpose('');
     onChanged();
   }
 
@@ -293,25 +297,27 @@ function RequisitionPanel({
       {requisitions.length > 0 && (
         <ul style={{ margin: '2px 0 8px' }}>
           {requisitions.map((r) => (
-            <li key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>
-                {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNode.name}</strong> — <em>{requisitionStatus(r)}</em>
-              </span>
-              {r.fulfillments.length === 0 && (
-                <button type="button" className="icon-btn" title="Cancel" disabled={busy} onClick={() => cancelRequisition(r.id)}>
-                  ×
-                </button>
+            <li key={r.id} style={{ marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>
+                  {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNode.name}</strong> — <em>{requisitionStatus(r)}</em>
+                </span>
+                {r.fulfillments.length === 0 && (
+                  <button type="button" className="icon-btn" title="Cancel" disabled={busy} onClick={() => cancelRequisition(r.id)}>
+                    ×
+                  </button>
+                )}
+              </div>
+              {r.purpose && (
+                <div className="meta" style={{ fontStyle: 'italic' }}>
+                  For: {r.purpose}
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {!hasDiscussion && (
-        <div className="meta" style={{ color: '#b03434', marginBottom: 6 }}>
-          Fill in Discussion (work items) above first, so the unit you're asking knows what the manpower is for.
-        </div>
-      )}
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
         <Combobox
           sections={sections}
@@ -329,7 +335,13 @@ function RequisitionPanel({
           onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
           style={{ width: 70 }}
         />
-        <button type="button" className="btn btn-secondary" disabled={!selectedId || busy || !hasDiscussion} onClick={addRequisition}>
+        <input
+          placeholder="What is this for?"
+          value={purpose}
+          onChange={(e) => setPurpose(e.target.value)}
+          style={{ flex: 1, minWidth: 180 }}
+        />
+        <button type="button" className="btn btn-secondary" disabled={!selectedId || !purpose.trim() || busy} onClick={addRequisition}>
           + Requisition manpower
         </button>
       </div>
@@ -1016,7 +1028,6 @@ function EntryEditForm({
           entryId={entry.id}
           requisitions={entry.manpowerRequisitions}
           excludeOrgNodeId={orgNodeId || entry.orgNode.id}
-          hasDiscussion={points.length > 0}
           onChanged={onReload}
         />
       )}
@@ -1222,6 +1233,7 @@ type StagedRequisition = {
   manpowerTypeId: string;
   manpowerLabel: string;
   quantity: number;
+  purpose: string;
 };
 
 // Lets a head requisition manpower from another unit right when *creating*
@@ -1232,16 +1244,11 @@ type StagedRequisition = {
 // POSTed once the new entry has been created and its real id is known.
 function StagedRequisitionPicker({
   excludeOrgNodeId,
-  hasDiscussion,
   staged,
   onStage,
   onRemove,
 }: {
   excludeOrgNodeId: string;
-  // The unit being asked only sees "MSW (7) requested by X" with no idea
-  // what it's for unless Discussion (work items) above says so — require it
-  // before a requisition can be staged.
-  hasDiscussion: boolean;
   staged: StagedRequisition[];
   onStage: (r: StagedRequisition) => void;
   onRemove: (key: string) => void;
@@ -1249,6 +1256,7 @@ function StagedRequisitionPicker({
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
   const [selectedId, setSelectedId] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [purpose, setPurpose] = useState('');
 
   const selected = sections.flatMap((s) => s.options).find((o) => o.id === selectedId);
 
@@ -1258,21 +1266,21 @@ function StagedRequisitionPicker({
       {staged.length > 0 && (
         <ul style={{ margin: '2px 0 8px' }}>
           {staged.map((r) => (
-            <li key={r.key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>
-                {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNodeName}</strong>
-              </span>
-              <button type="button" className="icon-btn" title="Remove" onClick={() => onRemove(r.key)}>
-                ×
-              </button>
+            <li key={r.key} style={{ marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span>
+                  {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNodeName}</strong>
+                </span>
+                <button type="button" className="icon-btn" title="Remove" onClick={() => onRemove(r.key)}>
+                  ×
+                </button>
+              </div>
+              <div className="meta" style={{ fontStyle: 'italic' }}>
+                For: {r.purpose}
+              </div>
             </li>
           ))}
         </ul>
-      )}
-      {!hasDiscussion && (
-        <div className="meta" style={{ color: '#b03434', marginBottom: 6 }}>
-          Fill in Discussion (work items) above first, so the unit you're asking knows what the manpower is for.
-        </div>
       )}
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
         <Combobox
@@ -1291,12 +1299,18 @@ function StagedRequisitionPicker({
           onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
           style={{ width: 70 }}
         />
+        <input
+          placeholder="What is this for?"
+          value={purpose}
+          onChange={(e) => setPurpose(e.target.value)}
+          style={{ flex: 1, minWidth: 180 }}
+        />
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={!selected || !hasDiscussion}
+          disabled={!selected || !purpose.trim()}
           onClick={() => {
-            if (!selected) return;
+            if (!selected || !purpose.trim()) return;
             onStage({
               key: `${selected.orgNodeId}-${selected.manpowerTypeId}-${staged.length}`,
               targetOrgNodeId: selected.orgNodeId,
@@ -1304,9 +1318,11 @@ function StagedRequisitionPicker({
               manpowerTypeId: selected.manpowerTypeId,
               manpowerLabel: selected.label,
               quantity,
+              purpose: purpose.trim(),
             });
             setSelectedId('');
             setQuantity(1);
+            setPurpose('');
           }}
         >
           + Add requisition
@@ -1332,7 +1348,7 @@ function WorkDistributionForm({
   }) => Promise<{ id: string } | null>;
   onAddRequisition: (
     sectionEntryId: string,
-    v: { targetOrgNodeId: string; manpowerTypeId: string; quantity: number }
+    v: { targetOrgNodeId: string; manpowerTypeId: string; quantity: number; purpose: string }
   ) => Promise<any>;
 }) {
   const [nodeId, setNodeId] = useState(nodes[0]?.id || '');
@@ -1361,6 +1377,7 @@ function WorkDistributionForm({
           targetOrgNodeId: r.targetOrgNodeId,
           manpowerTypeId: r.manpowerTypeId,
           quantity: r.quantity,
+          purpose: r.purpose,
         });
       }
       setProjectId('');
@@ -1403,17 +1420,11 @@ function WorkDistributionForm({
       </div>
       <StagedRequisitionPicker
         excludeOrgNodeId={nodeId}
-        hasDiscussion={points.length > 0}
         staged={stagedRequisitions}
         onStage={(r) => setStagedRequisitions((prev) => [...prev, r])}
         onRemove={(key) => setStagedRequisitions((prev) => prev.filter((r) => r.key !== key))}
       />
-      <button
-        className="btn btn-primary"
-        type="button"
-        disabled={!nodeId || !topicId || submitting || (stagedRequisitions.length > 0 && points.length === 0)}
-        onClick={submit}
-      >
+      <button className="btn btn-primary" type="button" disabled={!nodeId || !topicId || submitting} onClick={submit}>
         {submitting ? 'Adding…' : 'Add entry for this unit/section'}
       </button>
     </div>

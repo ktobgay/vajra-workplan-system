@@ -413,6 +413,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [duplicating, setDuplicating] = useState(false);
   const [showDuplicateDate, setShowDuplicateDate] = useState(false);
   const [duplicateDate, setDuplicateDate] = useState('');
+  const [attendeeSearch, setAttendeeSearch] = useState('');
 
   const userId = (session?.user as any)?.id;
   const role = (session?.user as any)?.role;
@@ -489,6 +490,12 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const announcementEntries = plan.entries.filter((e) => e.section === 'ANNOUNCEMENT');
 
   const sodUserIds = new Set(plan.sods.map((s) => s.user.id));
+
+  const filteredAttendees = plan.attendees.filter((a) => {
+    const q = attendeeSearch.trim().toLowerCase();
+    if (!q) return true;
+    return a.name.toLowerCase().includes(q) || (a.designation || '').toLowerCase().includes(q);
+  });
 
   const entryActions = (e: Entry) => ({
     onDelete: () => api(`/api/work-plans/${plan.id}/entries/${e.id}`, 'DELETE'),
@@ -640,6 +647,13 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       <div className="card">
         <h3>Attendees</h3>
         <p className="locked-note">Auto-filled from every active User, defaulting to Present. Admin or Director marks anyone who isn't.</p>
+        <div className="field" style={{ maxWidth: 280 }}>
+          <input
+            placeholder="Search by name or designation…"
+            value={attendeeSearch}
+            onChange={(e) => setAttendeeSearch(e.target.value)}
+          />
+        </div>
         <table className="plan-table" style={{ marginTop: 8 }}>
           <thead>
             <tr>
@@ -650,7 +664,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
             </tr>
           </thead>
           <tbody>
-            {plan.attendees.map((a) => (
+            {filteredAttendees.map((a) => (
               <AttendeeRowView
                 key={a.id}
                 a={a}
@@ -659,10 +673,10 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
                 onDelete={() => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'DELETE')}
               />
             ))}
-            {plan.attendees.length === 0 && (
+            {filteredAttendees.length === 0 && (
               <tr>
                 <td colSpan={4} style={{ color: 'var(--text-muted)' }}>
-                  None yet.
+                  {plan.attendees.length === 0 ? 'None yet.' : 'No attendees match that search.'}
                 </td>
               </tr>
             )}

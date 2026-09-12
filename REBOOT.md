@@ -1510,6 +1510,18 @@ selected) and an "Export monthly attendance (CSV)" link next to the day/search f
   exactly on the 3 real days that actually have a Work Plan (07/08/09), every other day blank, matching
   the real underlying data. Confirmed a malformed/missing `month` param 400s.
 
+## Phase 51 (same session) — search filter on the Work Plan's own Attendees list
+
+**Requested:** a search filter in Attendees on the Work Plan page (`work-plans/[id]/page.tsx`) — same
+"search by name/designation" pattern already used on the Attendance report page and throughout Master
+Data. Added an `attendeeSearch` field, a search `<input>` above the table, and a `filteredAttendees`
+list (name/designation, case-insensitive) feeding the table body; empty-state message distinguishes
+"None yet." (no attendees at all) from "No attendees match that search." (filtered to nothing), same
+convention as Master Data's search tabs.
+- **Verified live**: on a real 25-attendee Work Plan, typing "kez" narrowed the table to the 2 real
+  matches (Kezang Loday, Kezang Tshomo); an unmatched query showed the correct empty-state message;
+  clearing the search restored all 25 rows.
+
 ---
 
 ## In Progress / Next Steps

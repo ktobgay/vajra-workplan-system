@@ -1552,6 +1552,32 @@ what the manpower is needed for.` if it's missing/blank.
   afterward via a direct DB script (Admin has no bypass to cancel a requisition for a unit it doesn't
   head, so the API's own DELETE correctly 403'd — same confirmed-correct behavior from Phase 34).
 
+## Phase 53 (same session) — app-wide background image (construction photo)
+
+**Requested:** use a user-supplied construction-site photo (crane/workers silhouette, warm-to-cool
+gradient) as "the background image." First guess (the login page, which already has a dedicated
+animated `.login-backdrop`) was wrong — clarified via `AskUserQuestion` to be the **whole app**
+background, behind every page. Couldn't pull the pasted image's bytes out of the conversation myself
+(it only existed inline in chat, no local file path); asked the user to save it into the repo
+themselves — they placed it at `public/branding/construction.png`.
+
+**Implementation:** `body`'s background (`globals.css`) changed from the plain radial cream gradient
+to that image plus a translucent cream `linear-gradient` wash on top (`background-size: cover`,
+`background-attachment: fixed`, `background-position: center top`). Landed the overlay opacity at
+55–65% after a first pass at ~90% made the photo nearly invisible — verified by screenshot both times
+rather than trusting the number. Needed zero contrast changes elsewhere: `.card` is fully opaque white
+(`--bg-card: #fff`) so all real content and table text sit on solid white regardless of the page
+background's strength, and `.section-heading`'s white text sits on its own opaque dark-green pill
+background, not directly on the page — the only things touching the page background directly are
+page titles/`<h1>`s, which stayed legible at the lower opacity. Also discovered (while diagnosing why
+the photo wasn't showing at 90%) a pre-existing, previously-undocumented `.app-backdrop` element — a
+separate low-opacity (5%) breathing watermark of the Vajra emblem, layered independently on every
+page — which now sits correctly on top of the new photo background.
+- **Verified live**: screenshotted `/work-plans`, a real Work Plan detail page (scrolled past the
+  Meeting Information/Attendees cards), and `/dashboard` — the photo reads clearly in the gaps around
+  cards on all three, headings stay legible, card content is unaffected since cards are opaque. No
+  new console errors.
+
 ---
 
 ## In Progress / Next Steps

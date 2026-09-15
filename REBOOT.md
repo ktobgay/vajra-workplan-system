@@ -1552,6 +1552,16 @@ what the manpower is needed for.` if it's missing/blank.
   afterward via a direct DB script (Admin has no bypass to cancel a requisition for a unit it doesn't
   head, so the API's own DELETE correctly 403'd — same confirmed-correct behavior from Phase 34).
 
+## Phase 54 (same session) — app-wide background image reverted
+
+Tried, verified live, and pushed an app-wide construction-photo background (see immediately above —
+`body`'s background in `globals.css` plus `public/branding/construction.png`). Right after, the user
+said simply "revert the changes." Reverted cleanly with `git revert --no-edit` (not a manual undo or
+`reset`) so the history stays intact rather than rewritten, and pushed. `body`'s background is back to
+the plain radial cream gradient it was before; `construction.png` is gone from the repo. If a
+background image comes up again, the file no longer exists locally — it was never saved outside the
+one commit that's now reverted, so it would need to be re-supplied.
+
 ---
 
 ## In Progress / Next Steps

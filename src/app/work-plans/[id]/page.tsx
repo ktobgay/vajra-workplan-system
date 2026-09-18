@@ -513,11 +513,17 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
   const sodUserIds = new Set(plan.sods.map((s) => s.user.id));
 
-  const filteredAttendees = plan.attendees.filter((a) => {
-    const q = attendeeSearch.trim().toLowerCase();
-    if (!q) return true;
-    return a.name.toLowerCase().includes(q) || (a.designation || '').toLowerCase().includes(q);
-  });
+  // Present stays up top; anyone Absent/Leave/Late Present sinks to the
+  // bottom (and gets a highlighted row, see AttendeeRowView) so they're easy
+  // to spot at a glance instead of hunting through the full roster. A stable
+  // sort keeps each group in its original order.
+  const filteredAttendees = plan.attendees
+    .filter((a) => {
+      const q = attendeeSearch.trim().toLowerCase();
+      if (!q) return true;
+      return a.name.toLowerCase().includes(q) || (a.designation || '').toLowerCase().includes(q);
+    })
+    .sort((a, b) => (a.status === 'PRESENT' ? 0 : 1) - (b.status === 'PRESENT' ? 0 : 1));
 
   const entryActions = (e: Entry) => ({
     onDelete: () => api(`/api/work-plans/${plan.id}/entries/${e.id}`, 'DELETE'),
@@ -1077,8 +1083,10 @@ function AttendeeRowView({
     setRemarkDraft(a.remark || '');
   }, [a.remark]);
 
+  const notPresent = a.status !== 'PRESENT';
+
   return (
-    <tr>
+    <tr style={notPresent ? { background: 'rgba(176, 52, 52, 0.08)' } : undefined}>
       <td>{slNo}</td>
       <td>
         {a.name}

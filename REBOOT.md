@@ -1572,6 +1572,20 @@ search box currently shows instead of leaving gaps.
 - **Verified live**: on a real Work Plan, confirmed sequential 1–N numbering unfiltered, then searched
   "kez" and confirmed the two real matches (Kezang Loday, Kezang Tshomo) renumbered to 1–2.
 
+## Phase 56 (same session) — Absent/Leave/Late Present attendees sink to the bottom, highlighted
+
+**Requested:** "put those who are absent, leave or LP at the last with some color highlight so that it
+can be easily recognizable." `filteredAttendees` now applies a stable sort after the search filter —
+Present stays on top, everyone else (Absent/Leave/Late Present) moves to the bottom, each group
+keeping its original relative order. `AttendeeRowView` gives any non-Present row a light red
+background (`rgba(176, 52, 52, 0.08)`, the same red used for warnings/errors elsewhere in this app —
+e.g. `.login-error`) via an inline `<tr>` style. Sl. No. (Phase 55) numbers the *sorted* list, so the
+numbering stays sequential straight through.
+- **Verified live against real data**: this real Work Plan already had 4 real attendees marked
+  non-Present from actual use (Sangay Khandu — test-marked ABSENT then reverted, Sangay Choden,
+  Phub Dorji on LEAVE, Kuenzang Tobgay) — confirmed all 4 sank to the bottom rows with the highlight,
+  every Present row above them unhighlighted, original within-group order preserved.
+
 ---
 
 ## In Progress / Next Steps

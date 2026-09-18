@@ -1645,6 +1645,37 @@ Work Distribution's picker, filtered to non-empty sections.
   MSW-designation (would land in "Needed for this dispatch") and 5 are other designations (would land
   in "Other workers"), matching the partition logic exactly.
 
+## Phase 60 (same session) — prepped the app for a free Render + Neon deploy
+
+**Requested:** "I want to deploy using free for now so my colleagues can use & test this how to deploy
+for free?" Recommended Render (Web Service) + Neon (Postgres) — both free, and this app's existing
+`Dockerfile` already launches puppeteer with system Chromium + `--no-sandbox`, which is exactly what a
+real (non-serverless) container needs, so PDF export needed no rework. Two real gaps found and fixed
+before handing off deploy instructions:
+
+1. **`package.json`'s `start` script hardcoded port 3000.** Render (like most PaaS hosts) injects a
+   `PORT` env var the app must bind to — changed to `next start -p ${PORT:-3000}` (defaults to 3000
+   locally, honors `$PORT` wherever it's set).
+2. **The `Dockerfile` never applied the schema or seeded a fresh database.** `DATABASE_URL` only
+   exists as a *runtime* env var on a host like Render (never available at `docker build` time), so
+   `CMD` now runs `npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npm run start` —
+   schema sync and the idempotent seed (org chart + first Admin login) happen on every boot.
+   Deliberately **not** passing `--accept-data-loss`: a destructive schema change now fails the
+   container start loudly instead of applying automatically, so a human has to review and run it via
+   the host's shell — same "no blind `--accept-data-loss`" discipline as every manual `db push` this
+   session. Also updated `README.md`'s cloud-deploy section (§5), which had a stale manual
+   `npm run db:setup` step this change makes unnecessary.
+- **Verified with a real, fully isolated Docker smoke test** (not just reasoning about it): built the
+  image (`docker build`), spun up a throwaway `postgres:16-alpine` container plus the app container on
+  a dedicated Docker network (no interaction with the real local dev Postgres or its port 5434),
+  passing Render-shaped env vars including `PORT=10000` mapped to a host port. Logs confirmed, in
+  order: `prisma db push` synced the fresh empty database, the seed script created the org chart and
+  the Admin login, and `next start` correctly bound to port **10000** (not the hardcoded 3000) —
+  proving the dynamic-`$PORT` fix actually works, not just compiles. Confirmed `GET /login` returns
+  200 and `POST /api/auth/callback/credentials` with the real seeded Admin credentials returns a live
+  session (`role: "ADMIN"`). Tore down all three test resources (containers, network, image)
+  afterward — nothing left running or lingering on disk.
+
 ---
 
 ## In Progress / Next Steps

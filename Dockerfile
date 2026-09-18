@@ -28,4 +28,11 @@ ENV NODE_ENV=production
 
 EXPOSE 3000
 
-CMD ["npm", "run", "start"]
+# DATABASE_URL only exists as a runtime env var on hosts like Render (never
+# baked into the image at build time), so schema sync + seed have to happen
+# here, not during `docker build`. `db push` fails loudly instead of
+# prompting if a change would lose data — deliberately not passed
+# --accept-data-loss, so a destructive schema change stops the deploy for a
+# human to review via the host's shell, rather than applying automatically.
+# The seed script is idempotent (upsert-based), safe to run on every boot.
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npm run start"]

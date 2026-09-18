@@ -105,8 +105,12 @@ Fly.io, a DigitalOcean/AWS/Azure VM, etc.). General shape:
 4. Set environment variables: `DATABASE_URL`, `NEXTAUTH_URL` (the URL the
    host gives you), `NEXTAUTH_SECRET`, `SEED_ADMIN_EMAIL`,
    `SEED_ADMIN_PASSWORD`.
-5. After first deploy, run once (most hosts have a "shell"/"console" button,
-   or a one-off job feature): `npm run db:setup`.
+5. Nothing else to run manually — the container's start command applies the
+   schema (`prisma db push`) and seeds the org chart/first Admin login on
+   every boot, both safe to repeat. If a schema change would ever lose data,
+   the container will fail to start instead of applying it silently; use the
+   host's shell to run `npx prisma db push --accept-data-loss` yourself once
+   you've confirmed that's really what you want.
 
 Since you're unsure yet which you'll use — this is exactly why everything
 here is Dockerized: the same image works on both, so you can decide later

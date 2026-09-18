@@ -254,8 +254,17 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
     const at = workerAssignments.get(o.id)!;
     return `${o.name} — ${o.designation} (already at "${at.siteLocation}" — ${at.orgNodeName})`;
   };
+  // Same "needed vs other" split as the Work Distribution page's own
+  // AddWorkerForm — this requisition is specifically for r.manpowerLabel, so
+  // workers of that exact designation are what the dispatching head is
+  // actually looking for; everyone else is still pickable, just not the
+  // point of this particular dispatch.
+  const isNeeded = (o: WorkerRow) => o.designation.trim().toLowerCase() === r.manpowerLabel.trim().toLowerCase();
+  const neededWorkers = available.filter(isNeeded);
+  const otherWorkers = available.filter((o) => !isNeeded(o));
   const sections = [
-    { label: assignedElsewhere.length > 0 ? 'Available' : '', options: available },
+    { label: 'Needed for this dispatch', options: neededWorkers },
+    { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
     { label: 'Already assigned elsewhere today', options: assignedElsewhere },
   ].filter((s) => s.options.length > 0);
   const selected = pickable.find((o) => o.id === workerId);

@@ -1626,6 +1626,25 @@ checklist) and `actionResponsible`, silently dropping every actual cross-unit re
   Maintenance) — confirmed every one now prints correctly under its Topic/Section row, matching the
   real live requisition data exactly.
 
+## Phase 59 (same session) — Manpower Requisitions' dispatch picker splits into "Needed for this
+## dispatch" / "Other workers", same as Work Distribution's own picker
+
+**Requested:** "while searching or selecting the worker to dispatch it shows all the workers instead
+of that if you can show workers needed for this dispatch & other workers similarly like work
+distribution while selecting the worker." `IncomingCard`'s `Combobox` (`manpower-requisitions/page.tsx`)
+only ever split into "Available" / "Already assigned elsewhere today" (Phase 46) — never distinguished
+which available workers actually match what's being requisitioned. `work-distributions/[id]/page.tsx`'s
+`AddWorkerForm` already does exactly this (`neededLabels` → "Needed for this group" / "Other workers"),
+so this reuses that same pattern here: a requisition is always for one specific `manpowerLabel`, so
+`isNeeded = (o) => o.designation === r.manpowerLabel` (case/whitespace-insensitive) splits `available`
+into `neededWorkers` / `otherWorkers`. Sections are now "Needed for this dispatch" / "Other workers" (or
+"All workers" if nothing's needed) / "Already assigned elsewhere today" — same three-tier shape as
+Work Distribution's picker, filtered to non-empty sections.
+- **Verified against real data**: a real pending requisition ("MSW" targeting "HR & Admin Head
+  (Support & Administrative)") has 58 real active workers at that unit — confirmed 53 are genuinely
+  MSW-designation (would land in "Needed for this dispatch") and 5 are other designations (would land
+  in "Other workers"), matching the partition logic exactly.
+
 ---
 
 ## In Progress / Next Steps

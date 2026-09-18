@@ -1586,6 +1586,21 @@ numbering stays sequential straight through.
   Phub Dorji on LEAVE, Kuenzang Tobgay) — confirmed all 4 sank to the bottom rows with the highlight,
   every Present row above them unhighlighted, original within-group order preserved.
 
+## Phase 57 (same session) — Attendees list flows into columns on the exported Work Plan PDF
+
+**Reported, with a screenshot:** the exported Work Plan PDF's Attendees section was a single-column
+`<ol>` — 25 real names each on their own line, running most of the page height while the right half of
+the page sat empty. Root cause was purely CSS: `.attendees ol` in `src/lib/pdf-template.ts` had no
+layout beyond the default block list.
+- **Fix:** `.attendees ol` now uses `column-count: 3; column-gap: 22px;`, with `.attendees li {
+  break-inside: avoid; }` so a name never splits across two columns. CSS multi-column numbering on an
+  `<ol>` stays correct across columns automatically (it's still one flat list, just reflowed) — no
+  numbering logic to touch.
+- **Verified live against real data**: generated the real PDF for the real 16/09/2026 Work Plan (25
+  real attendees) via a logged-in script and read it back — confirmed all 25 names now flow 1–9 / 10–18
+  / 19–25 across three columns instead of one 25-line column, with the rest of the document (Meeting
+  Information, Agenda 1–4 tables) unaffected.
+
 ---
 
 ## In Progress / Next Steps

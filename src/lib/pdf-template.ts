@@ -178,7 +178,16 @@ export function buildWorkPlanHtml(
   }
   table.plan th { background: ${brand.colorSecondary4}; }
   table.plan ul { margin: 0; padding-left: 16px; }
-  .attendees ol { margin: 0; padding-left: 18px; }
+  /* Flow into columns instead of one tall single-column list running down
+     the page with the whole right half blank — numbering (ol) stays correct
+     across columns since it's still one flat list, just reflowed. */
+  .attendees ol {
+    margin: 0;
+    padding-left: 18px;
+    column-count: 3;
+    column-gap: 22px;
+  }
+  .attendees li { break-inside: avoid; }
   .footer-note { margin-top: 22px; font-size: 9.5pt; color: #555; }
 </style>
 </head>

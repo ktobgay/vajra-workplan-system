@@ -17,6 +17,12 @@ type PlanForPdf = {
     manpowerLines: string[];
     actionResponsible: string | null;
     orgNode: { id: string; name: string } | null;
+    manpowerRequisitions: {
+      manpowerLabel: string;
+      quantity: number;
+      purpose: string | null;
+      targetOrgNode: { name: string };
+    }[];
   }[];
 };
 
@@ -91,7 +97,16 @@ function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record
       const discussionPoints = g.entries.flatMap((e) => e.discussionPoints);
       const manpowerLines = g.entries.flatMap((e) => e.manpowerLines);
       const actionNotes = g.entries.map((e) => e.actionResponsible).filter(Boolean) as string[];
-      const actionResponsible = `${bulletList(manpowerLines)}${actionNotes.map((a) => `<div>${esc(a)}</div>`).join('')}`;
+      const requisitions = g.entries.flatMap((e) => e.manpowerRequisitions);
+      const requisitionLines = requisitions.length
+        ? `<div class="requisitions">${requisitions
+            .map(
+              (r) =>
+                `<div>↳ ${esc(r.manpowerLabel)} (${r.quantity}) from <strong>${esc(r.targetOrgNode.name)}</strong>${r.purpose ? ` — For: ${esc(r.purpose)}` : ''}</div>`
+            )
+            .join('')}</div>`
+        : '';
+      const actionResponsible = `${bulletList(manpowerLines)}${actionNotes.map((a) => `<div>${esc(a)}</div>`).join('')}${requisitionLines}`;
       // A single unit's org color only makes sense for a single-unit row —
       // a combined row spans multiple units, so it gets no left-border color.
       const singleOrgNode = g.entries.length === 1 ? g.entries[0].orgNode : null;
@@ -178,6 +193,7 @@ export function buildWorkPlanHtml(
   }
   table.plan th { background: ${brand.colorSecondary4}; }
   table.plan ul { margin: 0; padding-left: 16px; }
+  .requisitions { margin-top: 4px; font-style: italic; color: #7a3b1f; font-size: 9.5pt; }
   /* Flow into columns instead of one tall single-column list running down
      the page with the whole right half blank — numbering (ol) stays correct
      across columns since it's still one flat list, just reflowed. */

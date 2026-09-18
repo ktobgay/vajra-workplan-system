@@ -1601,6 +1601,31 @@ layout beyond the default block list.
   / 19–25 across three columns instead of one 25-line column, with the rest of the document (Meeting
   Information, Agenda 1–4 tables) unaffected.
 
+**Note:** the local push for this phase's commit (`6238fc5`) failed — Git Credential Manager tried an
+interactive re-auth ("User cancelled dialog" / "terminal prompts disabled") that this session can't
+complete. Told the user to run `git push` themselves to trigger the sign-in. Not yet confirmed pushed
+as of the start of Phase 58 below — check `git log origin/main..HEAD` if picking this up fresh.
+
+## Phase 58 (same session) — Manpower Requisitions now show on the exported Work Plan PDF
+
+**Reported:** "while exporting work plan Requisition manpower from another unit is not shown show it
+too." Confirmed: `GET /api/work-plans/[id]/pdf` never fetched `manpowerRequisitions` on entries at
+all (unlike the on-screen page, which has always shown them via `RequisitionPanel`) — so the PDF's
+Agenda 2 "Action/Responsibility" column only ever showed `manpowerLines` (the plain Manpower Required
+checklist) and `actionResponsible`, silently dropping every actual cross-unit requisition.
+- Added `manpowerRequisitions: { orderBy: { order: 'asc' }, include: { targetOrgNode: { select:
+  { name: true } } } }` to the route's `entries` include; extended `PlanForPdf['entries']` in
+  `pdf-template.ts` to carry `manpowerRequisitions` (label, quantity, purpose, targetOrgNode.name).
+- `renderWorkDistribution` now appends each combined Topic/Section group's requisitions to its
+  Action/Responsibility cell as `↳ <label> (<qty>) from <targetUnit> — For: <purpose>` lines (new
+  `.requisitions` CSS class — italic, brand rust-brown, slightly smaller — visually distinct from the
+  plain manpower/action bullets above it).
+- **Verified live against real data**: generated the real PDF for the same real 16/09/2026 Work Plan,
+  which has dozens of real cross-unit requisitions (e.g. "Lucas" — MSW (7) from HR & Admin Head — For:
+  Shifting of battens; TES — Fuel Tanker Asst (1) from Store & Procurement Section — For: Machine
+  Maintenance) — confirmed every one now prints correctly under its Topic/Section row, matching the
+  real live requisition data exactly.
+
 ---
 
 ## In Progress / Next Steps

@@ -17,7 +17,14 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     include: {
       sods: { include: { user: true } },
       attendees: { orderBy: { order: 'asc' }, include: { user: { select: { name: true, designation: true } } } },
-      entries: { orderBy: { order: 'asc' }, include: { orgNode: true, linkedTopic: true } },
+      entries: {
+        orderBy: { order: 'asc' },
+        include: {
+          orgNode: true,
+          linkedTopic: true,
+          manpowerRequisitions: { orderBy: { order: 'asc' }, include: { targetOrgNode: { select: { name: true } } } },
+        },
+      },
     },
   });
   if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });

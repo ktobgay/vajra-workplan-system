@@ -679,6 +679,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         <table className="plan-table" style={{ marginTop: 8 }}>
           <thead>
             <tr>
+              <th style={{ width: 56 }}>Sl. No.</th>
               <th>Name</th>
               <th style={{ width: 170 }}>Status</th>
               <th>Remark</th>
@@ -686,9 +687,10 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
             </tr>
           </thead>
           <tbody>
-            {filteredAttendees.map((a) => (
+            {filteredAttendees.map((a, i) => (
               <AttendeeRowView
                 key={a.id}
+                slNo={i + 1}
                 a={a}
                 editable={!locked}
                 onUpdate={(data) => api(`/api/work-plans/${plan.id}/attendees/${a.id}`, 'PATCH', data)}
@@ -697,7 +699,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
             ))}
             {filteredAttendees.length === 0 && (
               <tr>
-                <td colSpan={4} style={{ color: 'var(--text-muted)' }}>
+                <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
                   {plan.attendees.length === 0 ? 'None yet.' : 'No attendees match that search.'}
                 </td>
               </tr>
@@ -1057,11 +1059,13 @@ function EntryEditForm({
 }
 
 function AttendeeRowView({
+  slNo,
   a,
   editable,
   onUpdate,
   onDelete,
 }: {
+  slNo: number;
   a: AttendeeRow;
   editable: boolean;
   onUpdate: (data: { status?: AttendeeStatus; remark?: string }) => void;
@@ -1075,6 +1079,7 @@ function AttendeeRowView({
 
   return (
     <tr>
+      <td>{slNo}</td>
       <td>
         {a.name}
         {a.designation ? `, ${a.designation}` : ''}

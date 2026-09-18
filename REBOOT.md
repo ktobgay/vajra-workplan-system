@@ -1562,6 +1562,16 @@ the plain radial cream gradient it was before; `construction.png` is gone from t
 background image comes up again, the file no longer exists locally — it was never saved outside the
 one commit that's now reverted, so it would need to be re-supplied.
 
+## Phase 55 (same session) — Sl. No. column on the Work Plan's Attendees table
+
+**Requested:** a Sl. No. (serial number) column on the Attendees table (`work-plans/[id]/page.tsx`) —
+same convention as the numbered rows already used on the Work Distribution worker tables. Added as the
+first column, numbered from the *filtered* list's own index (`filteredAttendees.map((a, i) => ...)`,
+`slNo={i + 1}`) rather than a stored/original position, so it renumbers 1, 2, 3… within whatever the
+search box currently shows instead of leaving gaps.
+- **Verified live**: on a real Work Plan, confirmed sequential 1–N numbering unfiltered, then searched
+  "kez" and confirmed the two real matches (Kezang Loday, Kezang Tshomo) renumbered to 1–2.
+
 ---
 
 ## In Progress / Next Steps

@@ -103,7 +103,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const browser = await launchPdfBrowser();
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0' });
+    // See work-plans/[id]/pdf/route.ts for why domcontentloaded, not
+    // networkidle0 — this page has no real network dependency either.
+    await page.setContent(html, { waitUntil: 'domcontentloaded' });
     const pdfBuffer = await page.pdf({ format: 'A4', landscape: true, printBackground: true });
 
     return new NextResponse(pdfBuffer as any, {

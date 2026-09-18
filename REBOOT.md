@@ -1715,6 +1715,38 @@ deploys, the next step is pulling the actual Render runtime logs (not just the b
 the moment of the failing request — that's the one piece of evidence this session doesn't have access
 to.
 
+**Correction, minutes later — the user pulled the real runtime log, and it wasn't the shm-crash
+theory at all:**
+
+```
+TimeoutError: Navigation timeout of 30000 ms exceeded
+    at ... CdpPage.setContent ...
+    at ... /app/.next/server/app/api/work-plans/[id]/pdf/route.js:148
+```
+
+`page.setContent(html, { waitUntil: 'networkidle0' })` was hanging the full 30s. The Phase 61 fix
+(shm/gpu flags) wasn't wrong to ship, just wasn't the actual cause — this is a completely different
+failure mode. `networkidle0` waits for *all* network activity to go quiet, including Chromium's own
+background chatter (safe-browsing/telemetry checks) — not just requests the page itself made. Every
+PDF template here has zero real network dependency (logos and SOD signatures are always inlined as
+base64 data URIs before `setContent` is ever called), so there was never anything to legitimately wait
+for — `networkidle0` was the wrong condition from the start, just one that happened not to matter on a
+dev machine with fast, unrestricted internet where that background chatter resolves in milliseconds.
+On Render's network it apparently doesn't, so it ran out the full 30s timeout every time.
+
+**Fix:** all three `page.setContent(...)` calls (`work-plans/[id]/pdf`, `work-distributions/[id]/pdf`,
+`work-distributions/[id]/daily-report`) changed from `waitUntil: 'networkidle0'` to `'domcontentloaded'`
+— correct for pages with no real external resources, and doesn't depend on Chromium's background
+network activity ever settling.
+- **Verified locally**: regenerated the exact real Work Plan PDF used throughout Phase 45/57/58/61's
+  testing (same 16/09/2026 plan, 25 attendees, dozens of real cross-unit requisitions) with the new
+  `waitUntil`, read it back page by page — byte-for-byte the same content as every prior verification
+  (logo, meeting info, all 25 attendees in 3 columns, every requisition's "For:" line, all 4 agendas),
+  confirming no regression. Could **not** reproduce the actual 30s hang locally either way — this
+  failure mode is inherently about live network conditions on Render specifically, not something a
+  local Docker container (with fast, unrestricted internet) can be made to exhibit. Pushed on the
+  strength of the exact stack trace pointing at `setContent`'s wait condition, not a guess this time.
+
 ---
 
 ## In Progress / Next Steps

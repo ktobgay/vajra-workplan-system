@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { getOrgTree } from '@/lib/org';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { buildWorkPlanHtml } from '@/lib/pdf-template';
+import { launchPdfBrowser } from '@/lib/pdfBrowser';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -63,12 +64,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 
   const html = buildWorkPlanHtml(plan as any, brand, logoDataUri, colorMap);
 
-  // Lazy import — keeps puppeteer out of the initial server bundle.
-  const puppeteer = (await import('puppeteer')).default;
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = await launchPdfBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0' });

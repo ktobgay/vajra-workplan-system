@@ -6,6 +6,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { buildWorkDistributionHtml } from '@/lib/pdf-template-distribution';
 import { STANDING_ASSIGNMENT_GROUPS } from '@/lib/standingWorkAssignments';
+import { launchPdfBrowser } from '@/lib/pdfBrowser';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -99,11 +100,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     logoDataUri
   );
 
-  const puppeteer = (await import('puppeteer')).default;
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = await launchPdfBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0' });

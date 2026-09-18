@@ -1676,6 +1676,45 @@ before handing off deploy instructions:
   session (`role: "ADMIN"`). Tore down all three test resources (containers, network, image)
   afterward — nothing left running or lingering on disk.
 
+**Note:** the Phase 60 smoke test never actually exercised the `/pdf` endpoint — a real gap, closed in
+Phase 61 below the hard way (a live failure on the actual deploy).
+
+## Phase 61 (same session) — real deploy went live on Render, but PDF export 500'd; hardened
+## puppeteer's launch flags for containerized/low-memory hosts
+
+**What happened:** the user's real Render deploy succeeded end to end (build, `prisma db push` against
+the real Neon database, seed, `next start` bound the assigned port, "Your service is live") — confirmed
+from the actual Render deploy log. First real action taken on the live site — exporting a Work Plan
+PDF — came back `HTTP ERROR 500`. **Caught in passing**: the seed log showed `SEED_ADMIN_EMAIL` and
+`SEED_ADMIN_PASSWORD` were swapped in Render's env vars (password field held an email-shaped string) —
+flagged to the user to fix, not something I could correct myself (their Render dashboard).
+
+**Diagnosing the 500** — rebuilt the exact same image locally and replayed the exact failing request
+(real login → create a real Work Plan via the API → hit `/pdf`) in an isolated container: it worked
+(`200`, valid 1-page PDF). Same image, different environment, different result — pointed at something
+about Render's container environment rather than the code or the Chromium install being broken. The
+single most common cause of exactly this symptom (Chromium crashing in Docker, works fine on a dev
+machine) is `/dev/shm` defaulting to only 64MB in a container, which Chromium tries to use for shared
+memory — **not** something `--no-sandbox --disable-setuid-sandbox` (the only flags previously passed)
+protects against.
+
+**Fix:** extracted the 3 near-identical `puppeteer.launch(...)` call sites (`work-plans/[id]/pdf`,
+`work-distributions/[id]/pdf`, `work-distributions/[id]/daily-report`) into one shared
+`src/lib/pdfBrowser.ts` (`launchPdfBrowser()`), adding `--disable-dev-shm-usage` and `--disable-gpu` to
+all three at once — consolidating them means a future PDF route gets the safe flags automatically
+instead of copy-pasting a 4th near-identical block.
+
+**Honesty about verification**: tried hard to force-reproduce the actual crash locally before
+believing the fix — ran the pre-fix image under `--memory=512m --memory-swap=512m --shm-size=64m`
+(matching Render's free-tier RAM and Docker's real default shm size) and replayed the same PDF export;
+it still succeeded, `docker stats` showing only ~71MB used. **Could not reproduce the failure locally**,
+so this fix is shipped on well-established best-practice grounds (this exact flag combination is the
+standard fix for "Chromium works locally, crashes in Docker"), not on a confirmed root-cause match —
+said so plainly to the user rather than claiming certainty. If PDF export still fails after this
+deploys, the next step is pulling the actual Render runtime logs (not just the build/deploy log) from
+the moment of the failing request — that's the one piece of evidence this session doesn't have access
+to.
+
 ---
 
 ## In Progress / Next Steps

@@ -5,6 +5,7 @@ import path from 'path';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { buildDailyWorkReportHtml } from '@/lib/pdf-template-daily-report';
+import { launchPdfBrowser } from '@/lib/pdfBrowser';
 
 // Section B row order matches the original template's fixed layout.
 // Director/Engineers/Admin-Finance-CSS-Store are User-only (office/PIU
@@ -179,11 +180,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     vehicleRows
   );
 
-  const puppeteer = (await import('puppeteer')).default;
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
+  const browser = await launchPdfBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'networkidle0' });

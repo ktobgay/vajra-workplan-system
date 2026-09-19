@@ -1747,6 +1747,22 @@ network activity ever settling.
   local Docker container (with fast, unrestricted internet) can be made to exhibit. Pushed on the
   strength of the exact stack trace pointing at `setContent`'s wait condition, not a guess this time.
 
+## Phase 62 (same session) — responsive layout for narrow windows/phones + Sl. No. on Users
+
+**Reported, with a screenshot of the live Render site:** shrinking the browser made the Users table spill
+out of its card and stretch the whole page sideways (top nav half off-screen). Root cause: `globals.css`
+had **no width media queries at all**, and only some tables were wrapped in `.table-scroll` (Users wasn't).
+- **Users page**: table now inside `.table-scroll`; added a first **Sl. No.** column (numbered from the
+  filtered list, same convention as the Attendees table), including the inline edit row and empty-state colSpan.
+- **App-wide, `globals.css`**: at ≤900px any `table.plan-table` not already in `.table-scroll` becomes its
+  own horizontal scroll box (`display:block; overflow-x:auto`) instead of overflowing its card — chosen over
+  `overflow-x:auto` on `.card` because that would clip absolutely-positioned popovers (Combobox/calendar).
+  At ≤768px: tighter `.main`/`.card` padding, nav links wrap onto their own row, user name hidden in the nav
+  (avatar stays), smaller h1, flex input rows wrap. `min-width:0` on `.card`/`.main`.
+- **Verified** at a 375px phone viewport: Users page no longer overflows (page width 375; table scrolls inside
+  the card, 321px visible / 973px content), nav wraps cleanly, form stacks; Work Plan detail page also has no
+  horizontal page overflow. Not every page was individually checked on a phone.
+
 ---
 
 ## In Progress / Next Steps

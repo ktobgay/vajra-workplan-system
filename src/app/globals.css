@@ -1001,3 +1001,73 @@ table.plan-table tbody tr:hover {
     animation: none !important;
   }
 }
+
+/* ---------------------------------------------------------------------
+   Responsive — narrow windows and phones. A table wider than its card
+   used to spill out of the card and stretch the whole page sideways
+   (pushing the top nav half off-screen); now every table scrolls inside
+   its own box instead, and page chrome tightens up.
+--------------------------------------------------------------------- */
+
+.card,
+.node-block,
+.main {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  /* Tables not already wrapped in .table-scroll become their own
+     horizontal scroll box rather than overflowing the card. */
+  table.plan-table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table-scroll table.plan-table {
+    display: table;
+  }
+}
+
+@media (max-width: 768px) {
+  .main {
+    padding: 18px 12px;
+  }
+  .card {
+    padding: 14px 14px;
+  }
+  .node-block {
+    padding: 12px 12px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .topnav {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .topnav-links {
+    flex: 1 1 100%;
+    order: 3;
+  }
+  .topnav .nav-link {
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+  .topnav .user-box .user-name {
+    display: none;
+  }
+  .top-actions {
+    align-items: flex-start;
+  }
+  .bullet-input-row {
+    flex-wrap: wrap;
+  }
+  .bullet-input-row input,
+  .bullet-input-row select {
+    min-width: 0;
+  }
+  .login-page {
+    min-height: auto;
+  }
+}

@@ -198,9 +198,11 @@ export default function UsersPage() {
       </div>
 
       <div className="card">
+        <div className="table-scroll">
         <table className="plan-table">
           <thead>
             <tr>
+              <th style={{ width: 56 }}>Sl. No.</th>
               <th>Name</th>
               <th>Email</th>
               <th>Designation</th>
@@ -212,11 +214,12 @@ export default function UsersPage() {
             </tr>
           </thead>
           <tbody>
-            {filteredUsers.map((u) =>
+            {filteredUsers.map((u, i) =>
               editingId === u.id ? (
-                <EditRow key={u.id} user={u} onCancel={() => setEditingId(null)} onSave={(data) => saveEdit(u.id, data)} />
+                <EditRow key={u.id} slNo={i + 1} user={u} onCancel={() => setEditingId(null)} onSave={(data) => saveEdit(u.id, data)} />
               ) : (
                 <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+                  <td>{i + 1}</td>
                   <td>{u.name}</td>
                   <td>{u.email}</td>
                   <td>{u.designation || '—'}</td>
@@ -240,23 +243,26 @@ export default function UsersPage() {
             )}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
+                <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
                   {users.length === 0 ? 'None yet.' : 'No users match your search.'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
 }
 
 function EditRow({
+  slNo,
   user,
   onCancel,
   onSave,
 }: {
+  slNo: number;
   user: User;
   onCancel: () => void;
   onSave: (data: {
@@ -277,6 +283,7 @@ function EditRow({
 
   return (
     <tr>
+      <td>{slNo}</td>
       <td>
         <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
       </td>

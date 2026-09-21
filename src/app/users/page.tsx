@@ -11,9 +11,18 @@ type User = {
   designation: string | null;
   systemRole: 'ADMIN' | 'DIRECTOR' | 'STAFF';
   piuRole: string | null;
+  customPiuRoleId: string | null;
+  customPiuRole: { id: string; label: string } | null;
   salaryPerDay: number | null;
   active: boolean;
 };
+type CustomPiuRole = { id: string; label: string; _count: { users: number } };
+
+// Edit-row dropdown value: '' (not PIU), a built-in PiuRole enum value, or
+// 'custom:<id>' for an Admin-defined role.
+function piuSelectValue(u: Pick<User, 'piuRole' | 'customPiuRoleId'>) {
+  return u.customPiuRoleId ? `custom:${u.customPiuRoleId}` : u.piuRole || '';
+}
 
 const ROLE_HELP: Record<User['systemRole'], string> = {
   ADMIN: 'Manages users, org chart, and branding.',
@@ -32,11 +41,60 @@ export default function UsersPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '', designation: '', systemRole: 'STAFF' as User['systemRole'] });
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [customRoles, setCustomRoles] = useState<CustomPiuRole[]>([]);
+  const [newRole, setNewRole] = useState('');
+
+  const loadRoles = useCallback(async () => {
+    const res = await fetch('/api/piu-roles');
+    if (res.ok) setCustomRoles(await res.json());
+  }, []);
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/users?all=1');
+    const [res] = await Promise.all([fetch('/api/users?all=1'), loadRoles()]);
     if (res.ok) setUsers(await res.json());
-  }, []);
+  }, [loadRoles]);
+
+  async function addRole(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newRole.trim()) return;
+    setError('');
+    const res = await fetch('/api/piu-roles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: newRole }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to add PIU role.');
+      return;
+    }
+    setNewRole('');
+    await loadRoles();
+  }
+
+  async function renameRole(r: CustomPiuRole) {
+    const name = prompt('Rename this PIU role:', r.label);
+    if (!name || !name.trim() || name.trim() === r.label) return;
+    setError('');
+    const res = await fetch(`/api/piu-roles/${r.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: name }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to rename.');
+      return;
+    }
+    await load();
+  }
+
+  async function deleteRole(r: CustomPiuRole) {
+    const note = r._count.users > 0 ? ` ${r._count.users} user(s) tagged with it will become "Not PIU staff".` : '';
+    if (!confirm(`Delete the PIU role "${r.label}"?${note}`)) return;
+    await fetch(`/api/piu-roles/${r.id}`, { method: 'DELETE' });
+    await load();
+  }
 
   useEffect(() => {
     if (isAdmin) load();
@@ -107,7 +165,9 @@ export default function UsersPage() {
       name: data.name,
       designation: data.designation,
       systemRole: data.systemRole,
-      piuRole: data.piuRole || null,
+      // '' | built-in enum value | 'custom:<id>' — see piuSelectValue.
+      piuRole: data.piuRole.startsWith('custom:') ? null : data.piuRole || null,
+      customPiuRoleId: data.piuRole.startsWith('custom:') ? data.piuRole.slice(7) : null,
       salaryPerDay: data.salaryPerDay === '' ? null : Number(data.salaryPerDay),
     };
     if (data.password.trim()) body.password = data.password.trim();
@@ -132,7 +192,7 @@ export default function UsersPage() {
   });
 
   return (
-    <div>
+    <div className="wide-page">
       <h1>Users</h1>
       <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
         Create a login for each employee here. Once created, go to{' '}
@@ -187,6 +247,35 @@ export default function UsersPage() {
         {error && <p style={{ color: '#b03434', fontSize: 13 }}>{error}</p>}
       </div>
 
+      <div className="card">
+        <h3>PIU roles</h3>
+        <p className="locked-note" style={{ marginTop: 0 }}>
+          Director, Engineer, Admin/Finance CSS &amp; Store and Driver/Operator are built in. Add any other PIU
+          role here — it becomes selectable per user below and prints as its own row in Section B (PIU
+          Expenditure) of the Daily Work Report (headcount × salary/day).
+        </p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          {customRoles.length === 0 && <span className="meta">No custom PIU roles yet.</span>}
+          {customRoles.map((r) => (
+            <span key={r.id} className="tag tag-draft" style={{ gap: 8 }}>
+              {r.label} · {r._count.users}
+              <button type="button" title="Rename" onClick={() => renameRole(r)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}>
+                ✎
+              </button>
+              <button type="button" title="Delete" onClick={() => deleteRole(r)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, fontWeight: 700 }}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <form onSubmit={addRole} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input placeholder="New PIU role, e.g. Surveyor" value={newRole} onChange={(e) => setNewRole(e.target.value)} style={{ minWidth: 220 }} />
+          <button className="btn btn-primary" disabled={!newRole.trim()}>
+            + Add PIU role
+          </button>
+        </form>
+      </div>
+
       <div className="field" style={{ maxWidth: 320 }}>
         <label>Search</label>
         <input
@@ -202,7 +291,7 @@ export default function UsersPage() {
         <table className="plan-table">
           <thead>
             <tr>
-              <th style={{ width: 56 }}>Sl. No.</th>
+              <th style={{ width: 64, whiteSpace: 'nowrap' }}>Sl. No.</th>
               <th>Name</th>
               <th>Email</th>
               <th>Designation</th>
@@ -216,7 +305,7 @@ export default function UsersPage() {
           <tbody>
             {filteredUsers.map((u, i) =>
               editingId === u.id ? (
-                <EditRow key={u.id} slNo={i + 1} user={u} onCancel={() => setEditingId(null)} onSave={(data) => saveEdit(u.id, data)} />
+                <EditRow key={u.id} slNo={i + 1} customRoles={customRoles} user={u} onCancel={() => setEditingId(null)} onSave={(data) => saveEdit(u.id, data)} />
               ) : (
                 <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
                   <td>{i + 1}</td>
@@ -224,7 +313,15 @@ export default function UsersPage() {
                   <td>{u.email}</td>
                   <td>{u.designation || '—'}</td>
                   <td>{u.systemRole}</td>
-                  <td>{u.piuRole ? <span className="tag tag-draft">{piuRoleLabel(u.piuRole)}</span> : <span className="meta">—</span>}</td>
+                  <td>
+                    {u.customPiuRole ? (
+                      <span className="tag tag-draft">{u.customPiuRole.label}</span>
+                    ) : u.piuRole ? (
+                      <span className="tag tag-draft">{piuRoleLabel(u.piuRole)}</span>
+                    ) : (
+                      <span className="meta">—</span>
+                    )}
+                  </td>
                   <td>{u.salaryPerDay != null ? u.salaryPerDay.toLocaleString() : '—'}</td>
                   <td>{u.active ? 'Active' : 'Deactivated'}</td>
                   <td style={{ display: 'flex', gap: 6 }}>
@@ -258,11 +355,13 @@ export default function UsersPage() {
 
 function EditRow({
   slNo,
+  customRoles,
   user,
   onCancel,
   onSave,
 }: {
   slNo: number;
+  customRoles: CustomPiuRole[];
   user: User;
   onCancel: () => void;
   onSave: (data: {
@@ -277,7 +376,7 @@ function EditRow({
   const [name, setName] = useState(user.name);
   const [designation, setDesignation] = useState(user.designation || '');
   const [systemRole, setSystemRole] = useState(user.systemRole);
-  const [piuRole, setPiuRole] = useState(user.piuRole || '');
+  const [piuRole, setPiuRole] = useState(piuSelectValue(user));
   const [salaryPerDay, setSalaryPerDay] = useState(user.salaryPerDay != null ? String(user.salaryPerDay) : '');
   const [password, setPassword] = useState('');
 
@@ -304,6 +403,11 @@ function EditRow({
           {PIU_ROLE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
+            </option>
+          ))}
+          {customRoles.map((r) => (
+            <option key={r.id} value={`custom:${r.id}`}>
+              {r.label}
             </option>
           ))}
         </select>

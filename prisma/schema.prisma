@@ -35,6 +35,20 @@ enum PiuRole {
   DRIVER_OPERATOR
 }
 
+// Extra PIU roles Admin can add from the Users page, beyond the 4 built-in
+// PiuRole enum values (which drive fixed rows on the Daily Work Report and
+// stay as they are). Each one prints as its own row in Section B (PIU
+// Expenditure): headcount of active users tagged with it × their salary/day.
+model CustomPiuRole {
+  id        String   @id @default(cuid())
+  label     String   @unique
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  users     User[]
+
+  @@map("custom_piu_roles")
+}
+
 model User {
   id           String   @id @default(cuid())
   name         String
@@ -43,6 +57,10 @@ model User {
   passwordHash String
   systemRole   SystemRole @default(STAFF)
   piuRole      PiuRole? // tags this person into a Section B PIU Expenditure role
+  // Admin-defined extra PIU roles (see CustomPiuRole) — a user has either a
+  // built-in piuRole above or one of these, never both (enforced in PATCH).
+  customPiuRoleId String?
+  customPiuRole   CustomPiuRole? @relation(fields: [customPiuRoleId], references: [id], onDelete: SetNull)
   salaryPerDay Float? // Nu./day — summed per piuRole on the Daily Work Report
   signatureUrl String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
   active       Boolean  @default(true)

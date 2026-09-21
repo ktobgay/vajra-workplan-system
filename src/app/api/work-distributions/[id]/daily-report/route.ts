@@ -125,6 +125,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       return sum + u.salaryPerDay;
     }, 0);
 
+  // Admin-defined PIU roles (Users page) — each prints as its own row after
+  // the fixed ones, headcount × salary/day of active users tagged with it.
+  const customRoles = await prisma.customPiuRole.findMany({
+    orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
+    include: { users: { where: { active: true }, select: { name: true, salaryPerDay: true } } },
+  });
+
   const piuRows = [
     ...USER_ONLY_ROLES.map(({ userRole, label }) => {
       const matching = piuUsers.filter((u) => u.piuRole === userRole);
@@ -136,6 +143,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       count: driverOperatorWorkers.length + driverOperatorUsers.length,
       amount: sumWorkerWages(driverOperatorWorkers) + sumUserSalaries(driverOperatorUsers),
     },
+    ...customRoles.map((r) => ({ label: r.label, count: r.users.length, amount: sumUserSalaries(r.users) })),
   ];
 
   const generalAdminCostRows = dist.generalAdminCosts.map((c) => ({

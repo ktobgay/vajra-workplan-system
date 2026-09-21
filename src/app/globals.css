@@ -1071,3 +1071,12 @@ table.plan-table tbody tr:hover {
     min-height: auto;
   }
 }
+
+/* Pages dominated by a wide data table (e.g. Users) render a
+   <div className="wide-page"> as their root, which widens the shared
+   1100px column for just that page so the table doesn't need a sideways
+   scroll on a normal desktop screen. Browsers without :has() just keep
+   the narrower column and scroll the table as before. */
+.main:has(> .wide-page) {
+  max-width: min(1700px, 100%);
+}

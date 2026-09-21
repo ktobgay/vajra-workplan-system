@@ -1763,6 +1763,29 @@ had **no width media queries at all**, and only some tables were wrapped in `.ta
   the card, 321px visible / 973px content), nav wraps cleanly, form stacks; Work Plan detail page also has no
   horizontal page overflow. Not every page was individually checked on a phone.
 
+## Phase 63 (same session) — Admin-defined PIU roles + wider Users page
+
+**Requested:** (1) let Admin add new PIU roles from Users; (2) the Users table forced a sideways scroll on a
+big screen even with empty margins either side.
+- **New PIU roles**: `PiuRole` is a Prisma *enum* (4 built-ins driving fixed Daily Report rows), so it
+  can't take runtime additions. Added a `CustomPiuRole` table (`label` unique, `order`) + nullable
+  `User.customPiuRoleId` (`onDelete: SetNull`) — **additive**, `db push` needed no data-loss flag. A user has
+  a built-in role *or* a custom one, never both (the users PATCH clears the other). New Admin-only
+  `GET/POST /api/piu-roles`, `PATCH/DELETE /api/piu-roles/[id]` (409 if the name matches a built-in role,
+  400 if blank). Users page: a "PIU roles" card (add / rename via prompt / delete with a count of affected
+  users), custom roles in each user's edit dropdown (value encoded `custom:<id>`) and shown in the table.
+  **Daily Work Report Section B**: each custom role prints as its own row after Drivers/Operators
+  (headcount of active tagged users × salary/day, same missing-salary footnote), and flows into the totals.
+- **Wider page**: `.main` is capped at 1100px app-wide. Added `.main:has(> .wide-page)` → up to 1700px, and
+  the Users page renders `<div className="wide-page">` — opt-in per page rather than widening every page.
+- **Verified against real data**: created a test role, tagged a real user (Kuenzang Tobgay, Engineer /
+  1982.3) → built-in role cleared, Section B of the real 16/09 Daily Work Report showed row 6 "ZZ Test
+  Surveyor 1 1,000.00", Engineers 13→12, grand total updated. **Restored the user exactly and deleted the
+  test role afterward.** At an emulated 1600px viewport the table needs no sideways scroll (1455px in a
+  1455px box).
+- **Env gotcha hit**: the local Postgres lives in Docker Desktop (port 5434); after a restart it was down
+  (`P1001`) until Docker was started. On Windows the dev server must also be stopped for `prisma generate`.
+
 ---
 
 ## In Progress / Next Steps

@@ -15,7 +15,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (role === 'ADMIN') {
     const data: Record<string, any> = {};
     for (const key of ['name', 'designation', 'systemRole', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
-    if (body.piuRole !== undefined) data.piuRole = body.piuRole || null;
+    // A user has either a built-in PIU role or an Admin-defined one, never
+    // both — setting one always clears the other.
+    if (body.piuRole !== undefined) {
+      data.piuRole = body.piuRole || null;
+      if (body.piuRole) data.customPiuRoleId = null;
+    }
+    if (body.customPiuRoleId !== undefined) {
+      data.customPiuRoleId = body.customPiuRoleId || null;
+      if (body.customPiuRoleId) data.piuRole = null;
+    }
     if (body.salaryPerDay !== undefined) {
       data.salaryPerDay = body.salaryPerDay === '' || body.salaryPerDay === null ? null : Number(body.salaryPerDay);
     }
@@ -31,6 +40,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         designation: true,
         systemRole: true,
         piuRole: true,
+        customPiuRoleId: true,
+        customPiuRole: { select: { id: true, label: true } },
         salaryPerDay: true,
         active: true,
       },

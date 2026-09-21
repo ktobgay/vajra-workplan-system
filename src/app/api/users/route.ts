@@ -22,6 +22,8 @@ export async function GET(req: Request) {
       designation: true,
       systemRole: true,
       piuRole: true,
+      customPiuRoleId: true,
+      customPiuRole: { select: { id: true, label: true } },
       salaryPerDay: true,
       active: true,
     },

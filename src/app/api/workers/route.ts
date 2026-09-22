@@ -43,8 +43,11 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, nationality, designation, dietPreference, dailyWage } = await req.json();
+  const { name, nationality, designation, dietPreference, dailyWage, category } = await req.json();
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
+  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
+  }
 
   const role = (session.user as any).role;
   if (role !== 'ADMIN' && role !== 'DIRECTOR') {
@@ -57,6 +60,7 @@ export async function POST(req: Request) {
       name,
       nationality: nationality === 'FOREIGN_WORKER' ? 'FOREIGN_WORKER' : 'NATIONAL',
       designation,
+      category: category || null,
       dietPreference: dietPreference === 'VEG' || dietPreference === 'NON_VEG' ? dietPreference : null,
       dailyWage: dailyWage === '' || dailyWage === null || dailyWage === undefined ? null : Number(dailyWage),
       order: count,

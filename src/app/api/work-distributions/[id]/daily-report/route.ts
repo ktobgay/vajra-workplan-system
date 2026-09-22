@@ -9,11 +9,12 @@ import { launchPdfBrowser } from '@/lib/pdfBrowser';
 
 // Section B row order matches the original template's fixed layout.
 // Director/Engineers/Admin-Finance-CSS-Store are User-only (office/PIU
-// staff). Technicians are Workers whose designation matches a ManpowerType
-// tagged category: TECHNICIAN (Master Data → Manpower Types). Drivers/
-// Operators are the Driver & Vehicle master list (their own dailyWage, not
-// Worker's) plus a User tagged PiuRole.DRIVER_OPERATOR, for the rare case of
-// a non-driver-list driver/operator on the PIU payroll.
+// staff). Technicians are Workers tagged category: TECHNICIAN directly
+// (Master Data → Workers — regularized status, independent of designation/
+// trade, since the same trade can have both Technician and MSW workers).
+// Drivers/Operators are the Driver & Vehicle master list (their own
+// dailyWage, not Worker's) plus a User tagged PiuRole.DRIVER_OPERATOR, for
+// the rare case of a non-driver-list driver/operator on the PIU payroll.
 const USER_ONLY_ROLES: { userRole: string; label: string }[] = [
   { userRole: 'DIRECTOR', label: 'Director' },
   { userRole: 'ENGINEER', label: 'Engineers' },
@@ -102,14 +103,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 
   // Section B (PIU Expenditure).
   const piuUsers = await prisma.user.findMany({ where: { active: true, piuRole: { not: null } } });
-  const technicianTypeLabels = new Set(
-    (await prisma.manpowerType.findMany({ where: { category: 'TECHNICIAN' }, select: { label: true } })).map((r) =>
-      r.label.trim().toLowerCase()
-    )
-  );
-  const technicianWorkers = (await prisma.worker.findMany({ where: { active: true } })).filter((w) =>
-    technicianTypeLabels.has(w.designation.trim().toLowerCase())
-  );
+  const technicianWorkers = await prisma.worker.findMany({ where: { active: true, category: 'TECHNICIAN' } });
   const driverOperatorList = await prisma.driverVehicle.findMany({ where: { active: true } });
   const driverOperatorUsers = piuUsers.filter((u) => u.piuRole === 'DRIVER_OPERATOR');
 

@@ -349,21 +349,19 @@ model Topic {
 // rule and the API routes for the read-scope rule (global + relevant node).
 // ---------------------------------------------------------------------------
 
-// Not every manpower type falls into one of these — most (e.g. plain
-// "Carpenter", "Welder") are neither. Optional tag only for types that are
-// specifically a "Technician (X)" or "MSW"/"MSW (X)" variant of a trade, so
-// Workers can be recognized/filtered by it and the Daily Work Report's
-// Section B Technicians row can key off this instead of string-matching
-// designation text.
+// TECHNICIAN = regularized worker, MSW = casual/non-regular worker. This is
+// the worker's own employment status, not a property of their trade — the
+// same manpower type (e.g. "Mechanic") can have both Technician and MSW
+// workers under it, so this tags Worker directly, not ManpowerType (tried
+// that first; wrong model — see Worker.category below).
 enum ManpowerCategory {
   TECHNICIAN
   MSW
 }
 
 model ManpowerType {
-  id        String            @id @default(cuid())
+  id        String   @id @default(cuid())
   label     String // e.g. "Welder", "MSW (Carpenter)"
-  category  ManpowerCategory?
   // orgNodes scopes which unit(s) a manpower type belongs to (empty = shared
   // company-wide). A type can be scoped to more than one division/section/
   // unit at once — e.g. a trade shared by two units. Drives the Work
@@ -436,10 +434,15 @@ enum DietPreference {
 }
 
 model Worker {
-  id             String          @id @default(cuid())
+  id             String            @id @default(cuid())
   name           String
-  nationality    Nationality     @default(NATIONAL)
+  nationality    Nationality       @default(NATIONAL)
   designation    String // picked from this node's Manpower Types in the UI, stored as text
+  // Regularized (Technician) vs. casual (MSW) — independent of designation/
+  // trade, since the same trade can have workers of either status. Optional:
+  // most workers predate this tag. Daily Work Report Section B's Technicians
+  // row keys off this directly.
+  category       ManpowerCategory?
   dietPreference DietPreference?
   onLongLeave    Boolean         @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
   dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 
 type ManpowerCategory = 'TECHNICIAN' | 'MSW';
-type ManpowerRow = { id: string; label: string; category: ManpowerCategory | null; orgNodes: { id: string; name: string }[]; active: boolean };
+type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
 type FlatOrgNode = { id: string; name: string; type: string; depth: number };
 type ProjectRow = { id: string; name: string; active: boolean };
 type TopicRow = { id: string; name: string; projectId: string; active: boolean };
@@ -14,6 +14,7 @@ type WorkerRow = {
   name: string;
   nationality: string;
   designation: string;
+  category: ManpowerCategory | null;
   dietPreference: 'VEG' | 'NON_VEG' | null;
   onLongLeave: boolean;
   dailyWage: number | null;
@@ -29,7 +30,6 @@ type DriverRow = {
   active: boolean;
 };
 
-const MANPOWER_CATEGORY_LABELS: Record<ManpowerCategory, string> = { TECHNICIAN: 'Technician', MSW: 'MSW' };
 type ToolRow = {
   id: string;
   name: string;
@@ -236,7 +236,7 @@ export default function MasterDataPage() {
       )}
 
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
-      {tab === 'workers' && <WorkerTab rows={workers} manpower={manpower} canAdd={canAddAnything} api={api} />}
+      {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canAddAnything} api={api} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
@@ -493,7 +493,6 @@ function ManpowerTab({
           <tr>
             <th>Sl. No.</th>
             <th>Manpower Type</th>
-            <th title="Optional — only for a 'Technician (X)' or 'MSW'/'MSW (X)' variant of a trade">Category</th>
             <th>Scope</th>
             <th>Workers</th>
             <th></th>
@@ -509,17 +508,6 @@ function ManpowerTab({
                   width={200}
                   onCommit={(v) => v.trim() && api(`/api/manpower-types/${r.id}`, 'PATCH', { label: v.trim() })}
                 />
-              </td>
-              <td>
-                <select
-                  value={r.category || ''}
-                  onChange={(e) => api(`/api/manpower-types/${r.id}`, 'PATCH', { category: e.target.value || null })}
-                  style={{ width: 120 }}
-                >
-                  <option value="">—</option>
-                  <option value="TECHNICIAN">Technician</option>
-                  <option value="MSW">MSW</option>
-                </select>
               </td>
               <td>
                 {canAdd ? (
@@ -547,7 +535,7 @@ function ManpowerTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No manpower types match your search.'}
               </td>
             </tr>
@@ -786,29 +774,22 @@ function ProjectsTopicsTab({
 
 function WorkerTab({
   rows,
-  manpower,
   canAdd,
   api,
 }: {
   rows: WorkerRow[];
-  manpower: ManpowerRow[];
   canAdd: boolean;
   api: (url: string, method: string, body?: any) => Promise<any>;
 }) {
   const [name, setName] = useState('');
   const [nationality, setNationality] = useState<'NATIONAL' | 'FOREIGN_WORKER'>('NATIONAL');
   const [designation, setDesignation] = useState('');
+  const [category, setCategory] = useState<'' | ManpowerCategory>('');
   const [dietPreference, setDietPreference] = useState<'' | 'VEG' | 'NON_VEG'>('');
   const [dailyWage, setDailyWage] = useState('');
   const [manpowerOptions, setManpowerOptions] = useState<{ id: string; label: string }[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'' | ManpowerCategory | 'NONE'>('');
-
-  // A worker's category is looked up live off its designation's Manpower
-  // Type, not stored on the worker itself — same "designation is the only
-  // link" pattern used everywhere else a Worker relates to Master Data.
-  const categoryByLabel = new Map(manpower.map((m) => [m.label.trim().toLowerCase(), m.category]));
-  const categoryOf = (r: WorkerRow) => categoryByLabel.get(r.designation.trim().toLowerCase()) || null;
 
   useEffect(() => {
     fetch('/api/manpower-types?activeOnly=1')
@@ -823,9 +804,9 @@ function WorkerTab({
   const natLabel = (r: WorkerRow) => (r.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
   const filteredRows = rows
     .filter((r) => {
-      if (categoryFilter === 'NONE' && categoryOf(r) !== null) return false;
+      if (categoryFilter === 'NONE' && r.category !== null) return false;
       if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW') {
-        if (categoryOf(r) !== categoryFilter) return false;
+        if (r.category !== categoryFilter) return false;
       }
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
@@ -891,11 +872,15 @@ function WorkerTab({
                 <DesignationCell workerId={r.id} designation={r.designation} api={api} />
               </td>
               <td>
-                {categoryOf(r) ? (
-                  <span className="tag tag-draft">{MANPOWER_CATEGORY_LABELS[categoryOf(r)!]}</span>
-                ) : (
-                  <span className="meta">—</span>
-                )}
+                <select
+                  value={r.category || ''}
+                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { category: e.target.value || null })}
+                  style={{ width: 120 }}
+                >
+                  <option value="">—</option>
+                  <option value="TECHNICIAN">Technician</option>
+                  <option value="MSW">MSW</option>
+                </select>
               </td>
               <td>
                 <select
@@ -962,6 +947,11 @@ function WorkerTab({
               Add a Manpower Type first, to pick a designation.
             </span>
           )}
+          <select value={category} onChange={(e) => setCategory(e.target.value as any)}>
+            <option value="">Category: —</option>
+            <option value="TECHNICIAN">Technician</option>
+            <option value="MSW">MSW</option>
+          </select>
           <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
             <option value="">Diet: not specified</option>
             <option value="VEG">Veg</option>
@@ -984,11 +974,13 @@ function WorkerTab({
                 name: name.trim(),
                 nationality,
                 designation,
+                category: category || null,
                 dietPreference: dietPreference || null,
                 dailyWage: dailyWage === '' ? null : Number(dailyWage),
               });
               if (r) {
                 setName('');
+                setCategory('');
                 setDietPreference('');
                 setDailyWage('');
               }

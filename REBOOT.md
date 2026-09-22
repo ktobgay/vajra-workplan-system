@@ -1848,6 +1848,43 @@ with just a name and wage.
 
 ---
 
+## Phase 65 (same session) — corrected Technician/MSW: moved from ManpowerType to Worker
+
+**User correction, immediately after Phase 64 deployed**: "for each manpower types I can only choose
+one category but it is not like this for example for manpower type mechanic it can have both
+technician & msw, msw is not regular workers & technicians is regularized worker." Technician/MSW is
+the **worker's own employment status** (regularized vs. casual), not a property of their trade — the
+same Manpower Type (e.g. "Mechanic") can have both Technician and MSW workers under it. Tagging the
+*type* (Phase 64's design) was structurally wrong: it can't represent two workers of the same trade
+having different statuses.
+
+**Fix**: moved `category ManpowerCategory?` off `ManpowerType` entirely, onto `Worker` directly.
+Dropped `ManpowerType.category` (data-loss-flagged: 17 non-null values in local dev — all from
+Phase 64's own tagging pass moments earlier, not pre-existing real data, so no real loss). Workers
+tab's Category column is now a direct editable selector per worker (was a live-derived, read-only
+badge off designation) — same UI slot, different write target. Manpower Types tab's Category column
+removed entirely. Daily Work Report Section B's Technicians row now filters
+`Worker.findMany({ category: 'TECHNICIAN' })` directly instead of matching designation against a
+tagged ManpowerType label. The 17 types tagged in Phase 64 are gone (the tags lived on the wrong
+model); no Worker-level category is set yet — the user will need to re-tag individual Workers as
+Technician/MSW going forward, but now correctly, since two workers sharing a designation can end up
+with different tags.
+
+**Verified**: local dev DB schema pushed (`--accept-data-loss` accepted for the 17-row
+`ManpowerType.category` drop only, local data, not production), `npx tsc --noEmit` clean, dev server
+restarted, confirmed in the browser: Manpower Types tab has no Category column, Workers tab's Category
+select PATCHes `/api/workers/:id` and the value survives a reload.
+
+**Not yet deployed to Render/Neon production** as of this entry — this is another `isDriver`-shaped
+migration: production's real `manpower_types.category` column (populated during Phase 64's real-data
+tagging pass, deployed and confirmed live) will be flagged for drop by the Dockerfile's safety-gated
+`db push`, same as before. Follow the same process: temporarily add `--accept-data-loss` to the
+Dockerfile CMD for one deploy (git commands run by the user directly — Claude Code's auto mode
+classifier blocks commits/pushes with a "Production Deploy"/"Blind Apply" reason), then immediately
+revert it in a follow-up commit once live.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

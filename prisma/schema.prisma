@@ -349,9 +349,21 @@ model Topic {
 // rule and the API routes for the read-scope rule (global + relevant node).
 // ---------------------------------------------------------------------------
 
+// Not every manpower type falls into one of these — most (e.g. plain
+// "Carpenter", "Welder") are neither. Optional tag only for types that are
+// specifically a "Technician (X)" or "MSW"/"MSW (X)" variant of a trade, so
+// Workers can be recognized/filtered by it and the Daily Work Report's
+// Section B Technicians row can key off this instead of string-matching
+// designation text.
+enum ManpowerCategory {
+  TECHNICIAN
+  MSW
+}
+
 model ManpowerType {
-  id        String   @id @default(cuid())
+  id        String            @id @default(cuid())
   label     String // e.g. "Welder", "MSW (Carpenter)"
+  category  ManpowerCategory?
   // orgNodes scopes which unit(s) a manpower type belongs to (empty = shared
   // company-wide). A type can be scoped to more than one division/section/
   // unit at once — e.g. a trade shared by two units. Drives the Work
@@ -430,7 +442,6 @@ model Worker {
   designation    String // picked from this node's Manpower Types in the UI, stored as text
   dietPreference DietPreference?
   onLongLeave    Boolean         @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
-  isDriver       Boolean         @default(false) // driver/operator, set here in Master Data — drives the "Drivers/Operators" row of Section B (PIU Expenditure) on the Daily Work Report, summed via dailyWage same as Technicians. (Originally added for an unrelated auto-assign feature that was undone; repurposed here rather than dropped.)
   dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
   orgNodeId      String?
   orgNode        OrgNode?        @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
@@ -450,6 +461,12 @@ model DriverVehicle {
   vehicle            String?
   vehicleNumberPlate String?
   rate               Float? // fixed Nu./km or Nu./hr hire rate for this vehicle — pre-fills onto each Vehicle Engagement record, stays editable per entry since a rate can occasionally change
+  // Nu./day — this driver/operator's own salary (distinct from `rate`, which
+  // is the vehicle's hire rate). Sums into the Daily Work Report's Section B
+  // "Drivers/Operators" PIU row — the sole source for that row now that
+  // Worker no longer carries its own isDriver flag (removed: this list was
+  // the intended single source of truth for drivers/operators all along).
+  dailyWage          Float?
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)

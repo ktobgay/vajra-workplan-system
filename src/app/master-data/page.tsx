@@ -4,7 +4,8 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 
-type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
+type ManpowerCategory = 'TECHNICIAN' | 'MSW';
+type ManpowerRow = { id: string; label: string; category: ManpowerCategory | null; orgNodes: { id: string; name: string }[]; active: boolean };
 type FlatOrgNode = { id: string; name: string; type: string; depth: number };
 type ProjectRow = { id: string; name: string; active: boolean };
 type TopicRow = { id: string; name: string; projectId: string; active: boolean };
@@ -15,7 +16,6 @@ type WorkerRow = {
   designation: string;
   dietPreference: 'VEG' | 'NON_VEG' | null;
   onLongLeave: boolean;
-  isDriver: boolean;
   dailyWage: number | null;
   active: boolean;
 };
@@ -25,8 +25,11 @@ type DriverRow = {
   vehicle: string | null;
   vehicleNumberPlate: string | null;
   rate: number | null;
+  dailyWage: number | null;
   active: boolean;
 };
+
+const MANPOWER_CATEGORY_LABELS: Record<ManpowerCategory, string> = { TECHNICIAN: 'Technician', MSW: 'MSW' };
 type ToolRow = {
   id: string;
   name: string;
@@ -233,7 +236,7 @@ export default function MasterDataPage() {
       )}
 
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
-      {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
+      {tab === 'workers' && <WorkerTab rows={workers} manpower={manpower} canAdd={canAddAnything} api={api} />}
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canAddAnything} api={api} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
@@ -490,6 +493,7 @@ function ManpowerTab({
           <tr>
             <th>Sl. No.</th>
             <th>Manpower Type</th>
+            <th title="Optional — only for a 'Technician (X)' or 'MSW'/'MSW (X)' variant of a trade">Category</th>
             <th>Scope</th>
             <th>Workers</th>
             <th></th>
@@ -505,6 +509,17 @@ function ManpowerTab({
                   width={200}
                   onCommit={(v) => v.trim() && api(`/api/manpower-types/${r.id}`, 'PATCH', { label: v.trim() })}
                 />
+              </td>
+              <td>
+                <select
+                  value={r.category || ''}
+                  onChange={(e) => api(`/api/manpower-types/${r.id}`, 'PATCH', { category: e.target.value || null })}
+                  style={{ width: 120 }}
+                >
+                  <option value="">—</option>
+                  <option value="TECHNICIAN">Technician</option>
+                  <option value="MSW">MSW</option>
+                </select>
               </td>
               <td>
                 {canAdd ? (
@@ -532,7 +547,7 @@ function ManpowerTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No manpower types match your search.'}
               </td>
             </tr>
@@ -771,10 +786,12 @@ function ProjectsTopicsTab({
 
 function WorkerTab({
   rows,
+  manpower,
   canAdd,
   api,
 }: {
   rows: WorkerRow[];
+  manpower: ManpowerRow[];
   canAdd: boolean;
   api: (url: string, method: string, body?: any) => Promise<any>;
 }) {
@@ -785,6 +802,13 @@ function WorkerTab({
   const [dailyWage, setDailyWage] = useState('');
   const [manpowerOptions, setManpowerOptions] = useState<{ id: string; label: string }[]>([]);
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'' | ManpowerCategory | 'NONE'>('');
+
+  // A worker's category is looked up live off its designation's Manpower
+  // Type, not stored on the worker itself — same "designation is the only
+  // link" pattern used everywhere else a Worker relates to Master Data.
+  const categoryByLabel = new Map(manpower.map((m) => [m.label.trim().toLowerCase(), m.category]));
+  const categoryOf = (r: WorkerRow) => categoryByLabel.get(r.designation.trim().toLowerCase()) || null;
 
   useEffect(() => {
     fetch('/api/manpower-types?activeOnly=1')
@@ -799,6 +823,10 @@ function WorkerTab({
   const natLabel = (r: WorkerRow) => (r.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
   const filteredRows = rows
     .filter((r) => {
+      if (categoryFilter === 'NONE' && categoryOf(r) !== null) return false;
+      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW') {
+        if (categoryOf(r) !== categoryFilter) return false;
+      }
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
       return r.name.toLowerCase().includes(q) || r.designation.toLowerCase().includes(q) || natLabel(r).toLowerCase().includes(q);
@@ -809,13 +837,23 @@ function WorkerTab({
 
   return (
     <div className="card">
-      <div className="field" style={{ maxWidth: 320, marginBottom: 12 }}>
-        <input
-          type="text"
-          placeholder="Search by name, designation, or national…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+          <input
+            type="text"
+            placeholder="Search by name, designation, or national…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ maxWidth: 200, marginBottom: 0 }}>
+          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as any)}>
+            <option value="">All categories</option>
+            <option value="TECHNICIAN">Technicians only</option>
+            <option value="MSW">MSW only</option>
+            <option value="NONE">Uncategorized only</option>
+          </select>
+        </div>
       </div>
       <div className="table-scroll">
       <table className="plan-table">
@@ -825,10 +863,10 @@ function WorkerTab({
             <th>Name</th>
             <th>National</th>
             <th>Designation</th>
+            <th>Category</th>
             <th>Diet</th>
             <th>Daily Wage</th>
             <th>Long Leave</th>
-            <th>Driver/Operator</th>
             <th></th>
           </tr>
         </thead>
@@ -851,6 +889,13 @@ function WorkerTab({
               </td>
               <td>
                 <DesignationCell workerId={r.id} designation={r.designation} api={api} />
+              </td>
+              <td>
+                {categoryOf(r) ? (
+                  <span className="tag tag-draft">{MANPOWER_CATEGORY_LABELS[categoryOf(r)!]}</span>
+                ) : (
+                  <span className="meta">—</span>
+                )}
               </td>
               <td>
                 <select
@@ -877,16 +922,6 @@ function WorkerTab({
                 </select>
               </td>
               <td>
-                <select
-                  value={r.isDriver ? 'yes' : 'no'}
-                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { isDriver: e.target.value === 'yes' })}
-                  style={{ width: 75 }}
-                >
-                  <option value="no">No</option>
-                  <option value="yes">Yes</option>
-                </select>
-              </td>
-              <td>
                 <RowActions
                   id={r.id}
                   active={r.active}
@@ -899,7 +934,7 @@ function WorkerTab({
           {filteredRows.length === 0 && (
             <tr>
               <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
-                {search.trim() ? 'No worker matches that search.' : 'None yet.'}
+                {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
               </td>
             </tr>
           )}
@@ -980,6 +1015,7 @@ function DriverTab({
   const [vehicle, setVehicle] = useState('');
   const [vehicleNumberPlate, setVehicleNumberPlate] = useState('');
   const [rate, setRate] = useState('');
+  const [dailyWage, setDailyWage] = useState('');
   const [search, setSearch] = useState('');
 
   const q = search.trim().toLowerCase();
@@ -1012,6 +1048,7 @@ function DriverTab({
             <th>Vehicle</th>
             <th>Number Plate</th>
             <th title="Fixed hire rate — pre-fills onto Vehicle Engagement records">Rate</th>
+            <th title="This driver/operator's own salary — feeds the Daily Work Report's Drivers/Operators PIU row">Daily Wage</th>
             <th></th>
           </tr>
         </thead>
@@ -1046,6 +1083,9 @@ function DriverTab({
                 <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { rate: v })} />
               </td>
               <td>
+                <EditableNumber value={r.dailyWage} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { dailyWage: v })} />
+              </td>
+              <td>
                 <RowActions
                   id={r.id}
                   active={r.active}
@@ -1057,7 +1097,7 @@ function DriverTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={7} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
               </td>
             </tr>
@@ -1076,6 +1116,14 @@ function DriverTab({
             onChange={(e) => setVehicleNumberPlate(e.target.value)}
           />
           <input type="number" min={0} placeholder="Rate (optional)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
+          <input
+            type="number"
+            min={0}
+            placeholder="Daily wage (optional)"
+            value={dailyWage}
+            onChange={(e) => setDailyWage(e.target.value)}
+            style={{ width: 120 }}
+          />
           <button
             className="btn btn-primary"
             type="button"
@@ -1086,12 +1134,14 @@ function DriverTab({
                 vehicle: vehicle.trim(),
                 vehicleNumberPlate: vehicleNumberPlate.trim(),
                 rate: rate === '' ? null : Number(rate),
+                dailyWage: dailyWage === '' ? null : Number(dailyWage),
               });
               if (r) {
                 setDriverName('');
                 setVehicle('');
                 setVehicleNumberPlate('');
                 setRate('');
+                setDailyWage('');
               }
             }}
           >

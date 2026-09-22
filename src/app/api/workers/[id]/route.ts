@@ -17,7 +17,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   const body = await req.json();
   const data: Record<string, any> = {};
-  for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'isDriver', 'active'] as const)
+  for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
     if (body[key] !== undefined) data[key] = body[key];
   if (body.dailyWage !== undefined) {
     data.dailyWage = body.dailyWage === '' || body.dailyWage === null ? null : Number(body.dailyWage);

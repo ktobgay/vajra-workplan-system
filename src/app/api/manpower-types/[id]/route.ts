@@ -16,8 +16,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
 
   const body = await req.json();
+  if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
+  }
   const data: Record<string, any> = {};
   for (const key of ['label', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
+  if (body.category !== undefined) data.category = body.category || null;
   // `set` replaces the full scope list wholesale — the UI always sends the
   // complete set of selected org nodes, not a diff.
   if (body.orgNodeIds !== undefined) {

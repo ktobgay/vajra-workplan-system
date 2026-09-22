@@ -27,16 +27,10 @@ type DistributionForPdf = {
   }[];
   // Every active Worker in Master Data not dispatched to a group today —
   // still listed so the roster always reflects the full workforce. Excludes
-  // driver/operator workers and long-leave workers, which get their own
-  // blocks below (in that order) instead of mixing into this one.
+  // long-leave workers, which get their own block below instead of mixing
+  // into this one.
   unassignedWorkers: DistWorker[];
-  // Active Worker.isDriver workers not dispatched today (not the separate
-  // DriverVehicle master list) — their Site Location, Work Description, and
-  // Materials & Equipment columns merge into one "Responsible for any site
-  // locals" cell instead of the usual "Not yet assigned" treatment. Rendered
-  // after unassignedWorkers but before unassignedLongLeaveWorkers.
-  unassignedDriverWorkers: DistWorker[];
-  // Every unassigned worker on long-term leave (driver or not) — always the
+  // Every unassigned worker on long-term leave — always the
   // very last block on the roster.
   unassignedLongLeaveWorkers: DistWorker[];
   // Recurring standing-duty workers (see standingWorkAssignments.ts) —
@@ -261,29 +255,9 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
   }
 
   const unassignedRowsHtml = notYetAssignedBlock(dist.unassignedWorkers);
-
-  // Unassigned driver/operator workers (Worker.isDriver) — not tied to any
-  // site today, so Site Location, Work Description, and Materials &
-  // Equipment all merge into one wide cell instead of the usual mostly-blank
-  // ones. Placed after the regular pool but before long-leave.
-  const unassignedDriverCount = dist.unassignedDriverWorkers.length || 1;
-  const unassignedDriverRowsHtml = (dist.unassignedDriverWorkers.length > 0 ? dist.unassignedDriverWorkers : null)
-    ? dist.unassignedDriverWorkers
-        .map((w, i) => {
-          slNo += 1;
-          const groupCells =
-            i === 0
-              ? `<td rowspan="${unassignedDriverCount}">--NA--</td>
-                 <td rowspan="${unassignedDriverCount}" colspan="3">Responsible for any site locals</td>`
-              : '';
-          return `<tr><td>${slNo}</td>${workerCells(w, w.onLongLeave, unassignedDesignationColspan)}${groupCells}</tr>`;
-        })
-        .join('')
-    : '';
-
   const unassignedLongLeaveRowsHtml = notYetAssignedBlock(dist.unassignedLongLeaveWorkers);
 
-  const rowsHtml = groupRowsHtml + standingRowsHtml + unassignedRowsHtml + unassignedDriverRowsHtml + unassignedLongLeaveRowsHtml;
+  const rowsHtml = groupRowsHtml + standingRowsHtml + unassignedRowsHtml + unassignedLongLeaveRowsHtml;
 
   return `<!DOCTYPE html>
 <html>

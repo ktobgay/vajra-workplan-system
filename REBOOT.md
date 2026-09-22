@@ -1786,6 +1786,66 @@ big screen even with empty margins either side.
 - **Env gotcha hit**: the local Postgres lives in Docker Desktop (port 5434); after a restart it was down
   (`P1001`) until Docker was started. On Windows the dev server must also be stopped for `prisma generate`.
 
+## Phase 64 (same session) — Technician/MSW category tag on Manpower Types; Worker.isDriver removed
+## in favor of the Driver & Vehicle master list as the sole source
+
+**Requested:** (1) "we have manpower types and those types can either be technicians or msw so if you
+could make a tag so we can recognize or mention the workers" — a way to see/separate Workers by
+Technician vs MSW. (2) Remove the Driver/Operator column from Workers — redundant now that the
+separate Driver & Vehicle master data already covers that during Work Plan/Work Distribution.
+
+**Real-data audit before touching anything** (this affects a real financial report, Daily Work
+Report Section B): of 42 real active Manpower Types, only 17 are actually "Technician (X)" (9) or
+"MSW"/"MSW (X)" (8) — the other 25 (Carpenter, Welder, Mechanic, Electrician, Painter, Plumber, all
+the plant/vehicle operator titles…) are neither. So the tag had to be **optional**, not a forced
+binary choice — most types genuinely have no category. Also found 13 real Workers with
+`isDriver=true`, 8 of which already duplicate a real `DriverVehicle` entry by name (confirming the
+redundancy), but 5 don't (Bhakta Prasad Rai/Bus Driver, MD Taushif/Bitumen Plant, Chandry Bdr
+Allay/Transit Mixer Driver, Kumar Pokhrel & Sangay Tshering/Batching Plant Operator) — see note below.
+
+**Schema** (additive except one drop): new `enum ManpowerCategory { TECHNICIAN MSW }` +
+`ManpowerType.category` (nullable). New `DriverVehicle.dailyWage` (nullable) — parallel to
+`Worker.dailyWage`, since `DriverVehicle` had no wage field at all and Section B's Drivers/Operators
+row needed a real source once `Worker.isDriver` was gone. **Dropped `Worker.isDriver`** — the one
+data-loss-flagged change (152 non-null values = every row, since it's a non-nullable boolean with a
+default; the 13 real `true` rows were fully captured in the audit above before accepting the drop).
+
+**Manpower Types tab**: new Category selector column (—/Technician/MSW) per type. **Workers tab**: new
+live-derived Category column (worker's designation → its ManpowerType's category, same "designation is
+the only link" pattern used everywhere else) shown as a tag, plus a Category filter (All/Technicians
+only/MSW only/Uncategorized only) next to search; Driver/Operator column removed entirely. **Drivers &
+Vehicles tab**: new Daily Wage column/field (mirrors the existing Rate field's UI).
+
+**Daily Work Report Section B**: Technicians row now matches workers by `ManpowerType.category ===
+'TECHNICIAN'` instead of `designation.contains('Technician')` — same real result (verified: all 15
+real "Technician"-designation workers exactly match one of the 9 tagged type labels), just no longer a
+string-match heuristic. Drivers/Operators row now sums active `DriverVehicle.dailyWage` instead of
+`Worker.isDriver` workers' `dailyWage` (User.piuRole===DRIVER_OPERATOR side unchanged).
+
+**Work Distribution roster PDF**: the "unassigned driver/operator workers" trailing block (sourced from
+`Worker.isDriver`, special "Responsible for any site locals" treatment) removed entirely along with the
+flag — Agenda 1's own Drivers/Vehicles table already fully covers who's driving what each day, so
+nothing needed to replace it.
+
+**Migration note for the user**: 5 real workers (listed above) were tracked as drivers/operators only
+via the now-removed `isDriver` flag, with no matching `DriverVehicle` entry — they'll need to be added
+to Drivers & Vehicles (with their daily wage) to keep showing up in Section B's Drivers/Operators row
+and stay easy to find during Work Plan/Work Distribution. `vehicle`/`vehicleNumberPlate` are optional
+on that model, so a plant operator with no actual vehicle (e.g. Batching Plant Operator) can be added
+with just a name and wage.
+
+- **Verified against real data throughout**: tagged all 9 real Technician + 8 real MSW types via the
+  API, confirmed live in the UI (67 MSW / 15 Technician / 70 uncategorized across 152 real workers,
+  cross-checked designation-by-designation); Category filter narrowed to exactly 15 rows for
+  Technicians. Set a test `dailyWage` on all 10 real drivers, generated the real Daily Work Report PDF
+  — Technicians row unchanged at "15, 8,740.03" (matches the old string-match figure exactly, proving
+  the swap is equivalent) and Drivers/Operators now correctly "10, 7,000.00" (sourced from
+  `DriverVehicle`, was previously 0 from Workers since none of the 13 real `isDriver` workers were
+  dispatched that day). **Reverted the test wage back to null on all 10 real drivers** afterward (real
+  salaries unknown to me — left for the user to fill in) — did **not** revert the category tags, since
+  those are the real, correct, intended data. Also generated the real Work Distribution roster PDF
+  (200, 715KB) to confirm removing the unassigned-driver block didn't break generation.
+
 ---
 
 ## In Progress / Next Steps

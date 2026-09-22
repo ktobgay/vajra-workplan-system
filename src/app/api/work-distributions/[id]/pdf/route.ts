@@ -70,13 +70,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }));
   const standingWorkerIds = new Set(standingAssignments.flatMap((sa) => sa.workers.map((w) => w.id)));
 
-  // Every unassigned worker, split into three trailing blocks in this exact
-  // order: regular workers, driver/operator workers (Worker.isDriver — the
-  // Master Data flag, not the separate Drivers & Vehicles list), then
-  // everyone on long-term leave (driver or not) always last.
+  // Every unassigned worker, split into two trailing blocks: regular
+  // workers, then everyone on long-term leave always last. (A third
+  // driver/operator block used to sit here, sourced from Worker.isDriver —
+  // removed along with that flag; drivers/operators are tracked exclusively
+  // via the Driver & Vehicle master list now, not as a kind of Worker.)
   const baseUnassigned = allWorkers.filter((w) => !assignedWorkerIds.has(w.id) && !standingWorkerIds.has(w.id));
-  const unassignedWorkers = baseUnassigned.filter((w) => !w.isDriver && !w.onLongLeave);
-  const unassignedDriverWorkers = baseUnassigned.filter((w) => w.isDriver && !w.onLongLeave);
+  const unassignedWorkers = baseUnassigned.filter((w) => !w.onLongLeave);
   const unassignedLongLeaveWorkers = baseUnassigned.filter((w) => w.onLongLeave);
 
   const brand =
@@ -95,7 +95,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }
 
   const html = buildWorkDistributionHtml(
-    { ...dist, unassignedWorkers, unassignedDriverWorkers, unassignedLongLeaveWorkers, standingAssignments } as any,
+    { ...dist, unassignedWorkers, unassignedLongLeaveWorkers, standingAssignments } as any,
     brand,
     logoDataUri
   );

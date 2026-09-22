@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { driverName, vehicle, vehicleNumberPlate, rate } = await req.json();
+  const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage } = await req.json();
   if (!driverName) return NextResponse.json({ error: 'driverName is required' }, { status: 400 });
 
   const role = (session.user as any).role;
@@ -39,6 +39,7 @@ export async function POST(req: Request) {
       vehicle: vehicle || null,
       vehicleNumberPlate: vehicleNumberPlate || null,
       rate: rate === '' || rate == null ? null : Number(rate),
+      dailyWage: dailyWage === '' || dailyWage == null ? null : Number(dailyWage),
       order: count,
     },
   });

@@ -19,6 +19,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const data: Record<string, any> = {};
   for (const key of ['driverName', 'vehicle', 'vehicleNumberPlate', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
   if (body.rate !== undefined) data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
+  if (body.dailyWage !== undefined) data.dailyWage = body.dailyWage === '' || body.dailyWage == null ? null : Number(body.dailyWage);
 
   const updated = await prisma.driverVehicle.update({ where: { id: params.id }, data });
   return NextResponse.json(updated);

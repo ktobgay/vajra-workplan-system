@@ -38,8 +38,11 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { label, orgNodeIds } = await req.json();
+  const { label, orgNodeIds, category } = await req.json();
   if (!label) return NextResponse.json({ error: 'label is required' }, { status: 400 });
+  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
+  }
 
   const role = (session.user as any).role;
   if (role !== 'ADMIN' && role !== 'DIRECTOR') {
@@ -50,6 +53,7 @@ export async function POST(req: Request) {
   const row = await prisma.manpowerType.create({
     data: {
       label,
+      category: category || null,
       order: count,
       orgNodes: Array.isArray(orgNodeIds) && orgNodeIds.length > 0 ? { connect: orgNodeIds.map((id: string) => ({ id })) } : undefined,
     },

@@ -1885,6 +1885,65 @@ revert it in a follow-up commit once live.
 
 ---
 
+## Phase 66 (new session, 2026-09-25) — tool requisition workflow; more heads can open a Work Plan
+
+**Requested:** (1) Picking Tools & Equipment in Work Distribution is really a *requisition* to the
+Store & Procurement Section head, who issues it the next day — possibly less than requested — and
+later records how many came back unused. Material cost must use only the used quantity. (2) The heads
+of Project Engineer (Project Execution) and Project Coordinator (Documentation & Reporting) should
+also be able to open the daily Work Plan.
+
+**Schema (additive only, no data-loss prompt):** `WorkDistributionGroupTool.quantityUsed` renamed in
+Prisma to `quantityRequested` with `@map("quantityUsed")`, so the DB column is untouched. New `issued
+Boolean @default(true)`, `quantityIssued Int?`, `quantityReturned Int @default(0)`; existing `returned`
+now means "store head has recorded the return". The `issued` default of true is deliberate: pre-existing
+rows read as issued in full (quantityIssued null → falls back to requested), so historical Materials
+Expense is unchanged. Every create path (POST tools route, Work Plan duplicate) sets `issued: false`.
+Done this way because a one-time backfill would have needed the seed script, which I couldn't touch this
+session (see Lessons).
+
+**Rules** live in `src/lib/toolRequisition.ts` (pure, client-safe) + `src/lib/toolStock.ts` (DB
+stock sum): used = issued − returned (0 until issued), cost = used × rate, stock claim = requested while
+pending, issued while out, 0 once returned. Weekly Expense/Dashboard, the Work Distribution page, and the
+roster PDF (shows issued qty once issued, hides lines issued as 0) all use them.
+
+**Permissions:** requesting head — request, change requested qty, remove, only while not yet issued
+and roster unlocked; rate unchanged (head or Store & Procurement). Store & Procurement head (strict:
+Director yes, Admin no — same as the page) — issue (0..requested; 0 auto-closes), record return
+(0..issued), undo issue, reopen return; never blocked by the roster lock. The old "Returned" checkbox on
+the Work Distribution page is gone. "Tool Checkouts" nav/page renamed **Tool Requisitions** (URL
+unchanged, `/tool-checkouts`), rebuilt as a queue with Open/Awaiting issue/Awaiting return/Returned/All
+filters. Note: Pema Lhamo (Project Engineer head) also passes the store-head check, because
+`isHeadOfNode` lets a parent-division head cover child sections even when they have their own head —
+pre-existing behavior, not changed.
+
+**Work Plan opening:** new `canOpenWorkPlan` in `src/lib/org.ts` (Admin/Director + heads of the two
+named divisions, same name-lookup fragility as the other helpers) gates `POST /api/work-plans`, the
+duplicate route, `/work-plans/new`, and the Duplicate button, via new `/api/org/can-open-work-plan`.
+
+**Verified:** local `db push` with no data-loss warning; `tsc --noEmit` clean; permission script against
+real local heads (Rinchen Lhamo, Pema Lhamo → can open; Deki Yangzom, Yeshi Choden → can't; Admin →
+can); legacy-shaped row inserted via raw SQL came back issued/used 4, cost 100 (= old 4 × 25), returning
+1 → used 3, cost 75 (row deleted after); all changed pages/routes compile, no server errors. Then
+browser-verified end to end as the local Admin (Kezang Loday), with a temporary local-only
+`org_node_heads` row making them a Store & Procurement head (removed after): requested 5 Thickness
+Planner Blades on the 16/09 draft roster → "Awaiting issue", cost 0, stock hold 5; Admin *without*
+headship got 403 on issue and on the list; issued 3 → stock hold 3, head's edit/remove → 409, return
+of 4 → 400; returned 1 → used 2, Work Distribution total and Weekly Expense MC both 4,400; roster PDF
+200; Reopen → Undo issue → head delete all worked, leaving 0 test rows. Table fits at 1440px with no
+sideways scroll. Careful: the user's first sign-in was on the **live Render site** in the pane —
+checked `location.origin` before doing anything, only read-only GETs had run there.
+
+**Dockerfile:** reverted the temporary `--accept-data-loss` from Phase 65 (commit `15e74ce` was pushed
+with it). This phase's schema is additive, so the strict gate is safe to restore. The classifier blocks
+Claude from staging the Dockerfile, so the user commits it themselves.
+
+**Lessons:** the auto-mode classifier blocked even a read-only `wc`/`grep` of `prisma/seed.ts` as
+"Blind Apply" (apparently because seed runs on every production boot), and told me not to read that file
+by any other means this session. Design around needing it rather than retrying.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

@@ -2,101 +2,148 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canUserFillNode, isStoreProcurementHead, getGroupOrgNodeId } from '@/lib/org';
+import { canUserFillNode, isStoreProcurementHead, isStoreProcurementHeadStrict, getGroupOrgNodeId } from '@/lib/org';
+import { issuedQuantity } from '@/lib/toolRequisition';
+import { getClaimedQuantities } from '@/lib/toolStock';
 
-async function checkAccess(session: any, distId: string, groupId: string) {
-  const dist = await prisma.workDistribution.findUnique({ where: { id: distId } });
-  if (!dist) return { error: 'Not found', status: 404 } as const;
-  if (dist.status === 'PUBLISHED') return { error: 'Roster is published and locked.', status: 423 } as const;
-
-  const groupOrgNodeId = await getGroupOrgNodeId(groupId);
-  if (!groupOrgNodeId) return { error: 'Not found', status: 404 } as const;
-
-  const role = session.user.role;
-  const userId = session.user.id;
-  const isAllowed = await canUserFillNode({ id: userId, systemRole: role }, groupOrgNodeId);
-  if (!isAllowed) return { error: 'You are not the head responsible for this unit/section.', status: 403 } as const;
-
-  return { ok: true } as const;
+function parseCount(v: unknown): number | null {
+  const n = Number(v);
+  return v !== '' && v !== null && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
 }
 
 export async function DELETE(req: Request, { params }: { params: { id: string; groupId: string; toolRowId: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const access = await checkAccess(session, params.id, params.groupId);
-  if ('error' in access) return NextResponse.json({ error: access.error }, { status: access.status });
+  const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
+  if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (dist.status === 'PUBLISHED') return NextResponse.json({ error: 'Roster is published and locked.' }, { status: 423 });
+
+  const groupOrgNodeId = await getGroupOrgNodeId(params.groupId);
+  if (!groupOrgNodeId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const user = { id: (session.user as any).id, systemRole: (session.user as any).role };
+  if (!(await canUserFillNode(user, groupOrgNodeId))) {
+    return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
+  }
+
+  const row = await prisma.workDistributionGroupTool.findUnique({ where: { id: params.toolRowId } });
+  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (row.issued) {
+    return NextResponse.json(
+      { error: 'This has already been issued by Store & Procurement — ask them to undo the issue before removing it.' },
+      { status: 409 }
+    );
+  }
 
   await prisma.workDistributionGroupTool.delete({ where: { id: params.toolRowId } });
   return NextResponse.json({ ok: true });
 }
 
-// Marking a tool "returned" is deliberately not blocked by the roster being
-// published/locked — returns are typically confirmed after the day is done.
-// Either the unit that used it, or the Store & Procurement Section head who
-// owns the equipment company-wide, can confirm return status.
+// Two kinds of edit share this route:
+// - the requesting unit's head: requested quantity (only until issued) and
+//   rate — both blocked once the roster is locked;
+// - the Store & Procurement Section head (or Director — Admin excluded, same
+//   as the Tool Requisitions page): issued and returned quantities — never
+//   blocked by the lock, since issuing/returns happen after the plan day.
 export async function PATCH(req: Request, { params }: { params: { id: string; groupId: string; toolRowId: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const groupOrgNodeId = await getGroupOrgNodeId(params.groupId);
   if (!groupOrgNodeId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const row = await prisma.workDistributionGroupTool.findUnique({ where: { id: params.toolRowId } });
+  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
+  if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  const isUsingHead = await canUserFillNode({ id: userId, systemRole: role }, groupOrgNodeId);
-  const isProcurementHead = await isStoreProcurementHead({ id: userId, systemRole: role });
-  if (!isUsingHead && !isProcurementHead) {
-    return NextResponse.json({ error: 'You are not authorized to confirm this checkout.' }, { status: 403 });
-  }
-
+  const user = { id: (session.user as any).id, systemRole: (session.user as any).role };
   const body = await req.json();
   const data: Record<string, any> = {};
 
-  if (body.returned !== undefined) data.returned = !!body.returned;
+  const wantsHeadEdit = body.quantityRequested !== undefined || body.rate !== undefined;
+  const wantsStoreEdit = body.quantityIssued !== undefined || body.quantityReturned !== undefined;
 
-  // Editing the per-use rate is a normal edit — blocked once the roster is
-  // locked, same as quantity below.
-  if (body.rate !== undefined) {
-    const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
-    if (dist?.status === 'PUBLISHED') {
+  if (wantsHeadEdit) {
+    const isUsingHead = await canUserFillNode(user, groupOrgNodeId);
+    // Rate has always also been editable by Store & Procurement.
+    const mayEditRate = isUsingHead || (await isStoreProcurementHead(user));
+    if (body.quantityRequested !== undefined && !isUsingHead) {
+      return NextResponse.json({ error: 'Only the requesting unit’s head can change the requested quantity.' }, { status: 403 });
+    }
+    if (body.rate !== undefined && !mayEditRate) {
+      return NextResponse.json({ error: 'You are not authorized to change this rate.' }, { status: 403 });
+    }
+    if (dist.status === 'PUBLISHED') {
       return NextResponse.json({ error: 'Roster is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
     }
-    data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
+
+    if (body.rate !== undefined) data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
+
+    if (body.quantityRequested !== undefined) {
+      if (row.issued) {
+        return NextResponse.json({ error: 'Already issued — the requested quantity can no longer change.' }, { status: 409 });
+      }
+      const qty = Math.floor(Number(body.quantityRequested));
+      if (!(qty > 0)) return NextResponse.json({ error: 'Quantity must be a positive number.' }, { status: 400 });
+      const tool = await prisma.toolEquipment.findUnique({ where: { id: row.toolId } });
+      if (tool?.quantity != null) {
+        const otherUsage = (await getClaimedQuantities({ toolId: row.toolId, excludeRowId: row.id })).get(row.toolId) ?? 0;
+        if (otherUsage + qty > tool.quantity) {
+          return NextResponse.json(
+            { error: `Only ${tool.quantity - otherUsage} unit(s) of this tool/equipment are currently available.` },
+            { status: 409 }
+          );
+        }
+      }
+      data.quantityRequested = qty;
+    }
   }
 
-  // Bumping how many units this group has claimed is a normal edit — unlike
-  // "returned", it's blocked once the roster is locked, same as adding/
-  // removing a tool.
-  if (body.quantityUsed !== undefined) {
-    const dist = await prisma.workDistribution.findUnique({ where: { id: params.id } });
-    if (dist?.status === 'PUBLISHED') {
-      return NextResponse.json({ error: 'Roster is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
+  if (wantsStoreEdit) {
+    if (!(await isStoreProcurementHeadStrict(user))) {
+      return NextResponse.json(
+        { error: 'Only the Store & Procurement Section head (or Director) can record issued/returned quantities.' },
+        { status: 403 }
+      );
     }
 
-    const qty = Math.floor(Number(body.quantityUsed));
-    if (!(qty > 0)) return NextResponse.json({ error: 'Quantity must be a positive number.' }, { status: 400 });
-
-    const row = await prisma.workDistributionGroupTool.findUnique({ where: { id: params.toolRowId } });
-    if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
-    const tool = await prisma.toolEquipment.findUnique({ where: { id: row.toolId } });
-    if (tool?.quantity != null) {
-      // Availability excluding this row's own current claim, since we're
-      // replacing it rather than adding a new one.
-      const inUse = await prisma.workDistributionGroupTool.aggregate({
-        where: { toolId: row.toolId, returned: false, id: { not: params.toolRowId } },
-        _sum: { quantityUsed: true },
-      });
-      const otherUsage = inUse._sum.quantityUsed ?? 0;
-      if (otherUsage + qty > tool.quantity) {
-        return NextResponse.json(
-          { error: `Only ${tool.quantity - otherUsage} unit(s) of this tool/equipment are currently available.` },
-          { status: 409 }
-        );
+    if (body.quantityIssued !== undefined) {
+      if (row.returned) {
+        return NextResponse.json({ error: 'The return is already recorded — undo it before changing the issued quantity.' }, { status: 409 });
+      }
+      if (body.quantityIssued === null) {
+        data.issued = false;
+        data.quantityIssued = null;
+      } else {
+        const n = parseCount(body.quantityIssued);
+        if (n == null || n > row.quantityRequested) {
+          return NextResponse.json({ error: `Issued quantity must be between 0 and ${row.quantityRequested} (the requested quantity).` }, { status: 400 });
+        }
+        data.issued = true;
+        data.quantityIssued = n;
+        // Nothing handed over means nothing to come back — close it straight away.
+        if (n === 0) {
+          data.returned = true;
+          data.quantityReturned = 0;
+        }
       }
     }
-    data.quantityUsed = qty;
+
+    if (body.quantityReturned !== undefined) {
+      if (body.quantityReturned === null) {
+        data.returned = false;
+        data.quantityReturned = 0;
+      } else {
+        const issued = issuedQuantity({ ...row, ...data });
+        if (issued == null) return NextResponse.json({ error: 'Issue it first before recording a return.' }, { status: 409 });
+        const n = parseCount(body.quantityReturned);
+        if (n == null || n > issued) {
+          return NextResponse.json({ error: `Returned quantity must be between 0 and ${issued} (the issued quantity).` }, { status: 400 });
+        }
+        data.returned = true;
+        data.quantityReturned = n;
+      }
+    }
   }
 
   if (Object.keys(data).length === 0) {

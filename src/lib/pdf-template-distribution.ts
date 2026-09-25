@@ -1,5 +1,6 @@
 import { BrandSettings } from '@prisma/client';
 import { StandingAssignmentGroup } from './standingWorkAssignments';
+import { issuedQuantity, type ToolRequisitionQty } from './toolRequisition';
 
 type DistWorker = {
   name: string;
@@ -19,7 +20,7 @@ type DistributionForPdf = {
     outOfArea: boolean;
     driverVehicle: { driverName: string; vehicle: string | null } | null;
     remarks: string[];
-    tools: { quantityUsed: number; tool: { name: string } }[];
+    tools: (ToolRequisitionQty & { tool: { name: string } })[];
     workers: {
       onLeave: boolean;
       worker: DistWorker;
@@ -140,10 +141,12 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       const driverCellContent =
         driverLabels.length <= 1 ? driverLabels[0] ?? '--NA--' : `<ul>${driverLabels.map((d) => `<li>${d}</li>`).join('')}</ul>`;
       const combinedRemarks = cluster.flatMap((g) => g.remarks);
-      const combinedTools = cluster.flatMap((g) => g.tools);
+      // Issued quantity once Store & Procurement has issued it, the requested
+      // one until then; a line issued as 0 isn't going out at all.
+      const combinedTools = cluster.flatMap((g) => g.tools).filter((t) => issuedQuantity(t) !== 0);
       const toolsLabel =
         combinedTools.length > 0
-          ? bulletList(combinedTools.map((t) => `${t.tool.name} (${t.quantityUsed})`))
+          ? bulletList(combinedTools.map((t) => `${t.tool.name} (${issuedQuantity(t) ?? t.quantityRequested})`))
           : '--NA--';
       const siteLocation = cluster[0].siteLocation;
 

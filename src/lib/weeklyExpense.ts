@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { getOrgTree } from './org';
+import { toolCost, type ToolRequisitionQty } from './toolRequisition';
 
 // ---------------------------------------------------------------------------
 // Weekly Expense Statement / Dashboard — aggregates the Daily Manpower &
@@ -23,8 +24,17 @@ function addDays(d: Date, n: number) {
 
 type GroupCostInputs = {
   workers: { onLeave: boolean; wage: number | null; otCount: number | null; halfDay: boolean }[];
-  tools: { quantityUsed: number; rate: number | null }[];
+  tools: (ToolRequisitionQty & { rate: number | null })[];
 };
+
+const TOOL_COST_SELECT = {
+  quantityRequested: true,
+  issued: true,
+  quantityIssued: true,
+  returned: true,
+  quantityReturned: true,
+  rate: true,
+} as const;
 
 type GroupForExpense = GroupCostInputs & {
   orgNodeId: string;
@@ -60,7 +70,7 @@ function groupLc(g: GroupCostInputs): number {
 }
 
 function groupMc(g: GroupCostInputs): number {
-  return g.tools.reduce((sum, t) => (t.rate == null ? sum : sum + t.quantityUsed * t.rate), 0);
+  return g.tools.reduce((sum, t) => sum + (toolCost(t) ?? 0), 0);
 }
 
 /** Fetches every Work Distribution group whose date falls in [weekStart, weekEnd]. */
@@ -71,7 +81,7 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
       groups: {
         include: {
           workers: { select: { onLeave: true, wage: true, otCount: true, halfDay: true } },
-          tools: { select: { quantityUsed: true, rate: true } },
+          tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
             select: { topic: true, discussionPoints: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
           },
@@ -174,7 +184,7 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
       groups: {
         include: {
           workers: { select: { onLeave: true, wage: true, otCount: true, halfDay: true } },
-          tools: { select: { quantityUsed: true, rate: true } },
+          tools: { select: TOOL_COST_SELECT },
         },
       },
     },

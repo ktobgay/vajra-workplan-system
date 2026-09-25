@@ -24,13 +24,25 @@ export async function GET() {
       group: {
         select: {
           id: true,
+          siteLocation: true,
           orgNode: { select: { id: true, name: true } },
           workDistribution: { select: { id: true, distributionDate: true } },
+          sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } }, orgNode: { select: { id: true, name: true } } } },
         },
       },
     },
     orderBy: { group: { workDistribution: { distributionDate: 'desc' } } },
   });
 
-  return NextResponse.json(rows);
+  // Site & unit follow the current Agenda 2 entry, same as everywhere else.
+  return NextResponse.json(
+    rows.map(({ group: { sourceEntry, ...group }, ...r }) => ({
+      ...r,
+      group: {
+        ...group,
+        orgNode: sourceEntry?.orgNode || group.orgNode,
+        siteLocation: sourceEntry ? sourceEntry.linkedTopic?.name || sourceEntry.topic || '' : group.siteLocation,
+      },
+    }))
+  );
 }

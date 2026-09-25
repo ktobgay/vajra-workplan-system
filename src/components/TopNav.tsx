@@ -119,7 +119,7 @@ export default function TopNav() {
         ))}
         {isProcurementHead && (
           <Link href="/tool-checkouts" className={`nav-link ${pathname.startsWith('/tool-checkouts') ? 'active' : ''}`}>
-            Tool Checkouts
+            Tool Requisitions
           </Link>
         )}
         {isRealStoreProcurementHead && (

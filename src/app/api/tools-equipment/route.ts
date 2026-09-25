@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canManageStoreProcurementMasterData } from '@/lib/org';
+import { getClaimedQuantities } from '@/lib/toolStock';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -28,14 +29,10 @@ export async function GET(req: Request) {
   });
 
   // "checkedOutCount" is the total quantity currently claimed (not just the
-  // number of checkouts) — a single group can take more than one unit.
-  const sums = await prisma.workDistributionGroupTool.groupBy({
-    by: ['toolId'],
-    where: { returned: false },
-    _sum: { quantityUsed: true },
-  });
-  const sumByToolId = new Map(sums.map((s) => [s.toolId, s._sum.quantityUsed ?? 0]));
-  const withAvailability = rows.map((r) => ({ ...r, checkedOutCount: sumByToolId.get(r.id) ?? 0 }));
+  // number of requisitions) — pending requests reserve what they asked for,
+  // issued ones hold what was issued, until the return is recorded.
+  const claimed = await getClaimedQuantities();
+  const withAvailability = rows.map((r) => ({ ...r, checkedOutCount: claimed.get(r.id) ?? 0 }));
   return NextResponse.json(withAvailability);
 }
 

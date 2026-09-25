@@ -223,6 +223,23 @@ export async function canManageProjectsAndTopics(user: Pick<User, 'id'> & { syst
 }
 
 /**
+ * Who may open (create or duplicate) a daily Work Plan — Admin/Director, plus
+ * whoever heads one of these 2 named divisions. Same name-lookup fragility as
+ * the other helpers in this file: renaming either division silently revokes
+ * its head's access.
+ */
+const WORK_PLAN_OPENER_DIVISIONS = ['Project Engineer (Project Execution)', 'Project Coordinator (Documentation & Reporting)'];
+
+export async function canOpenWorkPlan(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  if (user.systemRole === 'ADMIN' || user.systemRole === 'DIRECTOR') return true;
+  const nodes = await prisma.orgNode.findMany({ where: { name: { in: WORK_PLAN_OPENER_DIVISIONS } } });
+  for (const node of nodes) {
+    if (await isHeadOfNode(user.id, node.id)) return true;
+  }
+  return false;
+}
+
+/**
  * A Work Distribution group's write-access is governed by whichever org node
  * currently "owns" it: its paired Agenda 2 entry's *current* orgNodeId if
  * that entry has since been reassigned to a different unit, else the

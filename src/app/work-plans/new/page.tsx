@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { toLocalISODate } from '@/lib/format';
@@ -21,9 +21,15 @@ export default function NewWorkPlanPage() {
   });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [canCreate, setCanCreate] = useState<boolean | null>(null);
 
-  const role = (session?.user as any)?.role;
-  const canCreate = role === 'ADMIN' || role === 'DIRECTOR';
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/org/can-open-work-plan')
+      .then((r) => r.json())
+      .then((d) => setCanCreate(!!d?.allowed))
+      .catch(() => setCanCreate(false));
+  }, [session?.user]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,11 +54,13 @@ export default function NewWorkPlanPage() {
     router.push(`/work-plans/${plan.id}`);
   }
 
+  if (canCreate === null) return <p>Loading…</p>;
+
   if (!canCreate) {
     return (
       <div className="card">
-        Only the Director or Admin can open a new Work Plan. Ask them to open today's plan, or
-        ask Admin to grant you the Director role if that's incorrect.
+        Only Admin, Director, or the head of Project Engineer (Project Execution) / Project Coordinator
+        (Documentation &amp; Reporting) can open a new Work Plan. Ask one of them to open today's plan.
       </div>
     );
   }

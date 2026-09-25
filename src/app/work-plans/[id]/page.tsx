@@ -436,6 +436,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [showDuplicateDate, setShowDuplicateDate] = useState(false);
   const [duplicateDate, setDuplicateDate] = useState('');
   const [attendeeSearch, setAttendeeSearch] = useState('');
+  const [canOpenPlan, setCanOpenPlan] = useState(false);
 
   const userId = (session?.user as any)?.id;
   const role = (session?.user as any)?.role;
@@ -457,6 +458,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
     fetch('/api/users').then((r) => r.json()).then((d) => setUsers(Array.isArray(d) ? d : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
+    fetch('/api/org/can-open-work-plan').then((r) => r.json()).then((d) => setCanOpenPlan(!!d?.allowed));
   }, [load]);
 
   async function api(url: string, method: string, body?: any) {
@@ -551,12 +553,12 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
           <a className="btn btn-secondary" href={`/api/work-plans/${plan.id}/pdf`} target="_blank" rel="noreferrer">
             Export PDF
           </a>
-          {isAdminOrDirector && !showDuplicateDate && (
+          {canOpenPlan && !showDuplicateDate && (
             <button className="btn btn-secondary" onClick={openDuplicatePicker} disabled={duplicating}>
               Duplicate to another date
             </button>
           )}
-          {isAdminOrDirector && showDuplicateDate && (
+          {canOpenPlan && showDuplicateDate && (
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               <input type="date" value={duplicateDate} onChange={(e) => setDuplicateDate(e.target.value)} />
               <button className="btn btn-secondary" onClick={confirmDuplicate} disabled={duplicating || !duplicateDate}>

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
+import { getClaimedQuantities } from '@/lib/toolStock';
 
 export async function POST(req: Request, { params }: { params: { id: string; groupId: string } }) {
   const session = await getServerSession(authOptions);
@@ -24,9 +25,9 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 
-  const { toolId, quantityUsed } = await req.json();
+  const { toolId, quantityRequested } = await req.json();
   if (!toolId) return NextResponse.json({ error: 'toolId is required' }, { status: 400 });
-  const qty = Number(quantityUsed) > 0 ? Math.floor(Number(quantityUsed)) : 1;
+  const qty = Number(quantityRequested) > 0 ? Math.floor(Number(quantityRequested)) : 1;
 
   const existing = await prisma.workDistributionGroupTool.findUnique({
     where: { groupId_toolId: { groupId: params.groupId, toolId } },
@@ -34,15 +35,11 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
   if (existing) return NextResponse.json({ error: 'This tool/equipment is already in this group.' }, { status: 409 });
 
   // Re-check availability server-side — the client's picker already filters this,
-  // but two people could race to check out the last unit(s) of a quantity-capped tool.
+  // but two people could race to request the last unit(s) of a quantity-capped tool.
   const tool = await prisma.toolEquipment.findUnique({ where: { id: toolId } });
   if (!tool) return NextResponse.json({ error: 'Tool/equipment not found.' }, { status: 404 });
   if (tool.quantity != null) {
-    const inUse = await prisma.workDistributionGroupTool.aggregate({
-      where: { toolId, returned: false },
-      _sum: { quantityUsed: true },
-    });
-    const checkedOutCount = inUse._sum.quantityUsed ?? 0;
+    const checkedOutCount = (await getClaimedQuantities({ toolId })).get(toolId) ?? 0;
     if (checkedOutCount + qty > tool.quantity) {
       return NextResponse.json(
         { error: `Only ${tool.quantity - checkedOutCount} unit(s) of this tool/equipment are currently available.` },
@@ -51,9 +48,11 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     }
   }
 
+  // Adding a tool here is a requisition — nothing is issued until the Store &
+  // Procurement head issues it from the Tool Requisitions page.
   const count = await prisma.workDistributionGroupTool.count({ where: { groupId: params.groupId } });
   const row = await prisma.workDistributionGroupTool.create({
-    data: { groupId: params.groupId, toolId, quantityUsed: qty, order: count, rate: tool.rate ?? null },
+    data: { groupId: params.groupId, toolId, quantityRequested: qty, issued: false, order: count, rate: tool.rate ?? null },
     include: { tool: true },
   });
   return NextResponse.json(row, { status: 201 });

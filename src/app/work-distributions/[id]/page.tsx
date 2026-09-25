@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
+import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 
 type OrgNode = { id: string; name: string; type: string };
 type DriverRow = { id: string; driverName: string; vehicle: string | null };
@@ -36,7 +37,7 @@ type GroupWorker = {
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
   worker: { id: string; name: string; nationality: string; designation: string };
 };
-type GroupTool = { id: string; returned: boolean; quantityUsed: number; rate: number | null; tool: ToolOption };
+type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; tool: ToolOption };
 type Group = {
   id: string;
   orgNode: OrgNode;
@@ -68,11 +69,6 @@ function money(n: number) {
 function workerExpenseAmount(w: GroupWorker): number | null {
   if (w.wage == null) return null;
   return w.wage * ((w.halfDay ? 0.5 : 1) + (w.otCount ?? 0));
-}
-
-function toolExpenseAmount(t: GroupTool): number | null {
-  if (t.rate == null) return null;
-  return t.quantityUsed * t.rate;
 }
 
 function parseManpowerLine(line: string): { label: string; count: number } | null {
@@ -354,13 +350,12 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             onUpdateWorkerExpense={(rowId, data) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', data)
             }
-            onAddTool={(toolId, quantityUsed) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityUsed })}
-            onRemoveTool={(rowId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'DELETE')}
-            onToggleToolReturned={(rowId, returned) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { returned })
+            onAddTool={(toolId, quantityRequested) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityRequested })
             }
-            onUpdateToolQuantity={(rowId, quantityUsed) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { quantityUsed })
+            onRemoveTool={(rowId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'DELETE')}
+            onUpdateToolQuantity={(rowId, quantityRequested) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { quantityRequested })
             }
             onUpdateToolRate={(rowId, rate) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { rate })}
           />
@@ -461,7 +456,6 @@ function GroupCard({
   onUpdateWorkerExpense,
   onAddTool,
   onRemoveTool,
-  onToggleToolReturned,
   onUpdateToolQuantity,
   onUpdateToolRate,
 }: {
@@ -483,10 +477,9 @@ function GroupCard({
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
   onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otCount?: string; halfDay?: boolean }) => void;
-  onAddTool: (toolId: string, quantityUsed: number) => void;
+  onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
-  onToggleToolReturned: (rowId: string, returned: boolean) => void;
-  onUpdateToolQuantity: (rowId: string, quantityUsed: number) => void;
+  onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
   onUpdateToolRate: (rowId: string, rate: string) => void;
 }) {
   const driverLabel = group.driverVehicle
@@ -678,12 +671,14 @@ function GroupCard({
 
       <div style={{ marginTop: 14 }}>
         <div className="meta" style={{ marginBottom: 4 }}>
-          Tools &amp; Equipment (Materials Expense):
+          Tools &amp; Equipment requisition (Materials Expense — only the used quantity is costed):
         </div>
         {group.tools.length === 0 && (locked || !canEdit) && <span className="meta">None added.</span>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {group.tools.map((t) => {
-            const amount = toolExpenseAmount(t);
+            const amount = toolCost(t);
+            const status = requisitionStatus(t);
+            const issued = issuedQuantity(t);
             return (
               <div
                 key={t.id}
@@ -692,29 +687,41 @@ function GroupCard({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
+                  flexWrap: 'wrap',
                   padding: '6px 10px',
                   background: 'var(--bg-page)',
                   borderRadius: 8,
-                  opacity: t.returned ? 0.6 : 1,
+                  opacity: status === 'RETURNED' ? 0.7 : 1,
                 }}
               >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {t.tool.name}
-                  {!locked && canEdit ? (
+                  {!locked && canEdit && status === 'REQUESTED' ? (
                     <input
                       type="number"
                       min={1}
-                      defaultValue={t.quantityUsed}
-                      key={`${t.id}-${t.quantityUsed}`}
+                      defaultValue={t.quantityRequested}
+                      key={`${t.id}-${t.quantityRequested}`}
                       onBlur={(e) => {
                         const v = parseInt(e.target.value, 10);
-                        if (v > 0 && v !== t.quantityUsed) onUpdateToolQuantity(t.id, v);
+                        if (v > 0 && v !== t.quantityRequested) onUpdateToolQuantity(t.id, v);
                       }}
-                      title="Quantity used — increase to claim more of this tool's remaining stock"
+                      title="Quantity requested from Store & Procurement"
                       style={{ width: 55 }}
                     />
                   ) : (
-                    t.quantityUsed > 1 && ` × ${t.quantityUsed}`
+                    <span className="meta">requested {t.quantityRequested}</span>
+                  )}
+                  {status === 'REQUESTED' && (
+                    <span className="tag tag-draft" title="Waiting for the Store & Procurement head to issue it">
+                      Awaiting issue
+                    </span>
+                  )}
+                  {status === 'ISSUED' && <span className="tag">Issued {issued}</span>}
+                  {status === 'RETURNED' && (
+                    <span className="tag tag-published">
+                      Issued {issued} · Returned {t.quantityReturned} · Used {usedQuantity(t)}
+                    </span>
                   )}
                   {!locked && canEdit ? (
                     <input
@@ -730,20 +737,10 @@ function GroupCard({
                   ) : (
                     t.rate != null && <span className="meta">@ {money(t.rate)}</span>
                   )}
-                  {amount != null && <span className="meta">= {money(amount)}</span>}
+                  {amount != null && status !== 'REQUESTED' && <span className="meta">= {money(amount)}</span>}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  {canEdit && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={t.returned}
-                        onChange={(e) => onToggleToolReturned(t.id, e.target.checked)}
-                      />
-                      Returned
-                    </label>
-                  )}
-                  {!locked && canEdit && (
+                  {!locked && canEdit && status === 'REQUESTED' && (
                     <button
                       type="button"
                       onClick={() => onRemoveTool(t.id)}
@@ -763,7 +760,7 @@ function GroupCard({
         )}
         {group.tools.length > 0 && (
           <div className="meta" style={{ marginTop: 6, fontWeight: 700 }}>
-            Materials Expense Total: {money(group.tools.reduce((sum, t) => sum + (toolExpenseAmount(t) ?? 0), 0))}
+            Materials Expense Total: {money(group.tools.reduce((sum, t) => sum + (toolCost(t) ?? 0), 0))}
           </div>
         )}
       </div>
@@ -778,7 +775,7 @@ function AddToolForm({
 }: {
   options: ToolOption[];
   existingIds: string[];
-  onAdd: (toolId: string, quantityUsed: number) => void;
+  onAdd: (toolId: string, quantityRequested: number) => void;
 }) {
   const [storeId, setStoreId] = useState('');
   const [toolId, setToolId] = useState('');
@@ -838,7 +835,7 @@ function AddToolForm({
           max={maxQty ?? undefined}
           value={qty}
           onChange={(e) => setQty(e.target.value)}
-          title="Quantity to check out"
+          title="Quantity to request"
           style={{ width: 60 }}
         />
       )}
@@ -852,7 +849,7 @@ function AddToolForm({
           setQty('1');
         }}
       >
-        Add
+        Request
       </button>
       {options.length === 0 && (
         <span className="meta" style={{ padding: '9px 0' }}>

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
+import { canOpenWorkPlan } from '@/lib/org';
 
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -20,10 +21,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
-  const role = (session?.user as any)?.role;
-  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const allowed = await canOpenWorkPlan({ id: (session.user as any).id, systemRole: (session.user as any).role });
+  if (!allowed) {
     return NextResponse.json(
-      { error: 'Only Admin or Director can open a new Work Plan.' },
+      {
+        error:
+          'Only Admin, Director, or the head of Project Engineer (Project Execution) / Project Coordinator (Documentation & Reporting) can open a new Work Plan.',
+      },
       { status: 403 }
     );
   }

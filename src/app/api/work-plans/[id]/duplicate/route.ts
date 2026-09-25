@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
+import { canOpenWorkPlan } from '@/lib/org';
 
 /**
  * Most days the work is unfinished and simply carries into the next day
@@ -13,10 +14,16 @@ import { getSodGroupForDate } from '@/lib/sod';
  */
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
-  const role = (session?.user as any)?.role;
-  const userId = (session?.user as any)?.id;
-  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
-    return NextResponse.json({ error: 'Only Admin or Director can duplicate a Work Plan.' }, { status: 403 });
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const userId = (session.user as any).id;
+  if (!(await canOpenWorkPlan({ id: userId, systemRole: (session.user as any).role }))) {
+    return NextResponse.json(
+      {
+        error:
+          'Only Admin, Director, or the head of Project Engineer (Project Execution) / Project Coordinator (Documentation & Reporting) can duplicate a Work Plan.',
+      },
+      { status: 403 }
+    );
   }
 
   const { meetingDate, sodDate } = await req.json();
@@ -128,9 +135,18 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           })),
         });
       }
+      // Carried-over tools become fresh requisitions for the new day — the
+      // Store & Procurement head issues them again, nothing is pre-issued.
       if (g.tools.length > 0) {
         await prisma.workDistributionGroupTool.createMany({
-          data: g.tools.map((t) => ({ groupId: newGroup.id, toolId: t.toolId, order: t.order })),
+          data: g.tools.map((t) => ({
+            groupId: newGroup.id,
+            toolId: t.toolId,
+            order: t.order,
+            quantityRequested: t.quantityRequested,
+            rate: t.rate,
+            issued: false,
+          })),
         });
       }
     }

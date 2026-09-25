@@ -34,9 +34,5 @@ EXPOSE 3000
 # prompting if a change would lose data — deliberately not passed
 # --accept-data-loss, so a destructive schema change stops the deploy for a
 # human to review via the host's shell, rather than applying automatically.
-# TEMPORARY: --accept-data-loss added for one deploy to drop
-# ManpowerType.category (moved to Worker.category — see REBOOT.md Phase 65);
-# remove it again in the next commit once that deploy succeeds, restoring
-# the no-flag safety net above.
 # The seed script is idempotent (upsert-based), safe to run on every boot.
-CMD ["sh", "-c", "npx prisma db push --skip-generate --accept-data-loss && npx tsx prisma/seed.ts && npm run start"]
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/seed.ts && npm run start"]

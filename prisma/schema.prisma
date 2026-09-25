@@ -765,19 +765,32 @@ model WorkDistributionWorker {
   @@map("work_distribution_workers")
 }
 
+// A group's tool/equipment line is a requisition to the Store & Procurement
+// Section: the unit head requests a quantity, the store head issues some or
+// all of it (usually the next day), and later records how many came back
+// unused. Only the used quantity (issued - returned) is costed — see
+// src/lib/toolRequisition.ts for the shared quantity/cost rules.
 model WorkDistributionGroupTool {
-  id           String                @id @default(cuid())
-  groupId      String
-  group        WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  toolId       String
-  tool         ToolEquipment         @relation(fields: [toolId], references: [id])
-  order        Int                   @default(0)
-  quantityUsed Int                   @default(1) // how many units of the tool's quantity this checkout claims
-  returned     Boolean               @default(false) // confirmed by either the using unit's head or the owning section's head
+  id                String                @id @default(cuid())
+  groupId           String
+  group             WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  toolId            String
+  tool              ToolEquipment         @relation(fields: [toolId], references: [id])
+  order             Int                   @default(0)
+  quantityRequested Int                   @default(1) @map("quantityUsed")
+
+  // Defaults to true only so rows from before the requisition workflow read
+  // as already issued in full (quantityIssued null) — every create path sets
+  // it false explicitly.
+  issued         Boolean @default(true)
+  quantityIssued Int?
+
+  returned         Boolean @default(false) // store head has recorded the return; frees the stock claim
+  quantityReturned Int     @default(0)
 
   // Daily Materials Expense — pre-filled from ToolEquipment.rate when
-  // checked out, editable per occasion (a rented/consumable item's rate can
-  // vary day to day). Amount = quantityUsed * rate, computed on read.
+  // requested, editable per occasion (a rented/consumable item's rate can
+  // vary day to day). Amount = used quantity * rate, computed on read.
   rate Float?
 
   @@unique([groupId, toolId])

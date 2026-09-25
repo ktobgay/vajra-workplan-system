@@ -399,6 +399,12 @@ model ManpowerRequisition {
 
   manpowerTypeId String?
   manpowerType   ManpowerType? @relation(fields: [manpowerTypeId], references: [id], onDelete: SetNull)
+  // Set instead of manpowerTypeId when a named driver & vehicle is
+  // requisitioned from Mechanical (which owns the Driver & Vehicle list).
+  // Always quantity 1; fulfilled by Mechanical's head assigning it as the
+  // requesting group's Driver & Vehicle, not by dispatching a Worker.
+  driverVehicleId String?
+  driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id], onDelete: SetNull)
   // Snapshot of the type's label at request time — survives the type being
   // renamed (renames already cascade live, see manpower-types PATCH route)
   // or removed later.
@@ -479,6 +485,7 @@ model DriverVehicle {
   distributionGroups WorkDistributionGroup[]
   engagementRecords  VehicleEngagementRecord[]
   maintenanceRecords MaintenanceRecord[]
+  requisitions       ManpowerRequisition[]
 
   @@map("driver_vehicles")
 }

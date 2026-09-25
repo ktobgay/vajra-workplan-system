@@ -1944,6 +1944,49 @@ by any other means this session. Design around needing it rather than retrying.
 
 ---
 
+## Phase 67 (same session) — Drivers & Vehicles offered in the Work Plan under Mechanical
+
+**Requested:** "The drivers & vehicle list is under mechanical unit so in work plan while selecting
+manpower it should come under mechanical unit." Asked which picker; user answered **both** —
+Mechanical's own "Manpower Required" and the "Requisition manpower from another unit" picker.
+
+**Ownership:** `DriverVehicle.orgNodeId` is never set by any UI/API (all 10 local rows are null), so the
+whole list is treated as Mechanical's, resolved by name via `DRIVER_OWNER_UNIT_NAME` in the new
+`src/lib/driverVehicle.ts` + `getDriverOwnerNode()` in `src/lib/org.ts` (same name-lookup fragility as
+the other helpers). Mechanical is a leaf UNIT (head: Bishal Rai), so an exact-node match is enough.
+`GET /api/drivers/work-plan-options` returns `{ orgNode, drivers: [{id, label}] }`.
+
+**Mechanical's own manpower:** its ManpowerPicker gets a "Drivers & Vehicles" section; picking one adds
+the text line `Driver & Vehicle: <Name> (<Vehicle>)` (no count, count box hidden). Work Distribution
+leaves those lines out of the worker checklist (`computeManpowerProgress`) and AddGroupForm pre-selects
+the matching driver as the group's Driver & Vehicle. Text snapshot, so renaming a driver later breaks
+only the pre-select — same trade-off as manpower-type lines.
+
+**Requisitions (additive schema):** `ManpowerRequisition.driverVehicleId String?` (SetNull), set instead
+of manpowerTypeId. POST needs exactly one of the two; a driver must target the Mechanical node, is
+forced to quantity 1, and only one driver requisition per entry is allowed (a group holds one
+`driverVehicleId` — deliberately kept; making it multi-valued would need a data backfill). Picker shows
+them in a "Mechanical — Drivers & Vehicles" section right after Mechanical's types. Fulfilment = POST
+`/fulfill` with no workerId sets the requesting group's Driver & Vehicle (creating the group on demand,
+shared `findOrCreateGroup`), 409 if the group already has a different one; new DELETE `/fulfill`
+un-assigns. GET computes `fulfilledCount` (0/1) and `requestingGroupDriver` live off the group. Cancel is
+409 while assigned. Work Plan GET now includes `entries.workDistributionGroup.driverVehicleId` so the
+panel shows Pending/Assigned. Manpower Requisitions page renders `DriverIncomingCard` (Assign / ×
+un-assign / "group already has X" note) instead of the worker picker for these.
+
+**Verified in the browser (local, Admin Kezang Loday):** Workshop (Mechanical) picker listed both Bolero
+drivers under "Drivers & Vehicles"; added line saved; creating its Work Distribution group pre-selected
+Pema Thinley (SC Bolero) and the checklist showed only the 2 worker lines. Lucas (Timber & Woodwork)
+requisition picker showed "Phub Wangdi (Tractor)" under "Mechanical — Drivers & Vehicles"; created it
+(Pending, count box hidden); second driver on same entry → 409; driver from a non-Mechanical unit → 400;
+Admin assign without Mechanical headship → 403. With temporary local-only `org_node_heads` rows
+(Mechanical, then Timber & Woodwork): Assign → Lucas group driver = Phub Wangdi (Tractor), both cards
+"Assigned", Work Plan status Assigned; cancel while assigned → 409; un-assign → driver null; cancel → 200.
+Cleanup: test group deleted, Workshop lines restored to the original 2, temp head rows removed, 0 driver
+requisitions left. No server errors; `tsc` clean; local `db push` had no data-loss warning.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

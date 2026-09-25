@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canActOnRequisitionForNode } from '@/lib/org';
+import { driverVehicleLabel } from '@/lib/driverVehicle';
 
 /**
  * Every worker currently assigned to *any* group in this requisition's
@@ -52,30 +53,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   return NextResponse.json(assignments);
 }
 
-/**
- * Fulfill a Manpower Requisition by dispatching a named worker from the
- * target unit's own roster onto the requesting unit's Work Distribution
- * group for that same day — same real dispatch as adding a worker directly
- * on the Work Distribution page, just performed by the *target* unit's head
- * instead of the group's own head, and tagged with requisitionId so
- * fulfilled/remaining quantity can always be read live off how many workers
- * have actually been dispatched (see the GET route's computed status).
- *
- * If the requesting unit hasn't created its Work Distribution group for
- * this Agenda 2 entry yet, it's created here on demand — same
- * derive-from-entry shape as POST /api/work-distributions/[id]/groups.
- */
-export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const role = (session.user as any).role;
-  const userId = (session.user as any).id;
-  const { workerId } = await req.json();
-  if (!workerId) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
-
+/** Loads the requisition and checks the caller heads its target unit and the roster is still open. */
+async function loadForAction(requisitionId: string, session: any) {
   const requisition = await prisma.manpowerRequisition.findUnique({
-    where: { id: params.id },
+    where: { id: requisitionId },
     include: {
       sectionEntry: {
         select: {
@@ -86,26 +67,91 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           workPlan: { select: { workDistribution: { select: { id: true, status: true } } } },
         },
       },
-      fulfillments: { select: { id: true } },
     },
   });
-  if (!requisition) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!requisition) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) } as const;
 
-  const isAllowed = await canActOnRequisitionForNode({ id: userId, systemRole: role }, requisition.targetOrgNodeId);
+  const isAllowed = await canActOnRequisitionForNode({ id: session.user.id, systemRole: session.user.role }, requisition.targetOrgNodeId);
   if (!isAllowed) {
-    return NextResponse.json(
-      { error: 'You are not the head responsible for this unit. Admin does not get a blanket bypass for requisitions outside their own unit.' },
-      { status: 403 }
-    );
+    return {
+      error: NextResponse.json(
+        { error: 'You are not the head responsible for this unit. Admin does not get a blanket bypass for requisitions outside their own unit.' },
+        { status: 403 }
+      ),
+    } as const;
   }
 
   const dist = requisition.sectionEntry.workPlan?.workDistribution;
   if (!dist) {
-    return NextResponse.json({ error: "The requesting unit's Work Distribution roster for that day doesn't exist." }, { status: 400 });
+    return {
+      error: NextResponse.json({ error: "The requesting unit's Work Distribution roster for that day doesn't exist." }, { status: 400 }),
+    } as const;
   }
   if (dist.status === 'PUBLISHED') {
-    return NextResponse.json({ error: 'That roster is published and locked.' }, { status: 423 });
+    return { error: NextResponse.json({ error: 'That roster is published and locked.' }, { status: 423 }) } as const;
   }
+  return { requisition, dist } as const;
+}
+
+/**
+ * Fulfill a Manpower Requisition by dispatching a named worker from the
+ * target unit's own roster onto the requesting unit's Work Distribution
+ * group for that same day — same real dispatch as adding a worker directly
+ * on the Work Distribution page, just performed by the *target* unit's head
+ * instead of the group's own head, and tagged with requisitionId so
+ * fulfilled/remaining quantity can always be read live off how many workers
+ * have actually been dispatched (see the GET route's computed status).
+ * A driver & vehicle requisition is fulfilled instead by setting it as that
+ * group's Driver & Vehicle (no workerId).
+ */
+export async function POST(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const userId = (session.user as any).id;
+  const { workerId } = await req.json().catch(() => ({}));
+
+  const loaded = await loadForAction(params.id, session);
+  if ('error' in loaded) return loaded.error;
+  const { requisition, dist } = loaded;
+
+  // If the requesting unit hasn't created its Work Distribution group for
+  // this Agenda 2 entry yet, it's created here on demand.
+  async function findOrCreateGroup() {
+    const existing = await prisma.workDistributionGroup.findUnique({ where: { sourceEntryId: requisition.sectionEntry.id } });
+    if (existing) return existing;
+    const groupCount = await prisma.workDistributionGroup.count({ where: { workDistributionId: dist.id } });
+    return prisma.workDistributionGroup.create({
+      data: {
+        workDistributionId: dist.id,
+        orgNodeId: requisition.sectionEntry.orgNodeId!,
+        siteLocation: requisition.sectionEntry.topic || '',
+        remarks: requisition.sectionEntry.discussionPoints,
+        sourceEntryId: requisition.sectionEntry.id,
+        createdByUserId: userId,
+        order: groupCount,
+      },
+    });
+  }
+
+  if (requisition.driverVehicleId) {
+    const group = await findOrCreateGroup();
+    if (group.driverVehicleId && group.driverVehicleId !== requisition.driverVehicleId) {
+      const current = await prisma.driverVehicle.findUnique({ where: { id: group.driverVehicleId } });
+      return NextResponse.json(
+        { error: `That group already has ${current ? driverVehicleLabel(current) : 'another driver & vehicle'} as its Driver & Vehicle.` },
+        { status: 409 }
+      );
+    }
+    const updated = await prisma.workDistributionGroup.update({
+      where: { id: group.id },
+      data: { driverVehicleId: requisition.driverVehicleId },
+      include: { driverVehicle: true },
+    });
+    return NextResponse.json(updated, { status: 201 });
+  }
+
+  if (!workerId) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
 
   const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true } });
   if (!worker) return NextResponse.json({ error: 'Worker not found.' }, { status: 404 });
@@ -121,21 +167,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     );
   }
 
-  let group = await prisma.workDistributionGroup.findUnique({ where: { sourceEntryId: requisition.sectionEntry.id } });
-  if (!group) {
-    const groupCount = await prisma.workDistributionGroup.count({ where: { workDistributionId: dist.id } });
-    group = await prisma.workDistributionGroup.create({
-      data: {
-        workDistributionId: dist.id,
-        orgNodeId: requisition.sectionEntry.orgNodeId!,
-        siteLocation: requisition.sectionEntry.topic || '',
-        remarks: requisition.sectionEntry.discussionPoints,
-        sourceEntryId: requisition.sectionEntry.id,
-        createdByUserId: userId,
-        order: groupCount,
-      },
-    });
-  }
+  const group = await findOrCreateGroup();
 
   const workerCount = await prisma.workDistributionWorker.count({ where: { groupId: group.id } });
   const row = await prisma.workDistributionWorker
@@ -156,4 +188,23 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({ error: 'This worker is already assigned somewhere today.' }, { status: 409 });
   }
   return NextResponse.json(row, { status: 201 });
+}
+
+/** Un-assign a driver & vehicle requisition (worker dispatches are undone per row via [workerRowId]). */
+export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const loaded = await loadForAction(params.id, session);
+  if ('error' in loaded) return loaded.error;
+  const { requisition } = loaded;
+  if (!requisition.driverVehicleId) {
+    return NextResponse.json({ error: 'Only a driver & vehicle requisition can be un-assigned here.' }, { status: 400 });
+  }
+
+  await prisma.workDistributionGroup.updateMany({
+    where: { sourceEntryId: requisition.sectionEntry.id, driverVehicleId: requisition.driverVehicleId },
+    data: { driverVehicleId: null },
+  });
+  return NextResponse.json({ ok: true });
 }

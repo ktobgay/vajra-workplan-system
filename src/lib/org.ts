@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { OrgNode, OrgNodeType, User } from '@prisma/client';
+import { DRIVER_OWNER_UNIT_NAME } from '@/lib/driverVehicle';
 
 // Never include the full User record (has passwordHash) in anything returned
 // to the client — this is the safe subset for "who are the heads" display.
@@ -220,6 +221,11 @@ export async function canManageProjectsAndTopics(user: Pick<User, 'id'> & { syst
     if (await canUserFillNode(user, node.id)) return true;
   }
   return false;
+}
+
+/** The unit that owns the Driver & Vehicle list (see src/lib/driverVehicle.ts). */
+export async function getDriverOwnerNode(): Promise<{ id: string; name: string } | null> {
+  return prisma.orgNode.findFirst({ where: { name: DRIVER_OWNER_UNIT_NAME }, select: { id: true, name: true } });
 }
 
 /**

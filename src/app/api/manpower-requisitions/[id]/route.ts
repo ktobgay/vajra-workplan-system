@@ -46,6 +46,17 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
       { status: 409 }
     );
   }
+  if (row.driverVehicleId) {
+    const assigned = await prisma.workDistributionGroup.findFirst({
+      where: { sourceEntryId: row.sectionEntryId, driverVehicleId: row.driverVehicleId },
+    });
+    if (assigned) {
+      return NextResponse.json(
+        { error: 'Mechanical has already assigned this driver & vehicle — ask them to un-assign it before cancelling.' },
+        { status: 409 }
+      );
+    }
+  }
 
   await prisma.manpowerRequisition.delete({ where: { id: params.id } });
   return NextResponse.json({ ok: true });

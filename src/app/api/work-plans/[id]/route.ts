@@ -29,6 +29,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               fulfillments: { select: { id: true } },
             },
           },
+          workDistributionGroup: { select: { driverVehicleId: true } },
         },
       },
       workDistribution: { select: { id: true } },

@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
+import { driverLabelFromLine, driverVehicleLabel, isDriverManpowerLine } from '@/lib/driverVehicle';
 
 type OrgNode = { id: string; name: string; type: string };
 type DriverRow = { id: string; driverName: string; vehicle: string | null };
@@ -82,8 +83,13 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
 // "Add worker") — shown alongside the requested types so nothing present in
 // the group is silently missing from the summary, just without a target count
 // or shortfall highlighting since there was nothing to fall short of.
+// Driver & vehicle lines aren't worker designations — they're covered by the
+// group's own Driver & Vehicle field, so they're left out of this checklist.
 function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
-  const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
+  const parsedRequired = required
+    .filter((line) => !isDriverManpowerLine(line))
+    .map(parseManpowerLine)
+    .filter(Boolean) as { label: string; count: number }[];
   const requiredLabels = new Set(parsedRequired.map((r) => r.label.trim().toLowerCase()));
 
   const progress = parsedRequired.map(({ label, count }) => {
@@ -983,6 +989,14 @@ function AddGroupForm({ entries, onAdd }: { entries: PlanEntry[]; onAdd: (v: any
       .then((r) => r.json())
       .then((d) => setDrivers(Array.isArray(d) ? d : []));
   }, [selected?.orgNode?.id]);
+
+  // Mechanical's own Agenda 2 row can name a driver & vehicle as manpower —
+  // start the group's Driver & Vehicle on it.
+  useEffect(() => {
+    const plannedLabels = (selected?.manpowerLines || []).filter(isDriverManpowerLine).map(driverLabelFromLine);
+    const planned = drivers.find((d) => plannedLabels.includes(driverVehicleLabel(d)));
+    setDriverVehicleId(planned?.id || '');
+  }, [selected?.id, drivers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="card">

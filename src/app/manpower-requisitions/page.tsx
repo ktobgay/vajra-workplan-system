@@ -19,6 +19,11 @@ type Requisition = {
   id: string;
   quantity: number;
   manpowerLabel: string;
+  // Set for a driver & vehicle requested from Mechanical — fulfilled by
+  // assigning it as the requesting group's Driver & Vehicle, not by
+  // dispatching workers. requestingGroupDriver is whatever that group has now.
+  driverVehicleId: string | null;
+  requestingGroupDriver: string | null;
   purpose: string | null;
   targetOrgNode: { id: string; name: string };
   createdBy: { id: string; name: string } | null;
@@ -44,6 +49,7 @@ function formatDate(d: string) {
 }
 
 function status(r: Requisition) {
+  if (r.driverVehicleId) return r.fulfilledCount > 0 ? { label: 'Assigned', done: true } : { label: 'Pending', done: false };
   const fulfilled = r.fulfilledCount;
   if (fulfilled === 0) return { label: 'Pending', done: false };
   if (fulfilled < r.quantity) return { label: `Partially fulfilled (${fulfilled}/${r.quantity})`, done: false };
@@ -136,7 +142,8 @@ export default function ManpowerRequisitionsPage() {
       <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
         A unit head can ask another unit for workers directly from their own Agenda 2 entry on a Work Plan —
         e.g. Civil requisitions 3 Welders from Electrical. Fulfilling a requisition dispatches named workers straight
-        onto the requesting unit's Work Distribution roster for that day.
+        onto the requesting unit's Work Distribution roster for that day. A driver &amp; vehicle requested from
+        Mechanical is fulfilled by assigning it as that group's Driver &amp; Vehicle.
       </p>
 
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
@@ -172,9 +179,13 @@ export default function ManpowerRequisitionsPage() {
       {groupByDate(incoming).map(({ date, rows }) => (
         <div className="card" key={date || 'unknown'}>
           <h4 style={{ marginTop: 0 }}>{date ? formatDate(date) : 'Unknown date'}</h4>
-          {rows.map((r) => (
-            <IncomingCard key={r.id} r={r} canAct={canActFor(r.targetOrgNode.id)} onChanged={load} />
-          ))}
+          {rows.map((r) =>
+            r.driverVehicleId ? (
+              <DriverIncomingCard key={r.id} r={r} canAct={canActFor(r.targetOrgNode.id)} onChanged={load} />
+            ) : (
+              <IncomingCard key={r.id} r={r} canAct={canActFor(r.targetOrgNode.id)} onChanged={load} />
+            )
+          )}
         </div>
       ))}
 
@@ -362,6 +373,59 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
   );
 }
 
+function DriverIncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const locked = r.sectionEntry.workPlan?.status === 'PUBLISHED';
+  const assigned = r.fulfilledCount > 0;
+  const unitName = r.sectionEntry.orgNode?.name || 'the requesting unit';
+  // The group already carries some *other* driver & vehicle — a group holds only one.
+  const blockedBy = !assigned && r.requestingGroupDriver ? r.requestingGroupDriver : null;
+
+  async function call(method: 'POST' | 'DELETE') {
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}/fulfill`, { method });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Something went wrong.');
+      return;
+    }
+    onChanged();
+  }
+
+  return (
+    <div className="node-block">
+      <RequisitionHeader r={r} />
+      {assigned && (
+        <p style={{ margin: '8px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+          Assigned as {unitName}&rsquo;s Driver &amp; Vehicle for this site.
+          {!locked && canAct && (
+            <button type="button" className="icon-btn" title="Un-assign" disabled={busy} onClick={() => call('DELETE')}>
+              ×
+            </button>
+          )}
+        </p>
+      )}
+      {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
+      {!canAct ? (
+        <p className="locked-note">Only this unit&rsquo;s own head (or Director) can assign drivers &amp; vehicles for this requisition.</p>
+      ) : locked ? (
+        <p className="locked-note">That day&rsquo;s roster is published and locked.</p>
+      ) : assigned ? null : blockedBy ? (
+        <p className="locked-note">
+          {unitName}&rsquo;s group for this site already has {blockedBy} as its Driver &amp; Vehicle — a group holds only one.
+        </p>
+      ) : (
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => call('POST')} style={{ marginTop: 6 }}>
+          Assign {r.manpowerLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function OutgoingCard({ r, canCancel, onChanged }: { r: Requisition; canCancel: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -392,7 +456,7 @@ function OutgoingCard({ r, canCancel, onChanged }: { r: Requisition; canCancel: 
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {canCancel && r.fulfillments.length === 0 && (
+      {canCancel && r.fulfillments.length === 0 && !(r.driverVehicleId && r.fulfilledCount > 0) && (
         <button className="btn btn-secondary" type="button" disabled={busy} onClick={cancel}>
           Cancel requisition
         </button>

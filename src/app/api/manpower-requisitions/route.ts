@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canUserFillNode } from '@/lib/org';
+import { canUserFillNode, getDriverOwnerNode } from '@/lib/org';
+import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 
 const ENTRY_SELECT = {
   id: true,
@@ -44,18 +45,28 @@ export async function GET() {
   // over without preserving that tag (see the duplicate route), so a worker
   // who already satisfies the need would otherwise show as an unfulfilled
   // gap forever after the day it was first dispatched.
+  // A driver & vehicle requisition is fulfilled when the requesting group's
+  // Driver & Vehicle is that exact one.
   const groups = await prisma.workDistributionGroup.findMany({
     where: { sourceEntryId: { in: rows.map((r) => r.sectionEntry.id) } },
-    select: { sourceEntryId: true, workers: { where: { onLeave: false }, select: { worker: { select: { designation: true } } } } },
+    select: {
+      sourceEntryId: true,
+      driverVehicle: { select: { id: true, driverName: true, vehicle: true } },
+      workers: { where: { onLeave: false }, select: { worker: { select: { designation: true } } } },
+    },
   });
-  const designationsByEntryId = new Map(groups.map((g) => [g.sourceEntryId!, g.workers.map((w) => w.worker.designation)]));
+  const groupByEntryId = new Map(groups.map((g) => [g.sourceEntryId!, g]));
 
   const withComputed = rows.map((r) => {
-    const designations = designationsByEntryId.get(r.sectionEntry.id) || [];
-    const fulfilledCount = designations.filter((d) => d.trim().toLowerCase() === r.manpowerLabel.trim().toLowerCase()).length;
+    const group = groupByEntryId.get(r.sectionEntry.id);
+    const designations = group?.workers.map((w) => w.worker.designation) || [];
+    const fulfilledCount = r.driverVehicleId
+      ? Number(group?.driverVehicle?.id === r.driverVehicleId)
+      : designations.filter((d) => d.trim().toLowerCase() === r.manpowerLabel.trim().toLowerCase()).length;
     return {
       ...r,
       fulfilledCount,
+      requestingGroupDriver: group?.driverVehicle ? driverVehicleLabel(group.driverVehicle) : null,
       sectionEntry: {
         ...r.sectionEntry,
         displayTopic: r.sectionEntry.linkedTopic?.name ?? r.sectionEntry.topic ?? '',
@@ -77,12 +88,15 @@ export async function POST(req: Request) {
 
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
-  const { sectionEntryId, targetOrgNodeId, manpowerTypeId, quantity, purpose } = await req.json();
+  const { sectionEntryId, targetOrgNodeId, manpowerTypeId, driverVehicleId, quantity, purpose } = await req.json();
 
-  if (!sectionEntryId || !targetOrgNodeId || !manpowerTypeId) {
-    return NextResponse.json({ error: 'sectionEntryId, targetOrgNodeId and manpowerTypeId are required' }, { status: 400 });
+  if (!sectionEntryId || !targetOrgNodeId || !!manpowerTypeId === !!driverVehicleId) {
+    return NextResponse.json(
+      { error: 'sectionEntryId, targetOrgNodeId and exactly one of manpowerTypeId / driverVehicleId are required' },
+      { status: 400 }
+    );
   }
-  const qty = Number(quantity);
+  const qty = driverVehicleId ? 1 : Number(quantity);
   if (!Number.isFinite(qty) || qty < 1) {
     return NextResponse.json({ error: 'quantity must be at least 1' }, { status: 400 });
   }
@@ -113,9 +127,28 @@ export async function POST(req: Request) {
   const targetNode = await prisma.orgNode.findUnique({ where: { id: targetOrgNodeId } });
   if (!targetNode) return NextResponse.json({ error: 'Target unit not found.' }, { status: 400 });
 
-  const manpowerType = await prisma.manpowerType.findUnique({ where: { id: manpowerTypeId } });
-  if (!manpowerType || !manpowerType.active) {
-    return NextResponse.json({ error: 'That manpower type is not available.' }, { status: 400 });
+  let manpowerLabel: string;
+  if (driverVehicleId) {
+    const owner = await getDriverOwnerNode();
+    if (!owner || owner.id !== targetOrgNodeId) {
+      return NextResponse.json({ error: `Drivers & vehicles can only be requisitioned from ${DRIVER_OWNER_UNIT_NAME}.` }, { status: 400 });
+    }
+    const dv = await prisma.driverVehicle.findUnique({ where: { id: driverVehicleId } });
+    if (!dv || !dv.active) return NextResponse.json({ error: 'That driver & vehicle is not available.' }, { status: 400 });
+    const existing = await prisma.manpowerRequisition.findFirst({ where: { sectionEntryId, driverVehicleId: { not: null } } });
+    if (existing) {
+      return NextResponse.json(
+        { error: `This entry already requisitions ${existing.manpowerLabel} — a Work Distribution group holds one Driver & Vehicle.` },
+        { status: 409 }
+      );
+    }
+    manpowerLabel = driverVehicleLabel(dv);
+  } else {
+    const manpowerType = await prisma.manpowerType.findUnique({ where: { id: manpowerTypeId } });
+    if (!manpowerType || !manpowerType.active) {
+      return NextResponse.json({ error: 'That manpower type is not available.' }, { status: 400 });
+    }
+    manpowerLabel = manpowerType.label;
   }
 
   const count = await prisma.manpowerRequisition.count({ where: { sectionEntryId } });
@@ -123,8 +156,9 @@ export async function POST(req: Request) {
     data: {
       sectionEntryId,
       targetOrgNodeId,
-      manpowerTypeId,
-      manpowerLabel: manpowerType.label,
+      manpowerTypeId: manpowerTypeId || null,
+      driverVehicleId: driverVehicleId || null,
+      manpowerLabel,
       quantity: Math.round(qty),
       purpose: trimmedPurpose,
       createdByUserId: userId,

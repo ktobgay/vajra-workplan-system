@@ -5,7 +5,7 @@
 export function groupsVisibleToHead<
   G extends { orgNodeId: string; workers: { requisition: { targetOrgNodeId: string } | null }[]; tools: unknown[] },
 >(groups: G[], myNodeIds: Set<string>): (G & { dispatchedOnly: boolean })[] {
-  return groups.flatMap((g) => {
+  return groups.flatMap<G & { dispatchedOnly: boolean }>((g) => {
     if (myNodeIds.has(g.orgNodeId)) return [{ ...g, dispatchedOnly: false }];
     const mine = g.workers.filter((w) => w.requisition && myNodeIds.has(w.requisition.targetOrgNodeId));
     return mine.length > 0 ? [{ ...g, workers: mine, tools: [], dispatchedOnly: true }] : [];

@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-
-const VALID_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE', 'LATE_PRESENT'];
+import { ATTENDEE_STATUSES } from '@/lib/attendance';
 
 /** Mark an attendee's status for the day (and an optional remark) — this is
  * the actual attendance-taking action, not a destructive edit, so it's kept
@@ -26,7 +25,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; at
   }
 
   const { status, remark } = await req.json();
-  if (status !== undefined && !VALID_STATUSES.includes(status)) {
+  if (status !== undefined && !ATTENDEE_STATUSES.includes(status)) {
     return NextResponse.json({ error: 'Invalid status.' }, { status: 400 });
   }
 

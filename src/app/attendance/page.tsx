@@ -3,8 +3,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { CalendarDatePicker } from '@/components/CalendarDatePicker';
+import type { CurrentAttendeeStatus } from '@/lib/attendance';
 
-type AttendeeStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE_PRESENT';
+type AttendeeStatus = CurrentAttendeeStatus;
 type AttendeeRow = { id: string; name: string; designation: string | null; userId: string | null; status: AttendeeStatus; remark: string | null };
 type PlanRow = { id: string; meetingDate: string; attendees: AttendeeRow[] };
 
@@ -12,7 +13,7 @@ const STATUS_LABELS: Record<AttendeeStatus, string> = {
   PRESENT: 'Present',
   ABSENT: 'Absent',
   LEAVE: 'Leave',
-  LATE_PRESENT: 'Late Present (LP)',
+  ON_TOUR: 'On Tour',
 };
 
 function formatDate(d: string) {
@@ -125,7 +126,7 @@ export default function AttendancePage() {
                 <span className="tag tag-published">Present: {counts.PRESENT || 0}</span>
                 <span className="tag tag-draft">Absent: {counts.ABSENT || 0}</span>
                 <span className="tag tag-draft">Leave: {counts.LEAVE || 0}</span>
-                <span className="tag tag-draft">Late Present: {counts.LATE_PRESENT || 0}</span>
+                <span className="tag tag-draft">On Tour: {counts.ON_TOUR || 0}</span>
                 <span className="meta" style={{ padding: '4px 0' }}>· {plan.attendees.length} total</span>
               </div>
               <table className="plan-table">

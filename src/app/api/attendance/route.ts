@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { currentAttendeeStatus } from '@/lib/attendance';
 
 /**
  * Attendance is read straight off Attendee rows — every Work Plan's
@@ -43,7 +44,7 @@ export async function GET() {
     ...p,
     attendees: p.attendees.map((a) => ({
       id: a.id,
-      status: a.status,
+      status: currentAttendeeStatus(a.status),
       remark: a.remark,
       userId: a.userId,
       name: a.user?.name ?? a.name,

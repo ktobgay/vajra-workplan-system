@@ -7,6 +7,7 @@ import { formatTime12h, toLocalISODate } from '@/lib/format';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import { driverManpowerLine } from '@/lib/driverVehicle';
+import type { CurrentAttendeeStatus } from '@/lib/attendance';
 
 type Requisition = {
   id: string;
@@ -54,14 +55,14 @@ type Plan = {
 type OrgNode = { id: string; name: string; type: string };
 type UserRow = { id: string; name: string; designation: string | null };
 type ManpowerTypeRow = { id: string; label: string };
-type AttendeeStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE_PRESENT';
+type AttendeeStatus = CurrentAttendeeStatus;
 type AttendeeRow = { id: string; name: string; designation: string | null; userId: string | null; status: AttendeeStatus; remark: string | null };
 
 const ATTENDEE_STATUS_LABELS: Record<AttendeeStatus, string> = {
   PRESENT: 'Present',
   ABSENT: 'Absent',
   LEAVE: 'Leave',
-  LATE_PRESENT: 'Late Present (LP)',
+  ON_TOUR: 'On Tour',
 };
 
 function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: string[]) => void }) {
@@ -614,7 +615,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
   const sodUserIds = new Set(plan.sods.map((s) => s.user.id));
 
-  // Present stays up top; anyone Absent/Leave/Late Present sinks to the
+  // Present stays up top; anyone Absent/Leave/On Tour sinks to the
   // bottom (and gets a highlighted row, see AttendeeRowView) so they're easy
   // to spot at a glance instead of hunting through the full roster. A stable
   // sort keeps each group in its original order.
@@ -1186,10 +1187,12 @@ function AttendeeRowView({
     setRemarkDraft(a.remark || '');
   }, [a.remark]);
 
-  const notPresent = a.status !== 'PRESENT';
+  // On Tour is working away from the meeting, not missing — blue, not red.
+  const rowBackground =
+    a.status === 'PRESENT' ? undefined : a.status === 'ON_TOUR' ? 'rgba(47, 111, 163, 0.10)' : 'rgba(176, 52, 52, 0.08)';
 
   return (
-    <tr style={notPresent ? { background: 'rgba(176, 52, 52, 0.08)' } : undefined}>
+    <tr style={rowBackground ? { background: rowBackground } : undefined}>
       <td>{slNo}</td>
       <td>
         {a.name}

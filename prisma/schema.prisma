@@ -223,13 +223,17 @@ model SodGroupMember {
 
 // Present is the default the day starts with — auto-populated for every
 // active User when a Work Plan is created (see POST /api/work-plans and its
-// duplicate route). LATE_PRESENT covers someone who showed up but after the
-// meeting started ("LP" in the old paper register).
+// duplicate route). ON_TOUR is someone away on official work (out of station)
+// during the meeting — not absent. LATE_PRESENT ("LP") is retired: no longer
+// offered or accepted, and any rows still holding it read as PRESENT (see
+// src/lib/attendance.ts). It stays in the enum only because dropping it would
+// fail the deploy on rows that still use it.
 enum AttendeeStatus {
   PRESENT
   ABSENT
   LEAVE
   LATE_PRESENT
+  ON_TOUR
 }
 
 model Attendee {

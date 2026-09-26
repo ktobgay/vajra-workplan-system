@@ -1987,6 +1987,33 @@ requisitions left. No server errors; `tsc` clean; local `db push` had no data-lo
 
 ---
 
+## Phase 68 (2026-09-26) — "On Tour" attendance status; Late Present (LP) retired
+
+**Requested:** a status for attendees out of station on work during the meeting — user asked for a
+suggested term first, picked **On Tour** (over my "On Duty (OD)" recommendation), and said "remove LP".
+
+**Schema (additive):** `ON_TOUR` added to `AttendeeStatus`. `LATE_PRESENT` deliberately **kept in the
+enum**: production may have LP rows, and dropping an in-use enum value fails `db push` (same
+deploy-blocking trap as `Worker.isDriver`), plus it would erase history. Instead
+`src/lib/attendance.ts` defines `CurrentAttendeeStatus` (enum minus LATE_PRESENT), `ATTENDEE_STATUSES`
+(what the PATCH route accepts — LP now 400s), and `currentAttendeeStatus()` which reads an old LP as
+PRESENT. Applied in `GET /api/work-plans/[id]`, `GET /api/attendance`, and the CSV export, so no client
+ever sees LATE_PRESENT. If the live DB is ever confirmed free of LP rows, the enum value can be dropped.
+
+**UI:** dropdown Present / Absent / Leave / On Tour; On Tour sorts to the bottom with the other
+not-present rows but with a blue highlight `rgba(47,111,163,0.10)` (red stays for Absent/Leave) —
+working away, not missing. Remark field works as for Absent/Leave. Attendance page count tag and CSV
+column are "On Tour"; CSV day code **T**.
+
+**Verified (local, Admin Kezang Loday):** temporarily set Dorji Choden (16/09 plan) to LATE_PRESENT via
+SQL → API returned PRESENT, CSV "P", no "LP" anywhere. Set Rinchen Lhamo On Tour via the dropdown with
+remark "Site visit to Gelephu" → moved to the not-present group (22 of 25), blue vs Absent's red;
+Attendance API counted ON_TOUR 1; CSV showed "T" on the 16th and an "On Tour" total. PATCH with
+LATE_PRESENT → 400. Both attendees restored to PRESENT (0 LP/On Tour rows left). `db push` had no
+data-loss warning; `tsc` clean; no server errors.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

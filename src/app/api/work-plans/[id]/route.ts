@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getNodesUserCanFill } from '@/lib/org';
+import { currentAttendeeStatus } from '@/lib/attendance';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -45,6 +46,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     ...plan,
     attendees: plan.attendees.map((a) => ({
       ...a,
+      status: currentAttendeeStatus(a.status),
       name: a.user?.name ?? a.name,
       designation: a.user?.designation ?? a.designation,
     })),

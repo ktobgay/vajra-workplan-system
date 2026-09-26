@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { currentAttendeeStatus, type CurrentAttendeeStatus } from '@/lib/attendance';
 
-const STATUS_CODE: Record<string, string> = { PRESENT: 'P', ABSENT: 'A', LEAVE: 'L', LATE_PRESENT: 'LP' };
+const STATUS_CODE: Record<CurrentAttendeeStatus, string> = { PRESENT: 'P', ABSENT: 'A', LEAVE: 'L', ON_TOUR: 'T' };
 
 function csvEscape(v: string) {
   return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
@@ -12,8 +13,8 @@ function csvEscape(v: string) {
 /**
  * Monthly attendance register as CSV (opens directly in Excel — no new
  * dependency needed for that). One row per person who appears as an
- * attendee anywhere in the month, one column per calendar day, P/A/L/LP
- * per day, plus a monthly total of each. Admin-only, same as the rest of
+ * attendee anywhere in the month, one column per calendar day, P/A/L/T
+ * (T = On Tour) per day, plus a monthly total of each. Admin-only, same as the rest of
  * the Attendance report.
  */
 export async function GET(req: Request) {
@@ -57,7 +58,7 @@ export async function GET(req: Request) {
       const name = a.user?.name ?? a.name;
       const designation = a.user?.designation ?? a.designation ?? '';
       if (!rows.has(key)) rows.set(key, { key, name, designation, days: new Map() });
-      rows.get(key)!.days.set(day, STATUS_CODE[a.status] || '');
+      rows.get(key)!.days.set(day, STATUS_CODE[currentAttendeeStatus(a.status)]);
     }
   }
 
@@ -70,16 +71,16 @@ export async function GET(req: Request) {
     'Present',
     'Absent',
     'Leave',
-    'Late Present',
+    'On Tour',
   ];
 
   const lines = [header.map(csvEscape).join(',')];
   for (const r of sortedRows) {
     const dayCells = Array.from({ length: daysInMonth }, (_, i) => r.days.get(i + 1) || '');
-    const counts = { P: 0, A: 0, L: 0, LP: 0 } as Record<string, number>;
+    const counts = { P: 0, A: 0, L: 0, T: 0 } as Record<string, number>;
     for (const code of r.days.values()) if (counts[code] !== undefined) counts[code]++;
     lines.push(
-      [r.name, r.designation, ...dayCells, String(counts.P), String(counts.A), String(counts.L), String(counts.LP)]
+      [r.name, r.designation, ...dayCells, String(counts.P), String(counts.A), String(counts.L), String(counts.T)]
         .map((v) => csvEscape(String(v)))
         .join(',')
     );

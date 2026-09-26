@@ -2014,6 +2014,36 @@ data-loss warning; `tsc` clean; no server errors.
 
 ---
 
+## Phase 69 (2026-09-26) — Work Distribution: heads see only their own unit; Plan vs Day-end views; National dropped
+
+**Requested:** (1) a head should only see their own unit's Work Distribution, like the Work Plan;
+(2) show only Sl. No / Name / Designation at first, no National (UI and PDF) — wage/half day/OT are
+filled only at the end of the work day, so showing them up front confused people; same for materials
+(show what's requested, not issued/approval status) until the rest is needed.
+
+**Visibility:** `GET /api/work-distributions/[id]` filters groups for non-Admin/Director via
+`groupsVisibleToHead()` (`src/lib/workDistributionVisibility.ts`, using `getNodesUserCanFill` like
+Agenda 2): own groups in full; another unit's group only if it holds workers this head dispatched by
+requisition (they still own those workers' pay — see the worker PATCH route), shown with just those
+workers, no tools, `dispatchedOnly: true`, and a note. The response now also carries
+`workerAssignments` (workerId → site/unit, company-wide) so the add-worker picker still says "already at
+X" for groups the head can't see. The roster PDF stays complete for everyone, same as the Work Plan
+PDF. Checked with a script against real heads on the 16/09 roster: Sonam Dorji (Timber & Woodwork) sees
+Lucas in full; Bishal Rai (Mechanical) sees Lucas "sent-workers only" with just Dawa Dorji; Yeshi Choden
+sees nothing.
+
+**Views:** a Plan / Day-end entry switch on the page, defaulting to Day-end from the work date onward
+and Plan before it (compares the browser's local date to `distributionDate`), switchable any time.
+Plan: Sl.No, Name, Designation + remove; tools list just item + requested qty ("Tools & Equipment
+requested:"). Day-end: adds Wage, Half Day, OT, Amount, mark-on-leave, the Manpower Expense row, tool
+status tags/rate/amount and Materials Expense Total. National removed from both views, the add-worker
+picker labels, and the roster PDF (header + `workerCells` + the "No workers" and empty-table colspans).
+Browser-verified both views on 16/09 (defaulted to Day-end); rendered the real roster HTML via Puppeteer
+— 7 header columns, all 152 rows line up (no colspan drift), no "National"/"Foreign Worker"; real PDF
+route 200. Temp tool request used for the check was deleted.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

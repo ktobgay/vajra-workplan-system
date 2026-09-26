@@ -4,7 +4,6 @@ import { issuedQuantity, type ToolRequisitionQty } from './toolRequisition';
 
 type DistWorker = {
   name: string;
-  nationality: string;
   designation: string;
   dietPreference: string | null;
   onLongLeave: boolean;
@@ -74,7 +73,6 @@ function workerCells(w: DistWorker, red: boolean, designationColspan = 1) {
   const style = red ? ' style="color:#c0392b;"' : '';
   const colspanAttr = designationColspan > 1 ? ` colspan="${designationColspan}"` : '';
   return `<td${style}>${esc(w.name)}</td>
-           <td${style}>${w.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National'}</td>
            <td${style}${colspanAttr}>${esc(w.designation)}</td>`;
 }
 
@@ -163,7 +161,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
         const red = !!entry && (entry.onLeave || entry.worker.onLongLeave);
         const nameCell = entry
           ? workerCells(entry.worker, red, designationColspan)
-          : `<td colspan="${2 + designationColspan}" style="color:#999;">-No workers added yet-</td>`;
+          : `<td colspan="${1 + designationColspan}" style="color:#999;">-No workers added yet-</td>`;
         const dietTd = !showDietSlot ? '' : entry ? dietCell(entry.worker.dietPreference, red) : blankDietCell(red);
         const groupCells =
           i === 0
@@ -312,7 +310,6 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       <tr>
         <th>Sl.No</th>
         <th>Name</th>
-        <th>National</th>
         <th>Designation</th>
         ${anyOutOfArea ? '<th>Diet</th>' : ''}
         <th>Driver Name &amp; Vehicle</th>
@@ -322,7 +319,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       </tr>
     </thead>
     <tbody>
-      ${rowsHtml || `<tr><td colspan="${anyOutOfArea ? 9 : 8}" style="color:#999;">-No workers in Master Data yet-</td></tr>`}
+      ${rowsHtml || `<tr><td colspan="${anyOutOfArea ? 8 : 7}" style="color:#999;">-No workers in Master Data yet-</td></tr>`}
     </tbody>
   </table>
 

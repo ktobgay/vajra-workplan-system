@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getNodesUserCanFill } from '@/lib/org';
+import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -54,23 +56,35 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // already reads sourceEntry.manpowerLines live instead of a stored
   // snapshot. Reassigning an entry's unit in the Work Plan should move its
   // paired group along with it.
-  const withLiveData = {
-    ...row,
-    groups: row.groups.map((g) => {
-      const orgNode = g.sourceEntry?.orgNode || g.orgNode;
-      // linkedTopic's current name wins over the (possibly stale/null) plain
-      // topic text — same live-derive as the Work Plan entry itself.
-      const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
-      return {
-        ...g,
-        orgNode,
-        orgNodeId: orgNode.id,
-        siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
-        remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
-      };
-    }),
-  };
-  return NextResponse.json(withLiveData);
+  const liveGroups = row.groups.map((g) => {
+    const orgNode = g.sourceEntry?.orgNode || g.orgNode;
+    // linkedTopic's current name wins over the (possibly stale/null) plain
+    // topic text — same live-derive as the Work Plan entry itself.
+    const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
+    return {
+      ...g,
+      orgNode,
+      orgNodeId: orgNode.id,
+      siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
+      remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
+    };
+  });
+
+  // Where every worker sits today, company-wide — lets the add-worker picker
+  // say "already at X" even for groups this user can't see.
+  const workerAssignments: Record<string, { siteLocation: string; orgNodeName: string }> = {};
+  for (const g of liveGroups) {
+    for (const w of g.workers) workerAssignments[w.workerId] = { siteLocation: g.siteLocation, orgNodeName: g.orgNode.name };
+  }
+
+  const role = (session.user as any).role;
+  let groups = liveGroups.map((g) => ({ ...g, dispatchedOnly: false }));
+  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+    const myNodeIds = new Set((await getNodesUserCanFill((session.user as any).id, role)).map((n) => n.id));
+    groups = groupsVisibleToHead(liveGroups, myNodeIds);
+  }
+
+  return NextResponse.json({ ...row, groups, workerAssignments });
 }
 
 function canEditHeader(session: any, row: { compiledByUserId: string | null }) {

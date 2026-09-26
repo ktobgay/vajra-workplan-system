@@ -7,10 +7,11 @@ import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { driverLabelFromLine, driverVehicleLabel, isDriverManpowerLine } from '@/lib/driverVehicle';
+import { toLocalISODate } from '@/lib/format';
 
 type OrgNode = { id: string; name: string; type: string };
 type DriverRow = { id: string; driverName: string; vehicle: string | null };
-type WorkerRow = { id: string; name: string; nationality: string; designation: string; onLongLeave: boolean };
+type WorkerRow = { id: string; name: string; designation: string; onLongLeave: boolean };
 type ToolOption = {
   id: string;
   name: string;
@@ -36,7 +37,7 @@ type GroupWorker = {
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
-  worker: { id: string; name: string; nationality: string; designation: string };
+  worker: { id: string; name: string; designation: string };
 };
 type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; tool: ToolOption };
 type Group = {
@@ -50,6 +51,9 @@ type Group = {
   workers: GroupWorker[];
   tools: GroupTool[];
   sourceEntry: { id: string; manpowerLines: string[]; topicId: string | null } | null;
+  // Another unit's group, shown only because this head dispatched some of its
+  // workers by requisition — workers limited to those, no tools.
+  dispatchedOnly: boolean;
 };
 
 type Dist = {
@@ -61,7 +65,14 @@ type Dist = {
   compiledBy: { id: string; name: string } | null;
   workPlan: { id: string; meetingDate: string } | null;
   groups: Group[];
+  workerAssignments: Record<string, { siteLocation: string; orgNodeName: string }>;
 };
+
+// "Plan" is what the roster looks like when it's drawn up the day before:
+// who goes where and what's requested. "Day-end" adds what's only filled in
+// after the work day — wage, half day, OT, leave, and what Store &
+// Procurement actually issued/got back.
+type RosterView = 'plan' | 'dayEnd';
 
 function money(n: number) {
   return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -160,6 +171,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [toolOptions, setToolOptions] = useState<ToolOption[]>([]);
   const [error, setError] = useState('');
+  const [chosenView, setChosenView] = useState<RosterView | null>(null);
   const colorMap = useMemo(() => buildOrgColorMap(orgTree), [orgTree]);
 
   const userId = (session?.user as any)?.id;
@@ -226,13 +238,13 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   // an already-assigned worker from every other group's picker (which is
   // hard to tell apart from "not on this unit's roster at all"), track
   // *where* each already-assigned worker currently sits today so the picker
-  // can show it directly — see AddWorkerForm below.
-  const workerAssignments = new Map<string, { siteLocation: string; orgNodeName: string }>();
-  for (const g of dist.groups) {
-    for (const w of g.workers) {
-      workerAssignments.set(w.worker.id, { siteLocation: g.siteLocation, orgNodeName: g.orgNode.name });
-    }
-  }
+  // can show it directly — see AddWorkerForm below. Comes from the API, since
+  // a head no longer sees other units' groups.
+  const workerAssignments = new Map(Object.entries(dist.workerAssignments));
+
+  // Day-end from the work date itself onwards (that's when wages/OT get
+  // filled in), Plan before it — either can be picked any time.
+  const view: RosterView = chosenView ?? (toLocalISODate(new Date()) >= dist.distributionDate.slice(0, 10) ? 'dayEnd' : 'plan');
 
   // Continuous Sl.No numbering across the whole document — unaffected by the
   // same-Topic clustering below, each group keeps its own printed-roster
@@ -329,6 +341,33 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Compiled by: {dist.compiledBy.name}</p>
       )}
 
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '4px 0 14px' }}>
+        <div role="tablist" aria-label="Roster view" style={{ display: 'inline-flex', gap: 4 }}>
+          {(
+            [
+              ['plan', 'Plan'],
+              ['dayEnd', 'Day-end entry'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={view === value}
+              className={`btn ${view === value ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setChosenView(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="meta">
+          {view === 'plan'
+            ? 'Who goes where, and the tools & equipment requested. Switch to Day-end entry after the work day to fill in wage, half day, OT and leave, and see what was issued and returned.'
+            : 'Wage, half day, OT and leave for the day, plus what Store & Procurement issued and got back — filled in after the work day.'}
+        </span>
+      </div>
+
       {groupsWithSlNos.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No groups yet.</p>}
 
       {clusters.map((cluster) => {
@@ -338,6 +377,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             group={group}
             startSlNo={start}
             locked={locked}
+            dayEnd={view === 'dayEnd'}
             color={colorMap[group.orgNode.id]}
             canEdit={myNodeIds.has(group.orgNode.id)}
             canEditPayFor={(w) =>
@@ -448,6 +488,7 @@ function GroupCard({
   group,
   startSlNo,
   locked,
+  dayEnd,
   color,
   canEdit,
   canEditPayFor,
@@ -468,6 +509,7 @@ function GroupCard({
   group: Group;
   startSlNo: number;
   locked: boolean;
+  dayEnd: boolean;
   color?: string;
   canEdit: boolean;
   // A worker dispatched here via a Manpower Requisition is still paid by
@@ -551,19 +593,35 @@ function GroupCard({
         </ul>
       )}
 
-      {group.sourceEntry && <ManpowerChecklist required={group.sourceEntry.manpowerLines} workers={group.workers} />}
+      {group.dispatchedOnly && (
+        <p className="locked-note" style={{ margin: '6px 0 0' }}>
+          Only the workers your unit sent here by requisition are shown — {group.orgNode.name} manages the rest of
+          this group. You fill in their wage, half day and OT.
+        </p>
+      )}
+
+      {group.sourceEntry && !group.dispatchedOnly && (
+        <ManpowerChecklist required={group.sourceEntry.manpowerLines} workers={group.workers} />
+      )}
 
       <table className="plan-table" style={{ marginTop: 10 }}>
         <thead>
           <tr>
             <th style={{ width: 60, ...headerStyle }}>Sl.No</th>
             <th style={headerStyle}>Name</th>
-            <th style={headerStyle}>National</th>
             <th style={headerStyle}>Designation</th>
-            <th style={headerStyle}>Wage</th>
-            <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">Half Day</th>
-            <th style={headerStyle} title="Number of separate OT turns this worker did today">OT</th>
-            <th style={headerStyle}>Amount</th>
+            {dayEnd && (
+              <>
+                <th style={headerStyle}>Wage</th>
+                <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">
+                  Half Day
+                </th>
+                <th style={headerStyle} title="Number of separate OT turns this worker did today">
+                  OT
+                </th>
+                <th style={headerStyle}>Amount</th>
+              </>
+            )}
             {!locked && canEdit && <th style={headerStyle}></th>}
           </tr>
         </thead>
@@ -582,8 +640,9 @@ function GroupCard({
                     </div>
                   )}
                 </td>
-                <td>{w.worker.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National'}</td>
                 <td>{w.worker.designation}</td>
+                {dayEnd && (
+                  <>
                 <td>
                   {!locked && canEditPay ? (
                     <input
@@ -626,11 +685,15 @@ function GroupCard({
                   )}
                 </td>
                 <td>{amount != null ? money(amount) : '—'}</td>
+                  </>
+                )}
                 {!locked && canEdit && (
                   <td style={{ display: 'flex', gap: 6 }}>
-                    <button className="icon-btn" title={w.onLeave ? 'Mark present' : 'Mark on leave'} onClick={() => onToggleLeave(w.id, !w.onLeave)}>
-                      {w.onLeave ? '✓' : '⏸'}
-                    </button>
+                    {dayEnd && (
+                      <button className="icon-btn" title={w.onLeave ? 'Mark present' : 'Mark on leave'} onClick={() => onToggleLeave(w.id, !w.onLeave)}>
+                        {w.onLeave ? '✓' : '⏸'}
+                      </button>
+                    )}
                     <button className="icon-btn" title="Remove" onClick={() => onRemoveWorker(w.id)}>
                       ×
                     </button>
@@ -641,14 +704,14 @@ function GroupCard({
           })}
           {group.workers.length === 0 && (
             <tr>
-              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
                 No workers added yet.
               </td>
             </tr>
           )}
-          {group.workers.length > 0 && (
+          {dayEnd && group.workers.length > 0 && (
             <tr style={{ fontWeight: 700 }}>
-              <td colSpan={3}>Manpower Expense</td>
+              <td colSpan={2}>Manpower Expense</td>
               <td>{group.workers.filter((w) => !w.onLeave).length} working</td>
               <td colSpan={3}></td>
               <td>
@@ -675,9 +738,12 @@ function GroupCard({
         />
       )}
 
+      {!group.dispatchedOnly && (
       <div style={{ marginTop: 14 }}>
         <div className="meta" style={{ marginBottom: 4 }}>
-          Tools &amp; Equipment requisition (Materials Expense — only the used quantity is costed):
+          {dayEnd
+            ? 'Tools & Equipment requisition (Materials Expense — only the used quantity is costed):'
+            : 'Tools & Equipment requested:'}
         </div>
         {group.tools.length === 0 && (locked || !canEdit) && <span className="meta">None added.</span>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -697,7 +763,7 @@ function GroupCard({
                   padding: '6px 10px',
                   background: 'var(--bg-page)',
                   borderRadius: 8,
-                  opacity: status === 'RETURNED' ? 0.7 : 1,
+                  opacity: dayEnd && status === 'RETURNED' ? 0.7 : 1,
                 }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -718,32 +784,36 @@ function GroupCard({
                   ) : (
                     <span className="meta">requested {t.quantityRequested}</span>
                   )}
-                  {status === 'REQUESTED' && (
-                    <span className="tag tag-draft" title="Waiting for the Store & Procurement head to issue it">
-                      Awaiting issue
-                    </span>
+                  {dayEnd && (
+                    <>
+                      {status === 'REQUESTED' && (
+                        <span className="tag tag-draft" title="Waiting for the Store & Procurement head to issue it">
+                          Awaiting issue
+                        </span>
+                      )}
+                      {status === 'ISSUED' && <span className="tag">Issued {issued}</span>}
+                      {status === 'RETURNED' && (
+                        <span className="tag tag-published">
+                          Issued {issued} · Returned {t.quantityReturned} · Used {usedQuantity(t)}
+                        </span>
+                      )}
+                      {!locked && canEdit ? (
+                        <input
+                          type="number"
+                          min={0}
+                          defaultValue={t.rate ?? ''}
+                          key={`${t.id}-rate-${t.rate}`}
+                          onBlur={(e) => onUpdateToolRate(t.id, e.target.value)}
+                          title="Rate per unit used"
+                          placeholder="Rate"
+                          style={{ width: 70 }}
+                        />
+                      ) : (
+                        t.rate != null && <span className="meta">@ {money(t.rate)}</span>
+                      )}
+                      {amount != null && status !== 'REQUESTED' && <span className="meta">= {money(amount)}</span>}
+                    </>
                   )}
-                  {status === 'ISSUED' && <span className="tag">Issued {issued}</span>}
-                  {status === 'RETURNED' && (
-                    <span className="tag tag-published">
-                      Issued {issued} · Returned {t.quantityReturned} · Used {usedQuantity(t)}
-                    </span>
-                  )}
-                  {!locked && canEdit ? (
-                    <input
-                      type="number"
-                      min={0}
-                      defaultValue={t.rate ?? ''}
-                      key={`${t.id}-rate-${t.rate}`}
-                      onBlur={(e) => onUpdateToolRate(t.id, e.target.value)}
-                      title="Rate per unit used"
-                      placeholder="Rate"
-                      style={{ width: 70 }}
-                    />
-                  ) : (
-                    t.rate != null && <span className="meta">@ {money(t.rate)}</span>
-                  )}
-                  {amount != null && status !== 'REQUESTED' && <span className="meta">= {money(amount)}</span>}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   {!locked && canEdit && status === 'REQUESTED' && (
@@ -764,12 +834,13 @@ function GroupCard({
         {!locked && canEdit && (
           <AddToolForm options={toolOptions} existingIds={group.tools.map((t) => t.tool.id)} onAdd={onAddTool} />
         )}
-        {group.tools.length > 0 && (
+        {dayEnd && group.tools.length > 0 && (
           <div className="meta" style={{ marginTop: 6, fontWeight: 700 }}>
             Materials Expense Total: {money(group.tools.reduce((sum, t) => sum + (toolCost(t) ?? 0), 0))}
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -902,7 +973,6 @@ function AddWorkerForm({
       .then((d) => setOptions(Array.isArray(d) ? d : []));
   }, [orgNodeId]);
 
-  const natLabel = (o: WorkerRow) => (o.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
   // Long-leave workers aren't dispatchable at all — kept out of the picker
   // entirely, same as before. Already-assigned-elsewhere workers, unlike
   // before, stay in the list (see below) instead of being hidden.
@@ -916,11 +986,11 @@ function AddWorkerForm({
   const otherWorkers = available.filter((o) => !isNeeded(o));
 
   const optionLabel = (o: WorkerRow) => {
-    if (!isAssignedElsewhere(o)) return `${o.name} — ${natLabel(o)}, ${o.designation}`;
+    if (!isAssignedElsewhere(o)) return `${o.name} — ${o.designation}`;
     const at = workerAssignments.get(o.id)!;
     return `${o.name} — ${o.designation} (already at "${at.siteLocation}" — ${at.orgNodeName})`;
   };
-  const searchText = (o: WorkerRow) => `${o.name} ${o.designation} ${natLabel(o)}`;
+  const searchText = (o: WorkerRow) => `${o.name} ${o.designation}`;
 
   const sections = [
     { label: 'Needed for this group', options: neededWorkers },

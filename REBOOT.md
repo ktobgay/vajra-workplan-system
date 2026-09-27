@@ -2044,6 +2044,42 @@ route 200. Temp tool request used for the check was deleted.
 
 ---
 
+## Phase 70 (2026-09-27) — Drivers: labour in the Work Plan, driving via Work Distribution's Driver & Vehicle field
+
+**User's rule (supersedes Phase 67's pickers):** a driver picked in the Work Plan's Manpower Required is
+*labour*, same as any manpower type ("Bus Driver (1)" etc., already Mechanical-scoped types, dispatched
+as Workers). Driving/operating is chosen in Work Distribution's Driver Name & Vehicle field: Mechanical's
+own groups set it directly; any other unit's pick is a requisition to Mechanical's head and only reaches
+the column once assigned.
+
+**Removed (Phase 67):** named "Drivers & Vehicles" sections in both Work Plan pickers, the
+`Driver & Vehicle: …` manpower-line helpers, the AddGroupForm pre-select, the driver branch of
+`POST /api/manpower-requisitions` (manpower types only again), and `/api/drivers/work-plan-options`.
+Old `Driver & Vehicle: …` lines already saved on the live site stay as harmless text (they have no
+"(count)", so the checklist ignores them).
+
+**Added:** `setGroupDriver()` in `src/lib/groupDriver.ts`, used by group create (POST groups, after
+creating) and group PATCH `{ driverVehicleId }`. Owner (Mechanical) group → sets `driverVehicleId`.
+Other units → one driver requisition per entry (`ManpowerRequisition.driverVehicleId`, quantity 1,
+purpose "Driving / operating at <site>"), replacing a pending one; 409 once assigned ("ask their head to
+un-assign"); `null` cancels a pending request; a pre-existing directly-set driver on a non-Mechanical
+group is cleared when a request is made so the later assignment isn't blocked. No longer gated by the
+*Work Plan's* publish lock (only the roster's), which the old `POST /api/manpower-requisitions` path
+would have hit. `GET /api/work-distributions/[id]` returns `driverOwnerNodeId` and per-group
+`driverRequest`; the group card's `DriverField` shows a picker (Mechanical), "-- Request from
+Mechanical --" picker, "requested X · Awaiting Mechanical · Cancel request", or "X · Assigned by
+Mechanical". Fulfil/un-assign/cancel on the Manpower Requisitions page are unchanged from Phase 67.
+
+**Verified:** `tsc` + full `npm run build` clean. Script against local data: request → replace →
+assigned → change 409 → cancel; Mechanical group sets directly. Browser (local Admin Kuenzang Tobgay,
+temp local-only Mechanical headship, removed after): Lucas picked Tractor → "Awaiting Mechanical";
+Manpower Requisitions Assign (201) → "Assigned by Mechanical", Work Plan shows it Assigned, change 409;
+AddGroupForm hint only for non-Mechanical entries; Workshop (Mechanical) group created with DC Bolero set
+directly, no request; Work Plan manpower picker lists only driver *types*. Cleaned up via the app's own
+un-assign → cancel → delete group; 0 driver requisitions, 0 temp heads left.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

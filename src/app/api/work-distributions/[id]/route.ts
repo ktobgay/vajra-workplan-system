@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getNodesUserCanFill } from '@/lib/org';
+import { getDriverOwnerNode, getNodesUserCanFill } from '@/lib/org';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
@@ -34,6 +34,11 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               linkedTopic: { select: { name: true } },
               discussionPoints: true,
               orgNode: true,
+              manpowerRequisitions: {
+                where: { driverVehicleId: { not: null } },
+                select: { id: true, driverVehicleId: true, manpowerLabel: true },
+                take: 1,
+              },
             },
           },
         },
@@ -67,6 +72,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       orgNodeId: orgNode.id,
       siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
       remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
+      // A non-Mechanical unit's Driver & Vehicle request to Mechanical —
+      // pending until it matches driverVehicleId (i.e. Mechanical assigned it).
+      driverRequest: g.sourceEntry?.manpowerRequisitions[0] ?? null,
     };
   });
 
@@ -84,7 +92,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     groups = groupsVisibleToHead(liveGroups, myNodeIds);
   }
 
-  return NextResponse.json({ ...row, groups, workerAssignments });
+  const driverOwner = await getDriverOwnerNode();
+  return NextResponse.json({ ...row, groups, workerAssignments, driverOwnerNodeId: driverOwner?.id ?? null });
 }
 
 function canEditHeader(session: any, row: { compiledByUserId: string | null }) {

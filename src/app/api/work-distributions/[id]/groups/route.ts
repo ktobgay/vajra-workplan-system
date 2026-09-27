@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
+import { setGroupDriver } from '@/lib/groupDriver';
 
 /**
  * Who may add a Work Distribution group: the resolved head of the source
@@ -31,7 +32,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   if (!sourceEntryId) return NextResponse.json({ error: 'sourceEntryId is required' }, { status: 400 });
 
-  const entry = await prisma.sectionEntry.findUnique({ where: { id: sourceEntryId }, include: { orgNode: true } });
+  const entry = await prisma.sectionEntry.findUnique({
+    where: { id: sourceEntryId },
+    include: { orgNode: true, linkedTopic: { select: { name: true } } },
+  });
   if (!entry || entry.section !== 'WORK_DISTRIBUTION' || entry.workPlanId !== dist.workPlanId || !entry.orgNodeId) {
     return NextResponse.json(
       { error: 'That entry is not a valid Agenda 2 item on this roster\'s paired Work Plan.' },
@@ -56,24 +60,26 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         siteLocation: entry.topic || '',
         remarks: entry.discussionPoints,
         outOfArea: !!outOfArea,
-        driverVehicleId: driverVehicleId || null,
         sourceEntryId: entry.id,
         createdByUserId: userId,
         order: count,
-      },
-      include: {
-        orgNode: true,
-        driverVehicle: true,
-        createdBy: { select: { id: true, name: true, designation: true } },
-        workers: { include: { worker: true } },
-        tools: { include: { tool: true } },
-        sourceEntry: { select: { id: true, manpowerLines: true } },
       },
     })
     .catch(() => null);
 
   if (!group) {
     return NextResponse.json({ error: 'A group for that Agenda 2 entry already exists.' }, { status: 409 });
+  }
+
+  // Mechanical's own groups get the driver straight away; anyone else's
+  // becomes a requisition to Mechanical's head.
+  if (driverVehicleId) {
+    const failed = await setGroupDriver(
+      { id: group.id, orgNodeId: entry.orgNodeId, sourceEntryId: entry.id, siteLocation: entry.linkedTopic?.name ?? entry.topic ?? '', driverVehicleId: null },
+      driverVehicleId,
+      userId
+    );
+    if (failed) return NextResponse.json({ error: `Group added, but ${failed.error}` }, { status: failed.status });
   }
 
   return NextResponse.json(group, { status: 201 });

@@ -6,7 +6,7 @@ import { useSession } from 'next-auth/react';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
-import { driverLabelFromLine, driverVehicleLabel, isDriverManpowerLine } from '@/lib/driverVehicle';
+import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
 
 type OrgNode = { id: string; name: string; type: string };
@@ -54,6 +54,9 @@ type Group = {
   // Another unit's group, shown only because this head dispatched some of its
   // workers by requisition — workers limited to those, no tools.
   dispatchedOnly: boolean;
+  // This group's Driver & Vehicle request to Mechanical, if any — pending
+  // until Mechanical assigns it (driverVehicle then matches).
+  driverRequest: { id: string; driverVehicleId: string | null; manpowerLabel: string } | null;
 };
 
 type Dist = {
@@ -66,6 +69,9 @@ type Dist = {
   workPlan: { id: string; meetingDate: string } | null;
   groups: Group[];
   workerAssignments: Record<string, { siteLocation: string; orgNodeName: string }>;
+  // Mechanical — owns the Driver & Vehicle list, so only its groups set a
+  // driver directly; every other unit's choice is a request to it.
+  driverOwnerNodeId: string | null;
 };
 
 // "Plan" is what the roster looks like when it's drawn up the day before:
@@ -94,13 +100,8 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
 // "Add worker") — shown alongside the requested types so nothing present in
 // the group is silently missing from the summary, just without a target count
 // or shortfall highlighting since there was nothing to fall short of.
-// Driver & vehicle lines aren't worker designations — they're covered by the
-// group's own Driver & Vehicle field, so they're left out of this checklist.
 function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
-  const parsedRequired = required
-    .filter((line) => !isDriverManpowerLine(line))
-    .map(parseManpowerLine)
-    .filter(Boolean) as { label: string; count: number }[];
+  const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
   const requiredLabels = new Set(parsedRequired.map((r) => r.label.trim().toLowerCase()));
 
   const progress = parsedRequired.map(({ label, count }) => {
@@ -170,6 +171,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   const [planEntries, setPlanEntries] = useState<PlanEntry[]>([]);
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [toolOptions, setToolOptions] = useState<ToolOption[]>([]);
+  const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [error, setError] = useState('');
   const [chosenView, setChosenView] = useState<RosterView | null>(null);
   const colorMap = useMemo(() => buildOrgColorMap(orgTree), [orgTree]);
@@ -199,6 +201,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
     loadToolOptions();
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
+    fetch('/api/drivers?activeOnly=1').then((r) => r.json()).then((d) => setDrivers(Array.isArray(d) ? d : []));
   }, [load, loadToolOptions]);
 
   useEffect(() => {
@@ -386,6 +389,9 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             hideSiteHeading={cluster.items.length > 1}
             workerAssignments={workerAssignments}
             toolOptions={toolOptions}
+            drivers={drivers}
+            isDriverOwnerUnit={group.orgNode.id === dist.driverOwnerNodeId}
+            onSetDriver={(driverVehicleId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { driverVehicleId })}
             onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
             onToggleOutOfArea={(outOfArea) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { outOfArea })}
             onAddWorker={(workerId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers`, 'POST', { workerId })}
@@ -422,6 +428,8 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
       {!locked && (
         <AddGroupForm
           entries={availableEntries}
+          drivers={drivers}
+          driverOwnerNodeId={dist.driverOwnerNodeId}
           onAdd={(v) => api(`/api/work-distributions/${dist.id}/groups`, 'POST', v)}
         />
       )}
@@ -495,6 +503,9 @@ function GroupCard({
   hideSiteHeading,
   workerAssignments,
   toolOptions,
+  drivers,
+  isDriverOwnerUnit,
+  onSetDriver,
   onDeleteGroup,
   onToggleOutOfArea,
   onAddWorker,
@@ -519,6 +530,9 @@ function GroupCard({
   hideSiteHeading?: boolean;
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   toolOptions: ToolOption[];
+  drivers: DriverRow[];
+  isDriverOwnerUnit: boolean;
+  onSetDriver: (driverVehicleId: string | null) => void;
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
   onAddWorker: (workerId: string) => void;
@@ -530,9 +544,6 @@ function GroupCard({
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
   onUpdateToolRate: (rowId: string, rate: string) => void;
 }) {
-  const driverLabel = group.driverVehicle
-    ? `${group.driverVehicle.driverName}${group.driverVehicle.vehicle ? ` (${group.driverVehicle.vehicle})` : ''}`
-    : '--NA--';
   const headerStyle = color ? { background: color, color: readableTextColor(color) } : undefined;
 
   return (
@@ -564,10 +575,8 @@ function GroupCard({
               </span>
             )}
           </h4>
-          <div className="meta">
-            Driver &amp; Vehicle: {driverLabel}
-            {group.createdBy && ` · Filled by ${group.createdBy.name}`}
-          </div>
+          <DriverField group={group} drivers={drivers} isOwnerUnit={isDriverOwnerUnit} editable={!locked && canEdit} onSet={onSetDriver} />
+          {group.createdBy && <div className="meta">Filled by {group.createdBy.name}</div>}
         </div>
         {!locked && canEdit && (
           <div style={{ display: 'flex', gap: 6 }}>
@@ -845,6 +854,85 @@ function GroupCard({
   );
 }
 
+// The group's Driver & Vehicle — the driving/operating role. Mechanical owns
+// the list and sets its own groups' driver directly; any other unit picks one
+// to request it from Mechanical, and it only shows as the group's driver once
+// Mechanical's head assigns it (Manpower Requisitions page).
+function DriverField({
+  group,
+  drivers,
+  isOwnerUnit,
+  editable,
+  onSet,
+}: {
+  group: Group;
+  drivers: DriverRow[];
+  isOwnerUnit: boolean;
+  editable: boolean;
+  onSet: (driverVehicleId: string | null) => void;
+}) {
+  const assigned = group.driverVehicle;
+  const request = group.driverRequest;
+  const pending = !!request && request.driverVehicleId !== assigned?.id;
+  const linkBtn = { background: 'none', border: 'none', padding: 0, color: 'var(--text-muted)', textDecoration: 'underline', cursor: 'pointer', fontSize: 12.5 };
+  const row = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' as const };
+  const picker = (emptyLabel: string) => (
+    <select value={assigned?.id ?? ''} onChange={(e) => onSet(e.target.value || null)} style={{ width: 'auto', maxWidth: 280 }}>
+      <option value="">{emptyLabel}</option>
+      {drivers.map((d) => (
+        <option key={d.id} value={d.id}>
+          {driverVehicleLabel(d)}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (!editable || group.dispatchedOnly) {
+    return (
+      <div className="meta">
+        Driver &amp; Vehicle: {assigned ? driverVehicleLabel(assigned) : '--NA--'}
+        {pending && ` · requested from ${DRIVER_OWNER_UNIT_NAME}: ${request!.manpowerLabel} (awaiting)`}
+      </div>
+    );
+  }
+
+  if (isOwnerUnit) {
+    return (
+      <div className="meta" style={row}>
+        Driver &amp; Vehicle: {picker('--NA--')}
+      </div>
+    );
+  }
+
+  if (request && !pending) {
+    return (
+      <div className="meta" style={row}>
+        Driver &amp; Vehicle: {driverVehicleLabel(assigned!)}
+        <span className="tag tag-published">Assigned by {DRIVER_OWNER_UNIT_NAME}</span>
+      </div>
+    );
+  }
+
+  if (pending) {
+    return (
+      <div className="meta" style={row}>
+        Driver &amp; Vehicle: requested {request!.manpowerLabel}
+        <span className="tag tag-draft">Awaiting {DRIVER_OWNER_UNIT_NAME}</span>
+        <button type="button" style={linkBtn} onClick={() => onSet(null)}>
+          Cancel request
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="meta" style={row}>
+      Driver &amp; Vehicle: {picker(`-- Request from ${DRIVER_OWNER_UNIT_NAME} --`)}
+      <span>Picking one sends a requisition to {DRIVER_OWNER_UNIT_NAME}&rsquo;s head.</span>
+    </div>
+  );
+}
+
 function AddToolForm({
   options,
   existingIds,
@@ -1038,9 +1126,18 @@ function AddWorkerForm({
   );
 }
 
-function AddGroupForm({ entries, onAdd }: { entries: PlanEntry[]; onAdd: (v: any) => void }) {
+function AddGroupForm({
+  entries,
+  drivers,
+  driverOwnerNodeId,
+  onAdd,
+}: {
+  entries: PlanEntry[];
+  drivers: DriverRow[];
+  driverOwnerNodeId: string | null;
+  onAdd: (v: any) => void;
+}) {
   const [entryId, setEntryId] = useState('');
-  const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [driverVehicleId, setDriverVehicleId] = useState('');
   const [outOfArea, setOutOfArea] = useState(false);
 
@@ -1049,24 +1146,7 @@ function AddGroupForm({ entries, onAdd }: { entries: PlanEntry[]; onAdd: (v: any
   }, [entries, entryId]);
 
   const selected = entries.find((e) => e.id === entryId) || null;
-
-  useEffect(() => {
-    if (!selected?.orgNode?.id) {
-      setDrivers([]);
-      return;
-    }
-    fetch(`/api/drivers?orgNodeId=${selected.orgNode.id}&activeOnly=1`)
-      .then((r) => r.json())
-      .then((d) => setDrivers(Array.isArray(d) ? d : []));
-  }, [selected?.orgNode?.id]);
-
-  // Mechanical's own Agenda 2 row can name a driver & vehicle as manpower —
-  // start the group's Driver & Vehicle on it.
-  useEffect(() => {
-    const plannedLabels = (selected?.manpowerLines || []).filter(isDriverManpowerLine).map(driverLabelFromLine);
-    const planned = drivers.find((d) => plannedLabels.includes(driverVehicleLabel(d)));
-    setDriverVehicleId(planned?.id || '');
-  }, [selected?.id, drivers]); // eslint-disable-line react-hooks/exhaustive-deps
+  const requestsDriver = !!selected?.orgNode && selected.orgNode.id !== driverOwnerNodeId;
 
   return (
     <div className="card">
@@ -1129,11 +1209,16 @@ function AddGroupForm({ entries, onAdd }: { entries: PlanEntry[]; onAdd: (v: any
               <option value="">--NA--</option>
               {drivers.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.driverName}
-                  {d.vehicle ? ` (${d.vehicle})` : ''}
+                  {driverVehicleLabel(d)}
                 </option>
               ))}
             </select>
+            {requestsDriver && driverVehicleId && (
+              <p className="locked-note" style={{ marginTop: 4, marginBottom: 0 }}>
+                This is sent to {DRIVER_OWNER_UNIT_NAME}&rsquo;s head as a requisition — it appears in the Driver Name &amp;
+                Vehicle column once they assign it.
+              </p>
+            )}
           </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '4px 0 10px' }}>

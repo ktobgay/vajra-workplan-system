@@ -6,7 +6,6 @@ import { useSession } from 'next-auth/react';
 import { formatTime12h, toLocalISODate } from '@/lib/format';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
-import { driverManpowerLine } from '@/lib/driverVehicle';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
 
 type Requisition = {
@@ -111,26 +110,13 @@ function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: st
   );
 }
 
-// The Driver & Vehicle list and the unit that owns it (Mechanical).
-type DriverOptions = { orgNode: { id: string; name: string } | null; drivers: { id: string; label: string }[] };
-
-function useDriverOptions(): DriverOptions {
-  const [data, setData] = useState<DriverOptions>({ orgNode: null, drivers: [] });
-  useEffect(() => {
-    fetch('/api/drivers/work-plan-options')
-      .then((r) => r.json())
-      .then((d) => setData({ orgNode: d?.orgNode ?? null, drivers: Array.isArray(d?.drivers) ? d.drivers : [] }));
-  }, []);
-  return data;
-}
-
-const DRIVER_OPTION_PREFIX = 'driver::';
-
+// A driver picked here is labour, same as any other manpower type (e.g.
+// "Bus Driver (1)") — their driving/operating role is set separately, as the
+// group's Driver & Vehicle in Work Distribution.
 function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; values: string[]; onChange: (v: string[]) => void }) {
   const [manpowerTypes, setManpowerTypes] = useState<ManpowerTypeRow[]>([]);
   const [manpowerTypeId, setManpowerTypeId] = useState('');
   const [manpowerCount, setManpowerCount] = useState(1);
-  const driverOptions = useDriverOptions();
 
   useEffect(() => {
     if (!orgNodeId) return;
@@ -142,23 +128,6 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
         setManpowerTypeId(rows[0]?.id || '');
       });
   }, [orgNodeId]);
-
-  // Only the unit that owns the Driver & Vehicle list gets it as its own
-  // manpower; everyone else requisitions a driver & vehicle from that unit.
-  const drivers =
-    driverOptions.orgNode?.id === orgNodeId
-      ? driverOptions.drivers
-          .map((d) => ({ id: `${DRIVER_OPTION_PREFIX}${d.id}`, label: d.label }))
-          .filter((d) => !values.includes(driverManpowerLine(d.label)))
-      : [];
-  const sections =
-    drivers.length > 0
-      ? [
-          { label: 'Manpower types', options: manpowerTypes },
-          { label: 'Drivers & Vehicles', options: drivers },
-        ].filter((s) => s.options.length > 0)
-      : [{ label: '', options: manpowerTypes }];
-  const pickingDriver = manpowerTypeId.startsWith(DRIVER_OPTION_PREFIX);
 
   return (
     <div>
@@ -178,14 +147,14 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
         </div>
       ))}
       <div className="bullet-input-row">
-        {manpowerTypes.length > 0 || drivers.length > 0 ? (
+        {manpowerTypes.length > 0 ? (
           <Combobox
-            sections={sections}
+            sections={[{ label: '', options: manpowerTypes }]}
             value={manpowerTypeId}
             onSelect={setManpowerTypeId}
             getLabel={(m) => m.label}
             getSearchText={(m) => m.label}
-            placeholder={drivers.length > 0 ? 'Search a manpower type or driver & vehicle…' : 'Search or select a manpower type…'}
+            placeholder="Search or select a manpower type…"
             emptyText="No manpower type matches that search."
           />
         ) : (
@@ -193,27 +162,18 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
             No manpower types set up for this unit yet — add some under Master Data.
           </span>
         )}
-        {!pickingDriver && (
-          <input
-            type="number"
-            min={1}
-            value={manpowerCount}
-            onChange={(e) => setManpowerCount(parseInt(e.target.value, 10) || 1)}
-            style={{ width: 70 }}
-          />
-        )}
+        <input
+          type="number"
+          min={1}
+          value={manpowerCount}
+          onChange={(e) => setManpowerCount(parseInt(e.target.value, 10) || 1)}
+          style={{ width: 70 }}
+        />
         <button
           type="button"
           className="btn btn-secondary"
           disabled={!manpowerTypeId}
           onClick={() => {
-            if (pickingDriver) {
-              const driver = drivers.find((d) => d.id === manpowerTypeId);
-              if (!driver) return;
-              onChange([...values, driverManpowerLine(driver.label)]);
-              setManpowerTypeId(manpowerTypes[0]?.id || '');
-              return;
-            }
             const type = manpowerTypes.find((m) => m.id === manpowerTypeId);
             if (!type) return;
             onChange([...values, `${type.label} (${manpowerCount})`]);
@@ -234,8 +194,9 @@ function flattenOrgTree(nodes: any[], depth = 0): { id: string; name: string; de
   ]);
 }
 
-// A driver & vehicle requisition is met once Mechanical has set it as the
-// entry's Work Distribution group's Driver & Vehicle.
+// A driver & vehicle requisition (raised from Work Distribution's Driver &
+// Vehicle field) is met once Mechanical has set it as the entry's group's
+// Driver & Vehicle.
 function isDriverRequisitionAssigned(r: Requisition, groupDriverVehicleId: string | null | undefined): boolean {
   return !!r.driverVehicleId && r.driverVehicleId === groupDriverVehicleId;
 }
@@ -264,20 +225,10 @@ function requisitionStatus(r: Requisition, groupDriverVehicleId: string | null |
 // unit's roster it could resolve to, so it can't be a target for a
 // cross-unit requisition. The requesting unit's own node is always excluded
 // (can't requisition from yourself).
-// The owning unit's named drivers & vehicles are offered too, in their own
-// "<unit> — Drivers & Vehicles" section right after that unit's types.
-type TypeUnitOption = {
-  id: string;
-  manpowerTypeId: string | null;
-  driverVehicleId: string | null;
-  orgNodeId: string;
-  label: string;
-  unitName: string;
-};
+type TypeUnitOption = { id: string; manpowerTypeId: string; orgNodeId: string; label: string; unitName: string };
 
 function useManpowerTypeUnitOptions(excludeOrgNodeId: string): { label: string; options: TypeUnitOption[] }[] {
   const [allTypes, setAllTypes] = useState<{ id: string; label: string; orgNodes: { id: string; name: string }[] }[]>([]);
-  const driverOptions = useDriverOptions();
 
   useEffect(() => {
     fetch('/api/manpower-types?activeOnly=1')
@@ -288,41 +239,10 @@ function useManpowerTypeUnitOptions(excludeOrgNodeId: string): { label: string; 
   const options: TypeUnitOption[] = allTypes.flatMap((t) =>
     t.orgNodes
       .filter((n) => n.id !== excludeOrgNodeId)
-      .map((n) => ({
-        id: `${t.id}::${n.id}`,
-        manpowerTypeId: t.id,
-        driverVehicleId: null,
-        orgNodeId: n.id,
-        label: t.label,
-        unitName: n.name,
-      }))
+      .map((n) => ({ id: `${t.id}::${n.id}`, manpowerTypeId: t.id, orgNodeId: n.id, label: t.label, unitName: n.name }))
   );
   const unitNames = Array.from(new Set(options.map((o) => o.unitName))).sort((a, b) => a.localeCompare(b));
-  const sections = unitNames.map((name) => ({ label: name, options: options.filter((o) => o.unitName === name) }));
-
-  const owner = driverOptions.orgNode;
-  if (owner && owner.id !== excludeOrgNodeId && driverOptions.drivers.length > 0) {
-    const driverSection = {
-      label: `${owner.name} — Drivers & Vehicles`,
-      options: driverOptions.drivers.map((d) => ({
-        id: `${DRIVER_OPTION_PREFIX}${d.id}`,
-        manpowerTypeId: null,
-        driverVehicleId: d.id,
-        orgNodeId: owner.id,
-        label: d.label,
-        unitName: owner.name,
-      })),
-    };
-    const ownerIndex = sections.findIndex((s) => s.label === owner.name);
-    sections.splice(ownerIndex === -1 ? sections.length : ownerIndex + 1, 0, driverSection);
-  }
-  return sections;
-}
-
-function requisitionPlaceholder(sections: { options: TypeUnitOption[] }[]): string {
-  return sections.some((s) => s.options.some((o) => o.driverVehicleId))
-    ? 'Search a manpower type or driver & vehicle…'
-    : 'Search a manpower type…';
+  return unitNames.map((name) => ({ label: name, options: options.filter((o) => o.unitName === name) }));
 }
 
 function RequisitionPanel({
@@ -358,8 +278,7 @@ function RequisitionPanel({
         sectionEntryId: entryId,
         targetOrgNodeId: selected.orgNodeId,
         manpowerTypeId: selected.manpowerTypeId,
-        driverVehicleId: selected.driverVehicleId,
-        quantity: selected.driverVehicleId ? 1 : quantity,
+        quantity,
         purpose: purpose.trim(),
       }),
     });
@@ -423,18 +342,16 @@ function RequisitionPanel({
           onSelect={setSelectedId}
           getLabel={(o) => o.label}
           getSearchText={(o) => `${o.label} ${o.unitName}`}
-          placeholder={requisitionPlaceholder(sections)}
+          placeholder="Search a manpower type…"
           emptyText="No manpower type matches that search."
         />
-        {!selected?.driverVehicleId && (
-          <input
-            type="number"
-            min={1}
-            value={quantity}
-            onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-            style={{ width: 70 }}
-          />
-        )}
+        <input
+          type="number"
+          min={1}
+          value={quantity}
+          onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+          style={{ width: 70 }}
+        />
         <input
           placeholder="What is this for?"
           value={purpose}
@@ -1349,8 +1266,7 @@ type StagedRequisition = {
   key: string;
   targetOrgNodeId: string;
   targetOrgNodeName: string;
-  manpowerTypeId: string | null;
-  driverVehicleId: string | null;
+  manpowerTypeId: string;
   manpowerLabel: string;
   quantity: number;
   purpose: string;
@@ -1409,18 +1325,16 @@ function StagedRequisitionPicker({
           onSelect={setSelectedId}
           getLabel={(o) => o.label}
           getSearchText={(o) => `${o.label} ${o.unitName}`}
-          placeholder={requisitionPlaceholder(sections)}
+          placeholder="Search a manpower type…"
           emptyText="No manpower type matches that search."
         />
-        {!selected?.driverVehicleId && (
-          <input
-            type="number"
-            min={1}
-            value={quantity}
-            onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-            style={{ width: 70 }}
-          />
-        )}
+        <input
+          type="number"
+          min={1}
+          value={quantity}
+          onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+          style={{ width: 70 }}
+        />
         <input
           placeholder="What is this for?"
           value={purpose}
@@ -1430,12 +1344,7 @@ function StagedRequisitionPicker({
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={!selected || !purpose.trim() || (!!selected.driverVehicleId && staged.some((r) => r.driverVehicleId))}
-          title={
-            selected?.driverVehicleId && staged.some((r) => r.driverVehicleId)
-              ? 'A Work Distribution group holds one Driver & Vehicle — only one can be requisitioned per entry.'
-              : undefined
-          }
+          disabled={!selected || !purpose.trim()}
           onClick={() => {
             if (!selected || !purpose.trim()) return;
             onStage({
@@ -1443,9 +1352,8 @@ function StagedRequisitionPicker({
               targetOrgNodeId: selected.orgNodeId,
               targetOrgNodeName: selected.unitName,
               manpowerTypeId: selected.manpowerTypeId,
-              driverVehicleId: selected.driverVehicleId,
               manpowerLabel: selected.label,
-              quantity: selected.driverVehicleId ? 1 : quantity,
+              quantity,
               purpose: purpose.trim(),
             });
             setSelectedId('');
@@ -1476,7 +1384,7 @@ function WorkDistributionForm({
   }) => Promise<{ id: string } | null>;
   onAddRequisition: (
     sectionEntryId: string,
-    v: { targetOrgNodeId: string; manpowerTypeId: string | null; driverVehicleId: string | null; quantity: number; purpose: string }
+    v: { targetOrgNodeId: string; manpowerTypeId: string; quantity: number; purpose: string }
   ) => Promise<any>;
 }) {
   const [nodeId, setNodeId] = useState(nodes[0]?.id || '');
@@ -1504,7 +1412,6 @@ function WorkDistributionForm({
         await onAddRequisition(created.id, {
           targetOrgNodeId: r.targetOrgNodeId,
           manpowerTypeId: r.manpowerTypeId,
-          driverVehicleId: r.driverVehicleId,
           quantity: r.quantity,
           purpose: r.purpose,
         });

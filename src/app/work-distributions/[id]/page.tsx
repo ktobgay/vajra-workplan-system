@@ -57,6 +57,9 @@ type Group = {
   // This group's Driver & Vehicle request to Mechanical, if any — pending
   // until Mechanical assigns it (driverVehicle then matches).
   driverRequest: { id: string; driverVehicleId: string | null; manpowerLabel: string } | null;
+  // Drivers Mechanical named as labour in the Work Plan — filled in from the
+  // plan automatically (not Workers, not editable here, no wage/OT).
+  plannedDrivers: { id: string; name: string; designation: string }[];
 };
 
 type Dist = {
@@ -103,15 +106,19 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
 //
 // A line names either a manpower type ("Carpenter (2)", met by workers of that
 // designation) or a specific person — a driver Mechanical listed as labour
-// ("Phub Wangdi (1)", met by that worker). Each worker counts toward one line
-// only: their own name first, then their designation.
-function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
+// ("Phub Wangdi (1)", met by that worker — or automatically, when they're a
+// driver filled in from the plan, see plannedDrivers). Each worker counts
+// toward one line only: their own name first, then their designation.
+function computeManpowerProgress(required: string[], workers: GroupWorker[], plannedDriverNames: string[] = []) {
   const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
   const key = (s: string) => s.trim().toLowerCase();
   const requiredKeys = new Set(parsedRequired.map((r) => key(r.label)));
 
   const addedByKey = new Map<string, number>();
   const extraCounts = new Map<string, number>();
+  for (const name of plannedDriverNames) {
+    if (requiredKeys.has(key(name))) addedByKey.set(key(name), (addedByKey.get(key(name)) ?? 0) + 1);
+  }
   for (const w of workers) {
     const match = [key(w.worker.name), key(w.worker.designation)].find((k) => requiredKeys.has(k));
     if (match) addedByKey.set(match, (addedByKey.get(match) ?? 0) + 1);
@@ -265,7 +272,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   let runningSlNo = 0;
   const groupsWithSlNos = dist.groups.map((g) => {
     const start = runningSlNo + 1;
-    runningSlNo += Math.max(g.workers.length, 1);
+    runningSlNo += Math.max(g.workers.length + g.plannedDrivers.length, 1);
     return { group: g, start };
   });
 
@@ -464,8 +471,16 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   );
 }
 
-function ManpowerChecklist({ required, workers }: { required: string[]; workers: GroupWorker[] }) {
-  const progress = computeManpowerProgress(required, workers);
+function ManpowerChecklist({
+  required,
+  workers,
+  plannedDriverNames,
+}: {
+  required: string[];
+  workers: GroupWorker[];
+  plannedDriverNames: string[];
+}) {
+  const progress = computeManpowerProgress(required, workers, plannedDriverNames);
   if (progress.length === 0) return null;
 
   return (
@@ -620,7 +635,11 @@ function GroupCard({
       )}
 
       {group.sourceEntry && !group.dispatchedOnly && (
-        <ManpowerChecklist required={group.sourceEntry.manpowerLines} workers={group.workers} />
+        <ManpowerChecklist
+          required={group.sourceEntry.manpowerLines}
+          workers={group.workers}
+          plannedDriverNames={group.plannedDrivers.map((d) => d.name)}
+        />
       )}
 
       <table className="plan-table" style={{ marginTop: 10 }}>
@@ -721,17 +740,35 @@ function GroupCard({
               </tr>
             );
           })}
-          {group.workers.length === 0 && (
+          {group.plannedDrivers.map((d, i) => (
+            <tr key={`driver-${d.id}`}>
+              <td>{startSlNo + group.workers.length + i}</td>
+              <td>
+                {d.name}
+                <div className="meta" title="Named as labour in the Work Plan's Manpower Required — edit it there to change">
+                  from Work Plan
+                </div>
+              </td>
+              <td>{d.designation}</td>
+              {dayEnd && (
+                <td colSpan={4} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
+                  Paid under Drivers/Operators
+                </td>
+              )}
+              {!locked && canEdit && <td></td>}
+            </tr>
+          ))}
+          {group.workers.length === 0 && group.plannedDrivers.length === 0 && (
             <tr>
               <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
                 No workers added yet.
               </td>
             </tr>
           )}
-          {dayEnd && group.workers.length > 0 && (
+          {dayEnd && group.workers.length + group.plannedDrivers.length > 0 && (
             <tr style={{ fontWeight: 700 }}>
               <td colSpan={2}>Manpower Expense</td>
-              <td>{group.workers.filter((w) => !w.onLeave).length} working</td>
+              <td>{group.workers.filter((w) => !w.onLeave).length + group.plannedDrivers.length} working</td>
               <td colSpan={3}></td>
               <td>
                 {money(
@@ -750,7 +787,11 @@ function GroupCard({
         <AddWorkerForm
           orgNodeId={group.orgNode.id}
           workerAssignments={workerAssignments}
-          neededLabels={computeManpowerProgress(group.sourceEntry?.manpowerLines || [], group.workers)
+          neededLabels={computeManpowerProgress(
+            group.sourceEntry?.manpowerLines || [],
+            group.workers,
+            group.plannedDrivers.map((d) => d.name)
+          )
             .filter((p) => p.outstanding > 0)
             .map((p) => p.label)}
           onAdd={onAddWorker}

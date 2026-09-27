@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getDriverOwnerNode, getNodesUserCanFill } from '@/lib/org';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
+import { plannedDriversByGroup } from '@/lib/plannedDrivers';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -92,8 +93,11 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     groups = groupsVisibleToHead(liveGroups, myNodeIds);
   }
 
+  const planned = await plannedDriversByGroup(liveGroups);
+  const withPlannedDrivers = groups.map((g) => ({ ...g, plannedDrivers: g.dispatchedOnly ? [] : planned.get(g.id) ?? [] }));
+
   const driverOwner = await getDriverOwnerNode();
-  return NextResponse.json({ ...row, groups, workerAssignments, driverOwnerNodeId: driverOwner?.id ?? null });
+  return NextResponse.json({ ...row, groups: withPlannedDrivers, workerAssignments, driverOwnerNodeId: driverOwner?.id ?? null });
 }
 
 function canEditHeader(session: any, row: { compiledByUserId: string | null }) {

@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { buildWorkDistributionHtml } from '@/lib/pdf-template-distribution';
 import { STANDING_ASSIGNMENT_GROUPS } from '@/lib/standingWorkAssignments';
 import { launchPdfBrowser } from '@/lib/pdfBrowser';
+import { plannedDriversByGroup } from '@/lib/plannedDrivers';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -29,6 +30,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               topicId: true,
               linkedTopic: { select: { name: true } },
               discussionPoints: true,
+              manpowerLines: true,
               orgNode: { select: { name: true } },
             },
           },
@@ -37,6 +39,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     },
   });
   if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const planned = await plannedDriversByGroup(dist.groups);
 
   // Site location, remarks & unit/section always reflect the current Agenda 2 entry.
   dist.groups = dist.groups.map((g) => {
@@ -94,8 +97,21 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     // No logo uploaded yet — PDF renders without one.
   }
 
+  // Drivers Mechanical named as labour in the Work Plan print as rows of their
+  // group, after its dispatched workers (see plannedDriversByGroup).
+  const groupsWithDrivers = dist.groups.map((g) => ({
+    ...g,
+    workers: [
+      ...g.workers,
+      ...(planned.get(g.id) ?? []).map((d) => ({
+        onLeave: false,
+        worker: { name: d.name, designation: d.designation, dietPreference: null, onLongLeave: false },
+      })),
+    ],
+  }));
+
   const html = buildWorkDistributionHtml(
-    { ...dist, unassignedWorkers, unassignedLongLeaveWorkers, standingAssignments } as any,
+    { ...dist, groups: groupsWithDrivers, unassignedWorkers, unassignedLongLeaveWorkers, standingAssignments } as any,
     brand,
     logoDataUri
   );

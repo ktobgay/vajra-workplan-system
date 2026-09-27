@@ -2106,6 +2106,38 @@ Cleaned up (group deleted, Workshop lines restored). `tsc` + full `npm run build
 
 ---
 
+## Phase 72 (2026-09-27) — Drivers named in the Work Plan auto-fill the Work Distribution roster
+
+**Reported from Render (Bishal Rai, Mechanical, "Lower Batching Plant"):** the Phase 71 named lines
+(Kumar Pokhrel, Sangay Tshering, Chandra Bdr Alley, Sangay Thinley, Tenzin Gyeltshen — each "(1)")
+showed in Work Distribution as unmet chips (0/1), and the worker picker didn't offer them — on
+production the drivers evidently aren't active Workers under Mechanical (production data differs from the
+local snapshot, where most are). User: "just auto fill the drivers names from work plan to work
+distribution".
+
+**How:** `plannedDriversByGroup()` (`src/lib/plannedDrivers.ts`) reads each group's source entry
+`manpowerLines`, matches line labels (minus "(n)") against active Drivers & Vehicles names, and returns
+`{ id, name, designation: "Driver/Operator (<vehicle>)" }` per group, skipping anyone already added to the
+group as a worker by the same name. **Derived, not stored** — no WorkDistributionWorker rows, because
+drivers aren't Workers (a stored row needs a Worker FK) and because their pay is already the Daily Work
+Report's PIU Drivers/Operators row (a wage here would double-count Section A). Consequences: added or
+removed only by editing the Work Plan line; no wage/OT/leave/remove on those rows (Day-end shows
+"Paid under Drivers/Operators"); not in Weekly Expense or Section A. `GET /api/work-distributions/[id]`
+adds `plannedDrivers` per group ([] for dispatched-only groups); the page renders them after the
+group's workers (Sl.No continues, "from Work Plan"), counts them toward their named checklist line and
+the "N working" total; the roster PDF route appends them as rows of their group. The Phase 71 name
+mismatch between the two master lists no longer matters for this, since lines come from the Drivers &
+Vehicles names themselves.
+
+**Verified:** `tsc` + full `npm run build` clean. Locally added "Chandra Bdr (1)" (no matching Worker —
+same as production) and "Kinga (1)" to Lower Batching Plant, created its group with no workers → rows
+10/11 "Chandra Bdr — Driver/Operator (Transit Mixer)", "Kinga — Driver/Operator (Wheel Excavator)",
+chips 1/1, Plan view 3 columns, Day-end "Paid under Drivers/Operators", "2 working". Roster HTML
+rendered the same two rows; all 154 rows aligned to 7 columns; real PDF route 200. Test group deleted,
+entry lines restored; no server errors.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

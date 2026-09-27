@@ -100,21 +100,31 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
 // "Add worker") — shown alongside the requested types so nothing present in
 // the group is silently missing from the summary, just without a target count
 // or shortfall highlighting since there was nothing to fall short of.
+//
+// A line names either a manpower type ("Carpenter (2)", met by workers of that
+// designation) or a specific person — a driver Mechanical listed as labour
+// ("Phub Wangdi (1)", met by that worker). Each worker counts toward one line
+// only: their own name first, then their designation.
 function computeManpowerProgress(required: string[], workers: GroupWorker[]) {
   const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
-  const requiredLabels = new Set(parsedRequired.map((r) => r.label.trim().toLowerCase()));
+  const key = (s: string) => s.trim().toLowerCase();
+  const requiredKeys = new Set(parsedRequired.map((r) => key(r.label)));
 
-  const progress = parsedRequired.map(({ label, count }) => {
-    const added = workers.filter((w) => w.worker.designation.trim().toLowerCase() === label.trim().toLowerCase()).length;
-    return { label, count: count as number | null, added, outstanding: Math.max(count - added, 0) };
-  });
-
+  const addedByKey = new Map<string, number>();
   const extraCounts = new Map<string, number>();
   for (const w of workers) {
-    const label = w.worker.designation.trim();
-    if (!label || requiredLabels.has(label.toLowerCase())) continue;
-    extraCounts.set(label, (extraCounts.get(label) ?? 0) + 1);
+    const match = [key(w.worker.name), key(w.worker.designation)].find((k) => requiredKeys.has(k));
+    if (match) addedByKey.set(match, (addedByKey.get(match) ?? 0) + 1);
+    else if (w.worker.designation.trim()) {
+      const label = w.worker.designation.trim();
+      extraCounts.set(label, (extraCounts.get(label) ?? 0) + 1);
+    }
   }
+
+  const progress = parsedRequired.map(({ label, count }) => {
+    const added = addedByKey.get(key(label)) ?? 0;
+    return { label, count: count as number | null, added, outstanding: Math.max(count - added, 0) };
+  });
   const extra = Array.from(extraCounts, ([label, added]) => ({ label, count: null as number | null, added, outstanding: 0 }));
 
   return [...progress, ...extra];
@@ -1069,7 +1079,9 @@ function AddWorkerForm({
   const available = pickable.filter((o) => !isAssignedElsewhere(o));
   const assignedElsewhere = pickable.filter(isAssignedElsewhere);
 
-  const isNeeded = (o: WorkerRow) => neededLabels.some((label) => o.designation.trim().toLowerCase() === label.trim().toLowerCase());
+  // A needed line is a designation, or a person's name (a driver listed as labour).
+  const isNeeded = (o: WorkerRow) =>
+    neededLabels.some((label) => [o.designation, o.name].some((v) => v.trim().toLowerCase() === label.trim().toLowerCase()));
   const neededWorkers = available.filter(isNeeded);
   const otherWorkers = available.filter((o) => !isNeeded(o));
 

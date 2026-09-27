@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { getDriverOwnerNode } from '@/lib/org';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -9,6 +10,10 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const activeOnly = searchParams.get('activeOnly') === '1';
+  // ?unit=<orgNodeId> — the list only as that unit's own manpower, so empty
+  // for any unit other than the one that owns it (Mechanical).
+  const unit = searchParams.get('unit');
+  if (unit && unit !== (await getDriverOwnerNode())?.id) return NextResponse.json([]);
 
   const where: any = {};
   if (activeOnly) where.active = true;

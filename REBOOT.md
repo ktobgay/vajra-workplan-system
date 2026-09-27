@@ -2080,6 +2080,32 @@ un-assign → cancel → delete group; 0 driver requisitions, 0 temp heads left.
 
 ---
 
+## Phase 71 (2026-09-27) — Mechanical names drivers as labour in Manpower Required
+
+**Correction to Phase 70:** I had read "same like selecting other manpower types" as "use the driver
+manpower types only" and removed driver names from Mechanical's picker. The user wants the **names**
+there — as labour, "considered same as other workers".
+
+**How:** `GET /api/drivers?unit=<orgNodeId>` returns the list only for the owner unit (Mechanical), `[]`
+for any other. Mechanical's ManpowerPicker shows a "Drivers" section (Drivers & Vehicles names); picking
+one adds the plain line `<name> (1)` (count box hidden). Work Distribution's `computeManpowerProgress`
+now treats a line label as a designation **or a person's name**; each worker counts toward one line —
+name first, then designation — so a named driver isn't also shown as an extra "Tractor Driver" chip.
+AddWorkerForm's "Needed for this group" matches by name too. No Driver & Vehicle side effect — driving
+stays the Phase 70 Driver & Vehicle field.
+
+**Depends on the two master lists using the same name.** Locally 8 of 10 match exactly; mismatched:
+Drivers & Vehicles "Bhakta Prd Rai" vs Worker "Bhakta Prasad Rai", "Chandra Bdr" vs Worker "Chandry Bdr
+Allay" — their named lines would never show as met until one name is edited to match. Told the user.
+
+**Verified (local, Admin Kuenzang Tobgay):** API gives 10 names for Mechanical, 0 for Timber & Woodwork;
+Workshop (Mechanical) picker showed "Drivers → Phub Wangdi", saved line "Phub Wangdi (1)"; Lucas picker
+had no drivers. Workshop WD group: chip "Phub Wangdi: 0/1", picker listed "Phub Wangdi — Tractor Driver"
+under Needed; after adding → "Phub Wangdi: 1/1", no extra chip, group Driver & Vehicle still empty.
+Cleaned up (group deleted, Workshop lines restored). `tsc` + full `npm run build` clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

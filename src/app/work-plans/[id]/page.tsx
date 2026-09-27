@@ -110,11 +110,15 @@ function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: st
   );
 }
 
-// A driver picked here is labour, same as any other manpower type (e.g.
-// "Bus Driver (1)") — their driving/operating role is set separately, as the
-// group's Driver & Vehicle in Work Distribution.
+const DRIVER_OPTION_PREFIX = 'driver::';
+
+// Mechanical (which owns the Driver & Vehicle list) can also name a driver
+// here — as labour, same as any other worker: the line is just "<name> (1)",
+// met in Work Distribution when that person is added as a worker. Their
+// driving/operating role is set separately, as the group's Driver & Vehicle.
 function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; values: string[]; onChange: (v: string[]) => void }) {
   const [manpowerTypes, setManpowerTypes] = useState<ManpowerTypeRow[]>([]);
+  const [driverNames, setDriverNames] = useState<string[]>([]);
   const [manpowerTypeId, setManpowerTypeId] = useState('');
   const [manpowerCount, setManpowerCount] = useState(1);
 
@@ -127,7 +131,23 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
         setManpowerTypes(rows);
         setManpowerTypeId(rows[0]?.id || '');
       });
+    fetch(`/api/drivers?activeOnly=1&unit=${orgNodeId}`)
+      .then((r) => r.json())
+      .then((d) => setDriverNames(Array.from(new Set((Array.isArray(d) ? d : []).map((x: { driverName: string }) => x.driverName.trim())))));
   }, [orgNodeId]);
+
+  const addedLabels = new Set(values.map((v) => v.replace(/\s*\(\d+\)\s*$/, '').trim().toLowerCase()));
+  const drivers = driverNames
+    .filter((name) => !addedLabels.has(name.toLowerCase()))
+    .map((name) => ({ id: `${DRIVER_OPTION_PREFIX}${name}`, label: name }));
+  const sections =
+    drivers.length > 0
+      ? [
+          { label: 'Manpower types', options: manpowerTypes },
+          { label: 'Drivers', options: drivers },
+        ].filter((s) => s.options.length > 0)
+      : [{ label: '', options: manpowerTypes }];
+  const pickingDriver = manpowerTypeId.startsWith(DRIVER_OPTION_PREFIX);
 
   return (
     <div>
@@ -147,14 +167,14 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
         </div>
       ))}
       <div className="bullet-input-row">
-        {manpowerTypes.length > 0 ? (
+        {manpowerTypes.length > 0 || drivers.length > 0 ? (
           <Combobox
-            sections={[{ label: '', options: manpowerTypes }]}
+            sections={sections}
             value={manpowerTypeId}
             onSelect={setManpowerTypeId}
             getLabel={(m) => m.label}
             getSearchText={(m) => m.label}
-            placeholder="Search or select a manpower type…"
+            placeholder={drivers.length > 0 ? 'Search a manpower type or driver…' : 'Search or select a manpower type…'}
             emptyText="No manpower type matches that search."
           />
         ) : (
@@ -162,18 +182,27 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
             No manpower types set up for this unit yet — add some under Master Data.
           </span>
         )}
-        <input
-          type="number"
-          min={1}
-          value={manpowerCount}
-          onChange={(e) => setManpowerCount(parseInt(e.target.value, 10) || 1)}
-          style={{ width: 70 }}
-        />
+        {!pickingDriver && (
+          <input
+            type="number"
+            min={1}
+            value={manpowerCount}
+            onChange={(e) => setManpowerCount(parseInt(e.target.value, 10) || 1)}
+            style={{ width: 70 }}
+          />
+        )}
         <button
           type="button"
           className="btn btn-secondary"
           disabled={!manpowerTypeId}
           onClick={() => {
+            if (pickingDriver) {
+              const driver = drivers.find((d) => d.id === manpowerTypeId);
+              if (!driver) return;
+              onChange([...values, `${driver.label} (1)`]);
+              setManpowerTypeId(manpowerTypes[0]?.id || '');
+              return;
+            }
             const type = manpowerTypes.find((m) => m.id === manpowerTypeId);
             if (!type) return;
             onChange([...values, `${type.label} (${manpowerCount})`]);

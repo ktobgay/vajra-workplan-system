@@ -75,6 +75,15 @@ export default function TopNav() {
   // without this, a real non-Admin head would have no way to even find
   // their way to the page that now lets them manage it.
   const [isRealStoreProcurementHead, setIsRealStoreProcurementHead] = useState(false);
+  // Any division/section/unit head gets their own Expense Dashboard.
+  const [isHead, setIsHead] = useState(false);
+
+  useEffect(() => {
+    if (!session?.user || isAdminOrDirector) return;
+    fetch('/api/org/my-nodes')
+      .then((r) => r.json())
+      .then((d) => setIsHead(Array.isArray(d) && d.length > 0));
+  }, [session?.user, isAdminOrDirector]);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -132,7 +141,7 @@ export default function TopNav() {
             Vehicle Engagement
           </Link>
         )}
-        {isAdminOrDirector && (
+        {(isAdminOrDirector || isHead) && (
           <Link href="/dashboard" className={`nav-link ${pathname.startsWith('/dashboard') ? 'active' : ''}`}>
             Dashboard
           </Link>

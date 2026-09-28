@@ -92,8 +92,26 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
   return dists.flatMap((d) => d.groups) as any;
 }
 
-/** Builds the full division/section/unit expense tree for one week. */
-export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date) {
+/** Ids of the given nodes and everything beneath them. */
+export async function subtreeNodeIds(rootIds: string[]): Promise<Set<string>> {
+  const tree = await getOrgTree();
+  const roots = new Set(rootIds);
+  const ids = new Set<string>();
+  const collect = (n: { id: string; children: any[] }) => {
+    ids.add(n.id);
+    n.children.forEach(collect);
+  };
+  const walk = (n: { id: string; children: any[] }) => (roots.has(n.id) ? collect(n) : n.children.forEach(walk));
+  tree.forEach(walk);
+  return ids;
+}
+
+/**
+ * Builds the division/section/unit expense tree for one week — company-wide,
+ * or (rootIds given) only the subtrees under those nodes, for a head's own
+ * dashboard. A root nested inside another root is covered by the outer one.
+ */
+export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date, rootIds?: string[]) {
   const [groups, tree] = await Promise.all([fetchGroupsInRange(weekStart, weekEnd), getOrgTree()]);
 
   // Live-derive orgNode/siteLocation/description exactly like the rest of the
@@ -138,6 +156,19 @@ export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date) {
 
   const fullTree = tree.map(buildNode);
 
+  let scopedTree = fullTree;
+  if (rootIds) {
+    const roots = new Set(rootIds);
+    const pick = (n: ExpenseNode): ExpenseNode[] => (roots.has(n.id) ? [n] : n.children.flatMap(pick));
+    scopedTree = fullTree.flatMap(pick);
+  }
+  const scopedIds = new Set<string>();
+  const collectIds = (n: ExpenseNode) => {
+    scopedIds.add(n.id);
+    n.children.forEach(collectIds);
+  };
+  scopedTree.forEach(collectIds);
+
   // Prune branches with nothing to show this week, so the statement isn't
   // cluttered with dozens of zero-expense units.
   function prune(node: ExpenseNode): ExpenseNode | null {
@@ -145,21 +176,28 @@ export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date) {
     if (node.rollupTotal.total === 0 && children.length === 0) return null;
     return { ...node, children };
   }
-  const prunedTree = fullTree.map(prune).filter((n): n is ExpenseNode => n !== null);
+  const prunedTree = scopedTree.map(prune).filter((n): n is ExpenseNode => n !== null);
 
   const companyTotals = prunedTree.reduce((sum, n) => add(sum, n.rollupTotal), zero());
 
-  const allRows = [...rowsByOrgNode.entries()].flatMap(([orgNodeId, rows]) => [...rows.values()].map((r) => ({ ...r, orgNodeId })));
+  const allRows = [...rowsByOrgNode.entries()]
+    .filter(([orgNodeId]) => scopedIds.has(orgNodeId))
+    .flatMap(([orgNodeId, rows]) => [...rows.values()].map((r) => ({ ...r, orgNodeId })));
   const topSites = [...allRows].sort((a, b) => b.total - a.total).slice(0, 8);
 
   return { tree: prunedTree, companyTotals, topSites };
 }
 
-/** Company-wide (lc,mc,total) per week, for the trend chart — `numWeeks` weeks ending at `lastWeekStart`. */
-export async function getExpenseTrend(lastWeekStart: Date, numWeeks: number) {
+/**
+ * (lc,mc,total) per week, for the trend chart — `numWeeks` weeks ending at
+ * `lastWeekStart`. Company-wide, or only groups belonging to `scopeIds`.
+ */
+export async function getExpenseTrend(lastWeekStart: Date, numWeeks: number, scopeIds?: Set<string>) {
   const firstWeekStart = addDays(lastWeekStart, -7 * (numWeeks - 1));
   const rangeEnd = addDays(lastWeekStart, 7);
-  const groups = await fetchGroupsInRangeWithDate(firstWeekStart, rangeEnd);
+  const groups = (await fetchGroupsInRangeWithDate(firstWeekStart, rangeEnd)).filter(
+    (g) => !scopeIds || scopeIds.has(g.sourceEntry?.orgNodeId || g.orgNodeId)
+  );
 
   const weeks: { weekStart: string; lc: number; mc: number; total: number }[] = [];
   for (let i = 0; i < numWeeks; i++) {
@@ -185,11 +223,14 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
         include: {
           workers: { select: { onLeave: true, wage: true, otCount: true, halfDay: true } },
           tools: { select: TOOL_COST_SELECT },
+          sourceEntry: { select: { orgNodeId: true } },
         },
       },
     },
   });
   return dists.flatMap((d) => d.groups.map((g) => ({ ...g, distributionDate: d.distributionDate }))) as (GroupCostInputs & {
     distributionDate: Date;
+    orgNodeId: string;
+    sourceEntry: { orgNodeId: string | null } | null;
   })[];
 }

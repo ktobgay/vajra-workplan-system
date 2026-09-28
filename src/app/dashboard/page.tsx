@@ -21,6 +21,8 @@ type TopSite = ExpenseRow & { orgNodeId: string };
 type WeeklyExpenseResponse = {
   weekStart: string;
   weekEnd: string;
+  // The node(s) a head's own dashboard covers; null = company-wide (Admin/Director).
+  scope: { id: string; name: string; type: string }[] | null;
   tree: ExpenseNode[];
   companyTotals: ExpenseTotals;
   topSites: TopSite[];
@@ -57,8 +59,6 @@ function fmtShort(iso: string) {
 
 export default function DashboardPage() {
   const { data: session } = useSession();
-  const role = (session?.user as any)?.role;
-  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
 
   const [weekMonday, setWeekMonday] = useState<Date>(() => mondayOf(new Date()));
   const [data, setData] = useState<WeeklyExpenseResponse | null>(null);
@@ -68,12 +68,14 @@ export default function DashboardPage() {
   const colorMap = useMemo(() => buildOrgColorMap(orgTree), [orgTree]);
 
   useEffect(() => {
-    if (!isAdminOrDirector) return;
+    if (!session?.user) return;
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
-  }, [isAdminOrDirector]);
+  }, [session?.user]);
 
+  // The API decides the scope: company-wide for Admin/Director, the node(s)
+  // they head for anyone else, refused for someone who heads nothing.
   useEffect(() => {
-    if (!isAdminOrDirector) return;
+    if (!session?.user) return;
     setError('');
     fetch(`/api/reports/weekly-expense?weekStart=${fmtISO(weekMonday)}`)
       .then(async (r) => {
@@ -85,33 +87,43 @@ export default function DashboardPage() {
       })
       .then(setData)
       .catch((e) => setError(e.message));
-  }, [weekMonday, isAdminOrDirector]);
+  }, [weekMonday, session?.user]);
 
   if (!session?.user) return null;
 
-  if (!isAdminOrDirector) {
-    return (
-      <div>
-        <h1>Dashboard</h1>
-        <p className="locked-note">This dashboard is only available to Admin and Director.</p>
-      </div>
-    );
-  }
-
   const weekSunday = addDays(weekMonday, 6);
+  const scoped = !!data?.scope;
+  const scopeNames = data?.scope?.map((n) => n.name).join(', ') ?? '';
 
-  // Top-level org nodes only, ranked by rollup (this node + everything under it).
-  const divisionRows = data
-    ? [...data.tree].sort((a, b) => b.rollupTotal.total - a.rollupTotal.total)
-    : [];
+  // Company-wide: top-level divisions. A head's own dashboard: the sections/
+  // units under what they head (plus that node's own direct work) — a single
+  // bar for a unit head with nothing beneath them isn't worth a chart.
+  const spendRows = !data
+    ? []
+    : !scoped
+      ? data.tree.map((n) => ({ id: n.id, label: n.name, sub: n.type, value: n.rollupTotal.total }))
+      : data.tree.flatMap((root) =>
+          root.children.length === 0
+            ? [{ id: root.id, label: root.name, sub: root.type, value: root.rollupTotal.total }]
+            : [
+                ...(root.ownRows.length > 0
+                  ? [{ id: `${root.id}-own`, label: root.name, sub: 'own work', value: root.ownTotal.total }]
+                  : []),
+                ...root.children.map((c) => ({ id: c.id, label: c.name, sub: c.type, value: c.rollupTotal.total })),
+              ]
+        );
+  const divisionRows = [...spendRows].sort((a, b) => b.value - a.value);
+  const showSpendChart = !scoped || divisionRows.length > 1;
 
   return (
     <div>
       <div className="top-actions">
         <div>
-          <h1>Expense Dashboard</h1>
+          <h1>Expense Dashboard{scoped ? ` — ${scopeNames}` : ''}</h1>
           <p style={{ color: 'var(--text-muted)', fontSize: 13.5, margin: 0 }}>
-            Company-wide manpower &amp; materials expense, pulled live from Work Distribution.
+            {scoped
+              ? `Manpower & materials expense for ${scopeNames} and everything under it, pulled live from Work Distribution.`
+              : 'Company-wide manpower & materials expense, pulled live from Work Distribution.'}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -149,7 +161,7 @@ export default function DashboardPage() {
           <div className="dashboard-grid">
             <div className="card chart-card" style={{ flex: '2 1 520px' }}>
               <h3>Total Expense Trend</h3>
-              <p className="meta">Last 8 weeks, company-wide.</p>
+              <p className="meta">Last 8 weeks{scoped ? '' : ', company-wide'}.</p>
               <TrendChart weeks={data.trend} />
             </div>
             <div className="card chart-card" style={{ flex: '1 1 320px' }}>
@@ -160,23 +172,22 @@ export default function DashboardPage() {
           </div>
 
           <div className="dashboard-grid">
-            <div className="card chart-card" style={{ flex: '1 1 480px' }}>
-              <h3>Spend by Division / Section</h3>
-              <p className="meta">Each bar includes everything under it this week.</p>
-              {divisionRows.length === 0 ? (
-                <p className="meta">No expense recorded this week.</p>
-              ) : (
-                <HBarChart
-                  items={divisionRows.map((n) => ({
-                    id: n.id,
-                    label: n.name,
-                    sub: n.type,
-                    value: n.rollupTotal.total,
-                    color: colorMap[n.id] || FALLBACK_COLOR,
-                  }))}
-                />
-              )}
-            </div>
+            {showSpendChart && (
+              <div className="card chart-card" style={{ flex: '1 1 480px' }}>
+                <h3>{scoped ? 'Spend by Section / Unit' : 'Spend by Division / Section'}</h3>
+                <p className="meta">Each bar includes everything under it this week.</p>
+                {divisionRows.length === 0 ? (
+                  <p className="meta">No expense recorded this week.</p>
+                ) : (
+                  <HBarChart
+                    items={divisionRows.map((n) => ({
+                      ...n,
+                      color: colorMap[n.id.replace(/-own$/, '')] || FALLBACK_COLOR,
+                    }))}
+                  />
+                )}
+              </div>
+            )}
             <div className="card chart-card" style={{ flex: '1 1 480px' }}>
               <h3>Top Spending Sites/Work Items</h3>
               <p className="meta">Highest-cost site + work description combinations this week.</p>
@@ -198,11 +209,11 @@ export default function DashboardPage() {
 
           <h2 style={{ marginTop: 28 }}>Weekly Expense Statement</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-            Every division, section and unit with recorded expense this week — work description, site location, and
-            week-wise labour + material cost, pulled live from Work Distribution.
+            Every {scoped ? 'section and unit under you' : 'division, section and unit'} with recorded expense this week —
+            work description, site location, and week-wise labour + material cost, pulled live from Work Distribution.
           </p>
           {data.tree.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No expense recorded for any unit this week.</p>
+            <p style={{ color: 'var(--text-muted)' }}>No expense recorded {scoped ? `for ${scopeNames}` : 'for any unit'} this week.</p>
           ) : (
             data.tree.map((node) => <ExpenseNodeBlock key={node.id} node={node} depth={0} colorMap={colorMap} />)
           )}

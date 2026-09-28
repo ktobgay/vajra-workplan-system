@@ -2138,6 +2138,36 @@ entry lines restored; no server errors.
 
 ---
 
+## Phase 73 (2026-09-28) — Every division/section/unit head gets their own Expense Dashboard
+
+**Requested:** "For each of the division/section/unit head give their own expense dashboard to check."
+
+**Scope rule:** Admin/Director unchanged (company-wide). Any other user who **directly heads** a node
+(`OrgNodeHead`) gets that node and its whole subtree — a division head sees every section/unit under it
+even where those have their own heads (spending oversight, deliberately wider than
+`getNodesUserCanFill`, which stops at headed descendants). Heads nothing → 403 "The expense dashboard
+is for division, section and unit heads."
+
+**How:** `getWeeklyExpenseTree(weekStart, weekEnd, rootIds?)` picks the subtrees at `rootIds` (a root
+nested inside another is covered by the outer one) before pruning, and limits `companyTotals`/`topSites`
+to them; `getExpenseTrend(..., scopeIds?)` filters groups by live unit (source entry's, else the
+group's) — `fetchGroupsInRangeWithDate` now selects `sourceEntry.orgNodeId`; new `subtreeNodeIds()`.
+`/api/reports/weekly-expense` returns `scope` (the headed nodes, null for Admin/Director). The Dashboard
+page no longer gates on role (the API does); scoped heading/subtitle; "Spend by Section / Unit" bars are
+the roots' children plus the root's own work, hidden when there'd be only one bar. TopNav shows
+"Dashboard" to any head (`/api/org/my-nodes` non-empty). Cost attribution unchanged: a requisitioned
+worker's cost counts under the unit they worked in, not the one that sent them — asked the user whether
+they want that flipped.
+
+**Verified:** `tsc` + full `npm run build` clean. Script, week of 14 Sep, real heads: Pema Lhamo
+(division), Yeshi Choden (section), Sonam Dorji (unit) all 4,739.50 with the right nesting; Bishal Rai
+(Mechanical) 0; company-wide 4,739.50 unchanged. Browser (local Admin): company-wide page unchanged;
+scoped rendering checked by overriding `fetch` in the tab with the section-scoped payload (can't sign in
+as a head without their password) — title "Expense Dashboard — Fabrication & Production Section",
+scoped subtitle/statement text, single-bar chart hidden; 403 message renders. Override removed by reload.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

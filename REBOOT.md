@@ -2252,6 +2252,23 @@ tagged worker, removed after): API fulfilledCount 1 / 0, page cards "Fulfilled (
 
 ---
 
+## Phase 77 (2026-09-28) — Work Plan PDF: no blank row, requisitions without "from <unit>"
+
+**Reported from Render ("Site Development"):** a blank row between "Maintenance of septic tank" and
+"plumbing work | Plumber (4) from Civil"; and the user doesn't want the requisition's source unit shown.
+
+**Cause of the blank row:** two entries shared the Topic; one had no work items, discussion or manpower of
+its own — only a requisition. `entryRows()` still gave an item-less entry its "old-style" combined row,
+which was empty. Now an item-less entry only gets that row when it actually has discussion points or
+manpower; its requisitions (and action note) make their own rows. If every entry under a Topic is empty,
+one row is still printed so the Topic shows. Requisition lines are now just "<type> (<n>)".
+
+**Verified:** rebuilt the case under an unused Topic (two temporary entries, deleted after) and rendered the
+export HTML: 2 rows — "Maintenance of septic tank | (empty)", "plumbing work | Plumber (4)" — no blank row,
+no "from <unit>". `tsc` + full build clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

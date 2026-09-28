@@ -67,17 +67,20 @@ const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 /**
  * An Agenda 2 entry's printed rows: one per work item, beside its own
  * manpower (an entry from before per-item entry is a single row, as it always
- * was). A requisition from another unit prints as "<type> (<n>) from <unit>"
- * in Action/Responsibility, beside its "For" in Discussion: it joins the row
- * whose work item that "For" names (exactly, or one containing the other),
- * else gets a row of its own, shared with other requisitions for the same
- * "For". The entry's action note goes under its last row.
+ * was; an entry with no work items at all has none). A requisition from
+ * another unit prints as "<type> (<n>)" in Action/Responsibility, beside its
+ * "For" in Discussion: it joins the row whose work item that "For" names
+ * (exactly, or one containing the other), else gets a row of its own, shared
+ * with other requisitions for the same "For". The entry's action note goes
+ * under its last row.
  */
 function entryRows(e: PlanForPdf['entries'][number]): PrintRow[] {
   const rows: PrintRow[] =
     e.items.length > 0
       ? e.items.map((it) => ({ discussion: [it.text], action: [...it.manpowerLines], matchable: true }))
-      : [{ discussion: e.discussionPoints, action: [...e.manpowerLines], matchable: false }];
+      : e.discussionPoints.length > 0 || e.manpowerLines.length > 0
+        ? [{ discussion: e.discussionPoints, action: [...e.manpowerLines], matchable: false }]
+        : [];
 
   const findRow = (purpose: string) => {
     const p = normalize(purpose);
@@ -89,14 +92,17 @@ function entryRows(e: PlanForPdf['entries'][number]): PrintRow[] {
     );
   };
   for (const r of e.manpowerRequisitions) {
-    const line = `${r.manpowerLabel} (${r.quantity}) from ${r.targetOrgNode.name}`;
+    const line = `${r.manpowerLabel} (${r.quantity})`;
     const purpose = (r.purpose ?? '').trim();
     const row = findRow(purpose);
     if (row) row.action.push(line);
     else rows.push({ discussion: purpose ? [purpose] : [], action: [line], matchable: true });
   }
 
-  if (e.actionResponsible) rows[rows.length - 1].note = e.actionResponsible;
+  if (e.actionResponsible) {
+    if (rows.length === 0) rows.push({ discussion: [], action: [], matchable: false });
+    rows[rows.length - 1].note = e.actionResponsible;
+  }
   return rows;
 }
 
@@ -133,7 +139,9 @@ function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record
 
   return groups
     .map((g) => {
-      const rows = g.entries.flatMap(entryRows);
+      const entryRowList = g.entries.flatMap(entryRows);
+      // Every entry empty — still print the Topic/Section once.
+      const rows = entryRowList.length > 0 ? entryRowList : [{ discussion: [], action: [], matchable: false } as PrintRow];
       // A single unit's org color only makes sense for a single-unit row —
       // a combined row spans multiple units, so it gets no left-border color.
       const singleOrgNode = g.entries.length === 1 ? g.entries[0].orgNode : null;

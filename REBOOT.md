@@ -2205,6 +2205,29 @@ lines, renamed back; duplicate to 2099 copied the items, copy deleted. Test entr
 
 ---
 
+## Phase 75 (2026-09-28) — Work Plan PDF: requisitions print as Discussion ("For") | Action (manpower)
+
+**Reported from Render (screenshot, "Office" with 3 work items):** every requisition was appended to the
+entry's last row in brown italics, and the "↳" glyph printed as a box (the PDF font lacks it). User:
+the "For" belongs in the Discussion column, the manpower in Action/Responsibility, formatted like any
+other text.
+
+**How:** `entryRows()` in `src/lib/pdf-template.ts` builds each entry's printed rows — one per work item
+(old entries: one combined row). Each requisition prints as plain `"<type> (<n>) from <unit>"` and joins
+the row whose work item its purpose names (exact, else one containing the other, both ≥ 4 chars — so
+"False Ceiling" joins "False Ceiling work"), otherwise gets its own row with the purpose as Discussion,
+shared by requisitions with the same purpose. Removed the `.requisitions` italic/colour class and the "↳".
+Old (item-less) entries can't merge into their combined cell, so their requisitions always get own rows.
+On-screen Work Plan display unchanged.
+
+**Verified:** rebuilt the user's Office example as a temporary entry (script, deleted after) and rendered
+the export HTML with Puppeteer: Fabrication… → "Carpenter (1) / Carpenter (4) from Civil"; False Ceiling
+work → Carpenter (2), Welder (3) from Civil + MSW (1) from HR; Sanding… → Painter (2), MSW (3); unmatched
+"Site cleaning" → own row; text style normal, body colour; no "↳"/class left. `tsc` + full build clean;
+real PDF route 200.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

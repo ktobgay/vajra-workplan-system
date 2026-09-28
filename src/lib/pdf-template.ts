@@ -60,6 +60,46 @@ function renderPlanTable(rows: PlanForPdf['entries']) {
     .join('');
 }
 
+type PrintRow = { discussion: string[]; action: string[]; note?: string; matchable: boolean };
+
+const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * An Agenda 2 entry's printed rows: one per work item, beside its own
+ * manpower (an entry from before per-item entry is a single row, as it always
+ * was). A requisition from another unit prints as "<type> (<n>) from <unit>"
+ * in Action/Responsibility, beside its "For" in Discussion: it joins the row
+ * whose work item that "For" names (exactly, or one containing the other),
+ * else gets a row of its own, shared with other requisitions for the same
+ * "For". The entry's action note goes under its last row.
+ */
+function entryRows(e: PlanForPdf['entries'][number]): PrintRow[] {
+  const rows: PrintRow[] =
+    e.items.length > 0
+      ? e.items.map((it) => ({ discussion: [it.text], action: [...it.manpowerLines], matchable: true }))
+      : [{ discussion: e.discussionPoints, action: [...e.manpowerLines], matchable: false }];
+
+  const findRow = (purpose: string) => {
+    const p = normalize(purpose);
+    const candidates = rows.filter((r) => r.matchable);
+    const text = (r: PrintRow) => normalize(r.discussion[0] ?? '');
+    return (
+      candidates.find((r) => text(r) === p) ??
+      (p.length >= 4 ? candidates.find((r) => text(r).length >= 4 && (text(r).includes(p) || p.includes(text(r)))) : undefined)
+    );
+  };
+  for (const r of e.manpowerRequisitions) {
+    const line = `${r.manpowerLabel} (${r.quantity}) from ${r.targetOrgNode.name}`;
+    const purpose = (r.purpose ?? '').trim();
+    const row = findRow(purpose);
+    if (row) row.action.push(line);
+    else rows.push({ discussion: purpose ? [purpose] : [], action: [line], matchable: true });
+  }
+
+  if (e.actionResponsible) rows[rows.length - 1].note = e.actionResponsible;
+  return rows;
+}
+
 /** Groups Work Distribution entries under their Topic/Section, matching the
  * "New carpentry shed / bullets / manpower" layout of the source template.
  * Several units can share the exact same Topic/Section (see the shared
@@ -93,26 +133,7 @@ function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record
 
   return groups
     .map((g) => {
-      // One printed row per work item, beside its own manpower; an entry from
-      // before per-item entry prints as a single row, as it always did. Each
-      // entry's action note and requisitions go under its last row.
-      const rows = g.entries.flatMap((e) => {
-        const requisitionLines = e.manpowerRequisitions.length
-          ? `<div class="requisitions">${e.manpowerRequisitions
-              .map(
-                (r) =>
-                  `<div>↳ ${esc(r.manpowerLabel)} (${r.quantity}) from <strong>${esc(r.targetOrgNode.name)}</strong>${r.purpose ? ` — For: ${esc(r.purpose)}` : ''}</div>`
-              )
-              .join('')}</div>`
-          : '';
-        const extras = `${e.actionResponsible ? `<div>${esc(e.actionResponsible)}</div>` : ''}${requisitionLines}`;
-        const entryRows =
-          e.items.length > 0
-            ? e.items.map((it) => ({ discussion: bulletList([it.text]), action: bulletList(it.manpowerLines) }))
-            : [{ discussion: bulletList(e.discussionPoints), action: bulletList(e.manpowerLines) }];
-        entryRows[entryRows.length - 1].action += extras;
-        return entryRows;
-      });
+      const rows = g.entries.flatMap(entryRows);
       // A single unit's org color only makes sense for a single-unit row —
       // a combined row spans multiple units, so it gets no left-border color.
       const singleOrgNode = g.entries.length === 1 ? g.entries[0].orgNode : null;
@@ -122,8 +143,8 @@ function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record
         .map(
           (r, i) => `<tr>
         ${i === 0 ? `<td${style} rowspan="${rows.length}">${esc(g.label)}</td>` : ''}
-        <td>${r.discussion}</td>
-        <td>${r.action}</td>
+        <td>${bulletList(r.discussion)}</td>
+        <td>${bulletList(r.action)}${r.note ? `<div>${esc(r.note)}</div>` : ''}</td>
       </tr>`
         )
         .join('');
@@ -203,7 +224,6 @@ export function buildWorkPlanHtml(
   }
   table.plan th { background: ${brand.colorSecondary4}; }
   table.plan ul { margin: 0; padding-left: 16px; }
-  .requisitions { margin-top: 4px; font-style: italic; color: #7a3b1f; font-size: 9.5pt; }
   /* Flow into columns instead of one tall single-column list running down
      the page with the whole right half blank — numbering (ol) stays correct
      across columns since it's still one flat list, just reflowed. */

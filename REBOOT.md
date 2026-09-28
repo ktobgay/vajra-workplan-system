@@ -2284,6 +2284,25 @@ four listed. `tsc` + full build clean.
 
 ---
 
+## Phase 79 (2026-09-28) — Roster PDF shows requisition reasons in Work Description
+
+**Reported:** in the Work Distribution PDF the requisition reason ("For") never appeared — Work
+Description came only from the entry's work items, so an entry with only a requisition printed blank.
+
+**Fix:** shared `src/lib/requisitionPurpose.ts` — `purposeNamesWorkItem()` (the exact / contains, ≥ 4 chars
+rule the Work Plan PDF already used, now also used by `pdf-template.ts`'s `entryRows`) and
+`workDescriptionWithPurposes()` (work items, then each manpower requisition's "For" not already one of
+them, once). Driver & vehicle requests are excluded (their "For" is auto-text). The roster export's data
+loading moved into `getWorkDistributionForPdf()` (`src/lib/workDistributionPdfData.ts`), route now thin —
+same pattern as `getWorkPlanForPdf()`. On-screen Work Distribution remarks unchanged.
+
+**Verified:** Work Plan PDF Office example re-run — identical rows. Through the real loader with two
+temporary entries (deleted after), generated and read roster PDF page 1: Basketball Court → "Maintenance of
+septic tank" + "plumbing work" (matched reason not repeated, driver request excluded); Training Hall (no
+items, requisition only) → "Sanding and Polishing"; Lucas unchanged. `tsc` + full build clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

@@ -1,5 +1,6 @@
 import { BrandSettings } from '@prisma/client';
 import { formatTime12h } from './format';
+import { purposeNamesWorkItem } from './requisitionPurpose';
 
 type PlanForPdf = {
   projectName: string;
@@ -62,8 +63,6 @@ function renderPlanTable(rows: PlanForPdf['entries']) {
 
 type PrintRow = { discussion: string[]; action: string[]; note?: string; matchable: boolean };
 
-const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-
 /**
  * An Agenda 2 entry's printed rows: one per work item, beside its own
  * manpower (an entry from before per-item entry is a single row, as it always
@@ -83,13 +82,9 @@ function entryRows(e: PlanForPdf['entries'][number]): PrintRow[] {
         : [];
 
   const findRow = (purpose: string) => {
-    const p = normalize(purpose);
     const candidates = rows.filter((r) => r.matchable);
-    const text = (r: PrintRow) => normalize(r.discussion[0] ?? '');
-    return (
-      candidates.find((r) => text(r) === p) ??
-      (p.length >= 4 ? candidates.find((r) => text(r).length >= 4 && (text(r).includes(p) || p.includes(text(r)))) : undefined)
-    );
+    const match = (r: PrintRow) => purposeNamesWorkItem(purpose, r.discussion[0] ?? '');
+    return candidates.find((r) => match(r) === 'exact') ?? candidates.find((r) => match(r) === 'contains');
   };
   for (const r of e.manpowerRequisitions) {
     const line = `${r.manpowerLabel} (${r.quantity})`;

@@ -282,9 +282,16 @@ model SectionEntry {
   topic              String? // free label, e.g. custom site/topic name — Agenda 1/3/4 only; Agenda 2 uses topicId below instead (kept for those, and as a fallback for pre-Topic-model Agenda 2 entries)
   topicId            String? // WORK_DISTRIBUTION only — shared Topic multiple units can each add their own entry under. See Topic model below.
   linkedTopic        Topic?   @relation(fields: [topicId], references: [id])
+  // Agenda 2 splits these per work item (see `items` / SectionEntryItem);
+  // for an entry that has items, both are the flattened union of its items,
+  // rewritten by the entries API on every save, so everything reading the
+  // entry as a whole (Work Distribution remarks and manpower checklist,
+  // roster PDF, weekly expense) needs no change. Entries from before per-item
+  // entry have no items and keep these as their only data.
   discussionPoints   String[] // bullet list, e.g. "Fixing frames and Puff board sheet"
   manpowerLines      String[] // bullet list, e.g. "Welder (3)", "MSW (6)"
   actionResponsible  String? // "Action/Responsibility" column text
+  items              SectionEntryItem[]
 
   createdByUserId String?
   createdBy       User?   @relation("EntryCreatedBy", fields: [createdByUserId], references: [id])
@@ -303,6 +310,20 @@ model SectionEntry {
   manpowerRequisitions ManpowerRequisition[]
 
   @@map("section_entries")
+}
+
+// One Agenda 2 work item (a discussion point) and the manpower it needs —
+// each work item carries its own Action / Responsibility, not one shared list
+// for the whole entry.
+model SectionEntryItem {
+  id            String       @id @default(cuid())
+  entryId       String
+  entry         SectionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  order         Int          @default(0)
+  text          String
+  manpowerLines String[] // e.g. "Welder (3)", "Phub Wangdi (1)"
+
+  @@map("section_entry_items")
 }
 
 // ---------------------------------------------------------------------------

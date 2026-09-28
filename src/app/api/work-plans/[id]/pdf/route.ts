@@ -24,6 +24,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
           orgNode: true,
           linkedTopic: true,
           manpowerRequisitions: { orderBy: { order: 'asc' }, include: { targetOrgNode: { select: { name: true } } } },
+          items: { orderBy: { order: 'asc' }, select: { text: true, manpowerLines: true } },
         },
       },
     },

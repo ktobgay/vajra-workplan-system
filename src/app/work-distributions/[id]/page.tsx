@@ -110,9 +110,18 @@ function parseManpowerLine(line: string): { label: string; count: number } | nul
 // driver filled in from the plan, see plannedDrivers). Each worker counts
 // toward one line only: their own name first, then their designation.
 function computeManpowerProgress(required: string[], workers: GroupWorker[], plannedDriverNames: string[] = []) {
-  const parsedRequired = required.map(parseManpowerLine).filter(Boolean) as { label: string; count: number }[];
   const key = (s: string) => s.trim().toLowerCase();
-  const requiredKeys = new Set(parsedRequired.map((r) => key(r.label)));
+  // Several work items can each need the same type — one chip with the total.
+  const totals = new Map<string, { label: string; count: number }>();
+  for (const line of required) {
+    const parsed = parseManpowerLine(line);
+    if (!parsed) continue;
+    const existing = totals.get(key(parsed.label));
+    if (existing) existing.count += parsed.count;
+    else totals.set(key(parsed.label), { ...parsed });
+  }
+  const parsedRequired = Array.from(totals.values());
+  const requiredKeys = new Set(totals.keys());
 
   const addedByKey = new Map<string, number>();
   const extraCounts = new Map<string, number>();

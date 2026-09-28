@@ -49,20 +49,27 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     // locked, finalized record and shouldn't be silently rewritten.
     const escaped = oldLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const lineRe = new RegExp(`^${escaped}\\s*\\((\\d+)\\)$`);
-    const candidateEntries = await prisma.sectionEntry.findMany({
-      where: { workPlan: { status: 'DRAFT' } },
-      select: { id: true, manpowerLines: true },
-    });
-    for (const entry of candidateEntries) {
+    const renameLines = (lines: string[]) => {
       let changed = false;
-      const nextLines = entry.manpowerLines.map((line) => {
+      const next = lines.map((line) => {
         const m = lineRe.exec(line.trim());
         if (!m) return line;
         changed = true;
         return `${newLabel} (${m[1]})`;
       });
-      if (changed) {
-        await prisma.sectionEntry.update({ where: { id: entry.id }, data: { manpowerLines: nextLines } });
+      return changed ? next : null;
+    };
+    const candidateEntries = await prisma.sectionEntry.findMany({
+      where: { workPlan: { status: 'DRAFT' } },
+      select: { id: true, manpowerLines: true, items: { select: { id: true, manpowerLines: true } } },
+    });
+    for (const entry of candidateEntries) {
+      const nextLines = renameLines(entry.manpowerLines);
+      if (nextLines) await prisma.sectionEntry.update({ where: { id: entry.id }, data: { manpowerLines: nextLines } });
+      // The per-work-item lines the entry-level list is flattened from.
+      for (const item of entry.items) {
+        const nextItemLines = renameLines(item.manpowerLines);
+        if (nextItemLines) await prisma.sectionEntryItem.update({ where: { id: item.id }, data: { manpowerLines: nextItemLines } });
       }
     }
   }

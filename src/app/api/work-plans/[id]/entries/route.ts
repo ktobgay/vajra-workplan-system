@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
 import { isSodOfPlan } from '@/lib/sod';
+import { flattenEntryItems, parseEntryItems, type EntryItemInput } from '@/lib/entryItems';
 
 /**
  * Who may add an entry to each fixed agenda section:
@@ -29,6 +30,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const { section, orgNodeId, topic, topicId, discussionPoints, manpowerLines, actionResponsible } = body;
 
   if (!section) return NextResponse.json({ error: 'section is required' }, { status: 400 });
+
+  // Agenda 2 sends work items, each with its own manpower.
+  let items: EntryItemInput[] | null = null;
+  if (section === 'WORK_DISTRIBUTION' && body.items !== undefined) {
+    const parsed = parseEntryItems(body.items);
+    if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    items = parsed.items;
+  }
 
   if (section === 'DRIVERS_OPERATORS') {
     const isAllowed = role === 'ADMIN' || role === 'DIRECTOR' || (await isSodOfPlan(params.id, userId));
@@ -69,8 +78,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       orgNodeId: orgNodeId || null,
       topic: resolvedTopicId ? null : topic || null,
       topicId: resolvedTopicId,
-      discussionPoints: discussionPoints || [],
-      manpowerLines: manpowerLines || [],
+      ...(items
+        ? {
+            ...flattenEntryItems(items),
+            items: { create: items.map((it, i) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })) },
+          }
+        : { discussionPoints: discussionPoints || [], manpowerLines: manpowerLines || [] }),
       actionResponsible: actionResponsible || null,
       createdByUserId: userId,
       order: count,
@@ -79,6 +92,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       orgNode: true,
       createdBy: { select: { id: true, name: true, designation: true } },
       linkedTopic: { include: { project: true } },
+      items: { orderBy: { order: 'asc' } },
     },
   });
 

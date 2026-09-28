@@ -7,6 +7,7 @@ import { formatTime12h, toLocalISODate } from '@/lib/format';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
+import { itemsOrLegacy, type EntryItemInput } from '@/lib/entryItems';
 
 type Requisition = {
   id: string;
@@ -32,6 +33,9 @@ type Entry = {
   createdBy: { id: string; name: string } | null;
   manpowerRequisitions: Requisition[];
   workDistributionGroup: { driverVehicleId: string | null } | null;
+  // Agenda 2 work items, each with its own manpower (empty for entries from
+  // before per-item entry — those show discussionPoints/manpowerLines as-is).
+  items: { id: string; text: string; manpowerLines: string[] }[];
 };
 
 type ProjectRow = { id: string; name: string };
@@ -112,33 +116,56 @@ function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: st
 
 const DRIVER_OPTION_PREFIX = 'driver::';
 
-// Mechanical (which owns the Driver & Vehicle list) can also name a driver
-// here — as labour, same as any other worker: the line is just "<name> (1)",
-// met in Work Distribution when that person is added as a worker. Their
-// driving/operating role is set separately, as the group's Driver & Vehicle.
-function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; values: string[]; onChange: (v: string[]) => void }) {
-  const [manpowerTypes, setManpowerTypes] = useState<ManpowerTypeRow[]>([]);
-  const [driverNames, setDriverNames] = useState<string[]>([]);
+type ManpowerOptions = { manpowerTypes: ManpowerTypeRow[]; driverNames: string[] };
+
+const lineLabel = (line: string) => line.replace(/\s*\(\d+\)\s*$/, '').trim();
+
+// A unit's manpower types, plus — for Mechanical, which owns the Driver &
+// Vehicle list — its drivers' names. Loaded once per entry and shared by every
+// work item's picker.
+function useManpowerOptions(orgNodeId: string): ManpowerOptions {
+  const [options, setOptions] = useState<ManpowerOptions>({ manpowerTypes: [], driverNames: [] });
+  useEffect(() => {
+    if (!orgNodeId) return;
+    Promise.all([
+      fetch(`/api/manpower-types?orgNodeId=${orgNodeId}&activeOnly=1`).then((r) => r.json()),
+      fetch(`/api/drivers?activeOnly=1&unit=${orgNodeId}`).then((r) => r.json()),
+    ]).then(([types, drivers]) =>
+      setOptions({
+        manpowerTypes: Array.isArray(types) ? types : [],
+        driverNames: Array.from(new Set((Array.isArray(drivers) ? drivers : []).map((x: { driverName: string }) => x.driverName.trim()))),
+      })
+    );
+  }, [orgNodeId]);
+  return options;
+}
+
+// A driver named here is labour, same as any other worker: the line is just
+// "<name> (1)". Their driving/operating role is set separately, as the group's
+// Driver & Vehicle in Work Distribution. `takenLabels` — every line already
+// on the entry — keeps one driver from being named twice across work items.
+function ManpowerPicker({
+  options,
+  values,
+  takenLabels,
+  onChange,
+}: {
+  options: ManpowerOptions;
+  values: string[];
+  takenLabels: string[];
+  onChange: (v: string[]) => void;
+}) {
+  const { manpowerTypes, driverNames } = options;
   const [manpowerTypeId, setManpowerTypeId] = useState('');
   const [manpowerCount, setManpowerCount] = useState(1);
 
   useEffect(() => {
-    if (!orgNodeId) return;
-    fetch(`/api/manpower-types?orgNodeId=${orgNodeId}&activeOnly=1`)
-      .then((r) => r.json())
-      .then((d) => {
-        const rows = Array.isArray(d) ? d : [];
-        setManpowerTypes(rows);
-        setManpowerTypeId(rows[0]?.id || '');
-      });
-    fetch(`/api/drivers?activeOnly=1&unit=${orgNodeId}`)
-      .then((r) => r.json())
-      .then((d) => setDriverNames(Array.from(new Set((Array.isArray(d) ? d : []).map((x: { driverName: string }) => x.driverName.trim())))));
-  }, [orgNodeId]);
+    setManpowerTypeId(manpowerTypes[0]?.id || '');
+  }, [manpowerTypes]);
 
-  const addedLabels = new Set(values.map((v) => v.replace(/\s*\(\d+\)\s*$/, '').trim().toLowerCase()));
+  const taken = new Set(takenLabels.map((l) => lineLabel(l).toLowerCase()));
   const drivers = driverNames
-    .filter((name) => !addedLabels.has(name.toLowerCase()))
+    .filter((name) => !taken.has(name.toLowerCase()))
     .map((name) => ({ id: `${DRIVER_OPTION_PREFIX}${name}`, label: name }));
   const sections =
     drivers.length > 0
@@ -210,6 +237,64 @@ function ManpowerPicker({ orgNodeId, values, onChange }: { orgNodeId: string; va
           }}
         >
           + Add manpower
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Agenda 2's Discussion (work items), each with its own Action /
+// Responsibility — Manpower Required.
+function WorkItemsEditor({
+  orgNodeId,
+  items,
+  onChange,
+}: {
+  orgNodeId: string;
+  items: EntryItemInput[];
+  onChange: (items: EntryItemInput[]) => void;
+}) {
+  const options = useManpowerOptions(orgNodeId);
+  const [draft, setDraft] = useState('');
+  const allLines = items.flatMap((it) => it.manpowerLines);
+  const update = (i: number, patch: Partial<EntryItemInput>) => onChange(items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
+  const addDraft = () => {
+    if (!draft.trim()) return;
+    onChange([...items, { text: draft.trim(), manpowerLines: [] }]);
+    setDraft('');
+  };
+
+  return (
+    <div>
+      {items.map((it, i) => (
+        <div key={i} className="node-block" style={{ background: 'var(--bg-page)', marginBottom: 8 }}>
+          <div className="bullet-input-row">
+            <strong style={{ minWidth: 22 }}>{i + 1}.</strong>
+            <input value={it.text} placeholder="Work item" onChange={(e) => update(i, { text: e.target.value })} />
+            <button type="button" className="icon-btn" title="Remove this work item" onClick={() => onChange(items.filter((_, idx) => idx !== i))}>
+              ×
+            </button>
+          </div>
+          <div className="meta" style={{ margin: '6px 0 4px' }}>
+            Action / Responsibility — Manpower Required for this work item
+          </div>
+          <ManpowerPicker options={options} values={it.manpowerLines} takenLabels={allLines} onChange={(v) => update(i, { manpowerLines: v })} />
+        </div>
+      ))}
+      <div className="bullet-input-row">
+        <input
+          value={draft}
+          placeholder="Add a work item, press Enter"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addDraft();
+            }
+          }}
+        />
+        <button type="button" className="btn btn-secondary" disabled={!draft.trim()} onClick={addDraft}>
+          + Add work item
         </button>
       </div>
     </div>
@@ -928,20 +1013,53 @@ function EntryList({
             </span>
           )}
         </div>
-        {e.discussionPoints.length > 0 && (
-          <div>
-            <strong>Discussion:</strong>
-            <ul>
-              {e.discussionPoints.map((d, i) => (
-                <li key={i}>{d}</li>
-              ))}
-            </ul>
+        {showManpower && e.items.length > 0 ? (
+          <div className="table-scroll" style={{ margin: '8px 0' }}>
+            <table className="plan-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 50 }}>Sl.No</th>
+                  <th>Discussion (work item)</th>
+                  <th>Action / Responsibility — Manpower Required</th>
+                </tr>
+              </thead>
+              <tbody>
+                {e.items.map((it, i) => (
+                  <tr key={it.id}>
+                    <td>{i + 1}</td>
+                    <td>{it.text}</td>
+                    <td>
+                      {it.manpowerLines.length > 0 ? (
+                        <ul style={{ margin: 0 }}>
+                          {it.manpowerLines.map((m, j) => (
+                            <li key={j}>{m}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="meta">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+        ) : (
+          e.discussionPoints.length > 0 && (
+            <div>
+              <strong>Discussion:</strong>
+              <ul>
+                {e.discussionPoints.map((d, i) => (
+                  <li key={i}>{d}</li>
+                ))}
+              </ul>
+            </div>
+          )
         )}
-        {(showManpower && e.manpowerLines.length > 0) || e.actionResponsible ? (
+        {(showManpower && e.items.length === 0 && e.manpowerLines.length > 0) || e.actionResponsible ? (
           <div>
             <strong>Action/Responsibility:</strong>
-            {showManpower && e.manpowerLines.length > 0 && (
+            {showManpower && e.items.length === 0 && e.manpowerLines.length > 0 && (
               <ul>
                 {e.manpowerLines.map((m, i) => (
                   <li key={i}>{m}</li>
@@ -1031,9 +1149,13 @@ function EntryEditForm({
   const [projectId, setProjectId] = useState(entry.linkedTopic?.project.id || '');
   const [topicId, setTopicId] = useState(entry.topicId || '');
   const [points, setPoints] = useState<string[]>(entry.discussionPoints);
-  const [manpower, setManpower] = useState<string[]>(entry.manpowerLines);
+  const [items, setItems] = useState<EntryItemInput[]>(() => itemsOrLegacy(entry));
   const [action, setAction] = useState(entry.actionResponsible || '');
   const [orgNodeId, setOrgNodeId] = useState(entry.orgNode?.id || '');
+  const isAgenda2 = showManpower && !!entry.orgNode;
+  // An entry from before per-item entry keeps all its old manpower under its
+  // first work item until someone re-sorts it.
+  const legacyManpower = entry.items.length === 0 && entry.manpowerLines.length > 0;
 
   return (
     <div className="node-block">
@@ -1065,20 +1187,28 @@ function EntryEditForm({
           </select>
         </div>
       )}
-      <div className="field">
-        <label>Discussion</label>
-        <BulletEditor values={points} onChange={setPoints} />
-      </div>
-      {showManpower && entry.orgNode ? (
+      {isAgenda2 ? (
         <div className="field">
-          <label>Action / Responsibility — Manpower Required</label>
-          <ManpowerPicker orgNodeId={orgNodeId || entry.orgNode.id} values={manpower} onChange={setManpower} />
+          <label>Discussion (work items) — each with its own Manpower Required</label>
+          {legacyManpower && (
+            <p className="locked-note" style={{ marginTop: 0 }}>
+              This entry was written before each work item had its own manpower, so all of its manpower is under the
+              first work item for now — remove any line from there and add it under the work item it belongs to.
+            </p>
+          )}
+          <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} items={items} onChange={setItems} />
         </div>
       ) : (
-        <div className="field">
-          <label>Action / Responsibility</label>
-          <input value={action} onChange={(e) => setAction(e.target.value)} />
-        </div>
+        <>
+          <div className="field">
+            <label>Discussion</label>
+            <BulletEditor values={points} onChange={setPoints} />
+          </div>
+          <div className="field">
+            <label>Action / Responsibility</label>
+            <input value={action} onChange={(e) => setAction(e.target.value)} />
+          </div>
+        </>
       )}
       {showManpower && entry.orgNode && (
         <RequisitionPanel
@@ -1097,10 +1227,8 @@ function EntryEditForm({
           onClick={() =>
             onSave({
               ...(showManpower ? { topicId } : { topic: topic.trim() }),
-              discussionPoints: points,
-              manpowerLines: manpower,
+              ...(isAgenda2 ? { items, orgNodeId } : { discussionPoints: points }),
               actionResponsible: action.trim(),
-              ...(showManpower && entry.orgNode ? { orgNodeId } : {}),
             })
           }
         >
@@ -1405,12 +1533,7 @@ function WorkDistributionForm({
 }: {
   nodes: OrgNode[];
   flatNodes: { id: string; name: string; depth: number }[];
-  onAdd: (v: {
-    orgNodeId: string;
-    topicId: string;
-    discussionPoints: string[];
-    manpowerLines: string[];
-  }) => Promise<{ id: string } | null>;
+  onAdd: (v: { orgNodeId: string; topicId: string; items: EntryItemInput[] }) => Promise<{ id: string } | null>;
   onAddRequisition: (
     sectionEntryId: string,
     v: { targetOrgNodeId: string; manpowerTypeId: string; quantity: number; purpose: string }
@@ -1419,8 +1542,7 @@ function WorkDistributionForm({
   const [nodeId, setNodeId] = useState(nodes[0]?.id || '');
   const [projectId, setProjectId] = useState('');
   const [topicId, setTopicId] = useState('');
-  const [points, setPoints] = useState<string[]>([]);
-  const [manpower, setManpower] = useState<string[]>([]);
+  const [items, setItems] = useState<EntryItemInput[]>([]);
   const [stagedRequisitions, setStagedRequisitions] = useState<StagedRequisition[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -1430,12 +1552,7 @@ function WorkDistributionForm({
 
   async function submit() {
     setSubmitting(true);
-    const created = await onAdd({
-      orgNodeId: nodeId,
-      topicId,
-      discussionPoints: points,
-      manpowerLines: manpower,
-    });
+    const created = await onAdd({ orgNodeId: nodeId, topicId, items });
     if (created?.id) {
       for (const r of stagedRequisitions) {
         await onAddRequisition(created.id, {
@@ -1447,8 +1564,7 @@ function WorkDistributionForm({
       }
       setProjectId('');
       setTopicId('');
-      setPoints([]);
-      setManpower([]);
+      setItems([]);
       setStagedRequisitions([]);
     }
     setSubmitting(false);
@@ -1476,12 +1592,8 @@ function WorkDistributionForm({
         </div>
       )}
       <div className="field">
-        <label>Discussion (work items)</label>
-        <BulletEditor values={points} onChange={setPoints} />
-      </div>
-      <div className="field">
-        <label>Action / Responsibility — Manpower Required</label>
-        {nodeId && <ManpowerPicker orgNodeId={nodeId} values={manpower} onChange={setManpower} />}
+        <label>Discussion (work items) — each with its own Manpower Required</label>
+        {nodeId && <WorkItemsEditor orgNodeId={nodeId} items={items} onChange={setItems} />}
       </div>
       <StagedRequisitionPicker
         excludeOrgNodeId={nodeId}

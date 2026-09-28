@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
+import { flattenEntryItems, parseEntryItems } from '@/lib/entryItems';
 
 async function canEditEntry(session: any, entry: { section: string; orgNodeId: string | null; createdByUserId: string | null }) {
   const role = session.user.role;
@@ -35,6 +36,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string; en
   const allowed = ['topic', 'discussionPoints', 'manpowerLines', 'actionResponsible'];
   const data: Record<string, any> = {};
   for (const key of allowed) if (body[key] !== undefined) data[key] = body[key];
+  // Agenda 2 saves its work items wholesale; the entry-level lists are
+  // rebuilt from them (see SectionEntry.discussionPoints).
+  if (body.items !== undefined && entry.section === 'WORK_DISTRIBUTION') {
+    const parsed = parseEntryItems(body.items);
+    if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    Object.assign(data, flattenEntryItems(parsed.items));
+    data.items = { deleteMany: {}, create: parsed.items.map((it, i) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })) };
+  }
   // Only Agenda 2 (WORK_DISTRIBUTION) entries carry an orgNodeId — reassigning
   // it moves which unit/section this entry (and its manpower picker) belongs to.
   if (body.orgNodeId !== undefined && entry.section === 'WORK_DISTRIBUTION' && body.orgNodeId) {
@@ -69,6 +78,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; en
       orgNode: true,
       createdBy: { select: { id: true, name: true, designation: true } },
       linkedTopic: { include: { project: true } },
+      items: { orderBy: { order: 'asc' } },
     },
   });
   return NextResponse.json(updated);

@@ -31,6 +31,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
             },
           },
           workDistributionGroup: { select: { driverVehicleId: true } },
+          items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true } },
         },
       },
       workDistribution: { select: { id: true } },

@@ -23,6 +23,7 @@ type PlanForPdf = {
       purpose: string | null;
       targetOrgNode: { name: string };
     }[];
+    items: { text: string; manpowerLines: string[] }[];
   }[];
 };
 
@@ -59,15 +60,13 @@ function renderPlanTable(rows: PlanForPdf['entries']) {
     .join('');
 }
 
-/** Groups Work Distribution entries under their org node label, matching the
+/** Groups Work Distribution entries under their Topic/Section, matching the
  * "New carpentry shed / bullets / manpower" layout of the source template.
  * Several units can share the exact same Topic/Section (see the shared
- * Project/Topic model) — combined here into one printed row per Topic,
- * matching the on-screen combined-card treatment: the Topic/Section cell is
- * shown once, Discussion and Action/Responsibility concatenate every
- * contributing unit's own bullet lines into one combined bullet list. Only
- * real Topic-linked entries (topicId set) ever combine; legacy free-text
- * entries (topicId null) always print their own row, never merged on text
+ * Project/Topic model) — combined here under one Topic cell spanning every
+ * contributing unit's rows, matching the on-screen combined-card treatment.
+ * Only real Topic-linked entries (topicId set) ever combine; legacy free-text
+ * entries (topicId null) always print their own block, never merged on text
  * coincidence. */
 function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record<string, string>) {
   const rows = entries.filter((e) => e.section === 'WORK_DISTRIBUTION');
@@ -94,29 +93,40 @@ function renderWorkDistribution(entries: PlanForPdf['entries'], colorMap: Record
 
   return groups
     .map((g) => {
-      const discussionPoints = g.entries.flatMap((e) => e.discussionPoints);
-      const manpowerLines = g.entries.flatMap((e) => e.manpowerLines);
-      const actionNotes = g.entries.map((e) => e.actionResponsible).filter(Boolean) as string[];
-      const requisitions = g.entries.flatMap((e) => e.manpowerRequisitions);
-      const requisitionLines = requisitions.length
-        ? `<div class="requisitions">${requisitions
-            .map(
-              (r) =>
-                `<div>↳ ${esc(r.manpowerLabel)} (${r.quantity}) from <strong>${esc(r.targetOrgNode.name)}</strong>${r.purpose ? ` — For: ${esc(r.purpose)}` : ''}</div>`
-            )
-            .join('')}</div>`
-        : '';
-      const actionResponsible = `${bulletList(manpowerLines)}${actionNotes.map((a) => `<div>${esc(a)}</div>`).join('')}${requisitionLines}`;
+      // One printed row per work item, beside its own manpower; an entry from
+      // before per-item entry prints as a single row, as it always did. Each
+      // entry's action note and requisitions go under its last row.
+      const rows = g.entries.flatMap((e) => {
+        const requisitionLines = e.manpowerRequisitions.length
+          ? `<div class="requisitions">${e.manpowerRequisitions
+              .map(
+                (r) =>
+                  `<div>↳ ${esc(r.manpowerLabel)} (${r.quantity}) from <strong>${esc(r.targetOrgNode.name)}</strong>${r.purpose ? ` — For: ${esc(r.purpose)}` : ''}</div>`
+              )
+              .join('')}</div>`
+          : '';
+        const extras = `${e.actionResponsible ? `<div>${esc(e.actionResponsible)}</div>` : ''}${requisitionLines}`;
+        const entryRows =
+          e.items.length > 0
+            ? e.items.map((it) => ({ discussion: bulletList([it.text]), action: bulletList(it.manpowerLines) }))
+            : [{ discussion: bulletList(e.discussionPoints), action: bulletList(e.manpowerLines) }];
+        entryRows[entryRows.length - 1].action += extras;
+        return entryRows;
+      });
       // A single unit's org color only makes sense for a single-unit row —
       // a combined row spans multiple units, so it gets no left-border color.
       const singleOrgNode = g.entries.length === 1 ? g.entries[0].orgNode : null;
       const color = singleOrgNode ? colorMap[singleOrgNode.id] : undefined;
       const style = color ? ` style="border-left: 4px solid ${color};"` : '';
-      return `<tr>
-        <td${style}>${esc(g.label)}</td>
-        <td>${bulletList(discussionPoints)}</td>
-        <td>${actionResponsible}</td>
-      </tr>`;
+      return rows
+        .map(
+          (r, i) => `<tr>
+        ${i === 0 ? `<td${style} rowspan="${rows.length}">${esc(g.label)}</td>` : ''}
+        <td>${r.discussion}</td>
+        <td>${r.action}</td>
+      </tr>`
+        )
+        .join('');
     })
     .join('');
 }

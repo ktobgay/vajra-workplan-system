@@ -2168,6 +2168,43 @@ scoped subtitle/statement text, single-bar chart hidden; 403 message renders. Ov
 
 ---
 
+## Phase 74 (2026-09-28) — Agenda 2: each work item has its own Manpower Required
+
+**Requested:** "For each discussion (work items) there should be each Action / Responsibility — Manpower
+Required" — not one list of discussion points plus one list of manpower for the whole entry.
+
+**Schema (additive, new table):** `SectionEntryItem { entryId, order, text, manpowerLines[] }`
+(cascade-deletes with the entry). `SectionEntry.discussionPoints` / `manpowerLines` stay, and for an entry
+with items are its **flattened union**, rewritten by the entries API on every save — so every reader of
+the entry as a whole (Work Distribution remarks + checklist, planned drivers, roster PDF, weekly expense,
+requisition group creation) is untouched. Entries from before this have no items and keep the old fields
+as their only data (no backfill needed).
+
+**Writers kept in step:** entries POST/PATCH accept `items` for WORK_DISTRIBUTION (`parseEntryItems` /
+`flattenEntryItems` in `src/lib/entryItems.ts`; PATCH replaces items wholesale via nested
+`deleteMany`+`create`); the manpower-type rename cascade now also rewrites item lines; Work Plan
+duplicate copies items. Agenda 1/3/4 unchanged.
+
+**UI:** Agenda 2 create/edit use `WorkItemsEditor` — numbered work items, each with its own
+ManpowerPicker (options loaded once per entry via `useManpowerOptions`; a Mechanical driver can't be named
+twice across items). Editing an old entry converts it with `itemsOrLegacy()` — its discussion points become
+items and all its old manpower sits under the first, with a note saying so. Display: a per-entry table (Sl.No |
+Discussion (work item) | Action / Responsibility — Manpower Required); old entries display as before.
+Work Plan PDF: one row per work item under a Topic cell with `rowspan`, each entry's action note and
+requisitions under its last row; old entries print as one row. Work Distribution checklist now
+**sums** the same type across lines (two items needing MSW → one "MSW: x/total" chip, not two duplicates).
+Requisitions stay per entry.
+
+**Verified (local Admin, 16/09 plan):** created Civil / Basketball Court via the form with 2 items (MSW (2);
+Mason (1) + MSW (3)) → stored items + flattened lists correct, page table right; edited (removed MSW (3),
+added "Curing" + MSW (1)) → saved; Lucas (old entry) editor converted with the note, cancelled unsaved; WD
+group → chips "MSW: 0/3", "Mason: 0/1", remarks = the 3 items; Work Plan PDF HTML → Topic rowspan 3, one row
+per item, Lucas still one row; real PDF route 200; rename Mason → "Mason Renamed" updated the item + flattened
+lines, renamed back; duplicate to 2099 copied the items, copy deleted. Test entry/group removed; 0 items left.
+`db push` no data-loss warning; `tsc` + full `npm run build` clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const source = await prisma.workPlan.findUnique({
     where: { id: params.id },
     include: {
-      entries: { orderBy: { order: 'asc' } },
+      entries: { orderBy: { order: 'asc' }, include: { items: { orderBy: { order: 'asc' } } } },
       workDistribution: {
         include: {
           groups: {
@@ -97,6 +97,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         manpowerLines: e.manpowerLines,
         actionResponsible: e.actionResponsible,
         createdByUserId: userId,
+        items: { create: e.items.map((it) => ({ order: it.order, text: it.text, manpowerLines: it.manpowerLines })) },
       },
     });
     entryIdMap.set(e.id, newEntry.id);

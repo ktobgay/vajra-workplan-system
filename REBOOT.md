@@ -2228,6 +2228,30 @@ real PDF route 200.
 
 ---
 
+## Phase 76 (2026-09-28) — Requisition "fulfilled" no longer double-counts workers
+
+**Reported from Render:** Pema Lhamo's Training Hall entry had two MSW requisitions to HR for different
+purposes — MSW (1) "Fixing of Puff Board" (Purna Rai dispatched) and MSW (2) "Sanding and Polishing"
+(nothing dispatched) — yet the second showed "Partially fulfilled (1/2)".
+
+**Cause:** `GET /api/manpower-requisitions` counted every not-on-leave worker in the requesting group whose
+designation matched the requisition's type — the same pool for every requisition on that entry, and also
+the group's *own* workers (so a requisition could look met by the unit's own MSW).
+
+**Fix:** `allocateRequisitionFulfilment()` (`src/lib/requisitionFulfilment.ts`), per entry: a worker tagged
+with a `requisitionId` counts for that requisition only (whatever their designation); untagged workers
+(e.g. carried over by Duplicate, which doesn't copy requisitions or tags) count only as the surplus over
+the entry's own Manpower Required for that type, handed out once, oldest requisition first. Driver &
+vehicle requisitions unchanged. The Work Plan's own status line still uses the tagged `fulfillments` count.
+
+**Verified:** 6 scenario checks (script) — the reported case → 1 and 0; own-only MSW (5) vs requisition →
+0; carried-over surplus → 1; two requisitions sharing a surplus of 3 → 2 and 1; tagged worker of another
+designation → counts; types don't mix. End to end on local data (temporary entry + two requisitions + one
+tagged worker, removed after): API fulfilledCount 1 / 0, page cards "Fulfilled (1/1)" / "Pending".
+`tsc` + full build clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

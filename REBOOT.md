@@ -2269,6 +2269,21 @@ no "from <unit>". `tsc` + full build clean.
 
 ---
 
+## Phase 78 (2026-09-28) — Work Plan PDF lists only attendees who were present
+
+**Reported:** the exported Work Plan listed every attendee, including those marked Absent, Leave or On Tour.
+
+**Fix:** the export's data loading moved into `getWorkPlanForPdf()` (`src/lib/workPlanPdfData.ts`; the
+route is now thin) and it keeps only attendees whose `currentAttendeeStatus()` is PRESENT (an old
+LATE_PRESENT row counts as present, same as everywhere else). The `<ol>` renumbers itself. The on-screen
+attendee register still shows everyone.
+
+**Verified:** 16/09 plan (25 attendees; 2 Absent, 1 Leave, plus 1 temporarily set On Tour and restored):
+generated the actual PDF from `getWorkPlanForPdf` + the template and read it — Attendees 1–21, none of the
+four listed. `tsc` + full build clean.
+
+---
+
 ## In Progress / Next Steps
 
 **Nothing is known to be silently incomplete this session.** Natural next steps, none urgent, none

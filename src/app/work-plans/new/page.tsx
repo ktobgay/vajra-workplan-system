@@ -77,9 +77,6 @@ export default function NewWorkPlanPage() {
           <div className="field">
             <label>Work Date (the day this plan covers)</label>
             <input type="date" value={form.meetingDate} onChange={(e) => setForm({ ...form, meetingDate: e.target.value })} required />
-            <p className="locked-note" style={{ marginTop: 4, marginBottom: 0 }}>
-              Defaults to tomorrow, since the plan you fill in today is normally for the next day's work.
-            </p>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
             <div className="field" style={{ flex: 1 }}>
@@ -95,11 +92,6 @@ export default function NewWorkPlanPage() {
             <label>Venue</label>
             <input value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} />
           </div>
-          <p className="locked-note" style={{ marginBottom: 14 }}>
-            The Supervisor(s) on Duty are assigned automatically from today's slot in the weekly SOD rotation (set
-            up under Master Data → SOD Rotation) — today's SOD is who's filling this plan in, regardless of which
-            future date it covers. You can add or remove them from the plan afterwards if needed.
-          </p>
           {error && <p style={{ color: '#b03434', fontSize: 13 }}>{error}</p>}
           <button className="btn btn-primary" disabled={saving}>
             {saving ? 'Creating…' : 'Create Work Plan'}

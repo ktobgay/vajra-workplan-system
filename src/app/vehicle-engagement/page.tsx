@@ -194,9 +194,6 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
 
   return (
     <div>
-      <p className="locked-note" style={{ marginBottom: 14 }}>
-        Feeds Section F of the Daily Work Report automatically.
-      </p>
 
       <AddEngagementForm
         vehicles={vehicles}
@@ -457,10 +454,6 @@ function MaintenanceTab({ month, vehicles, api }: { month: Date; vehicles: Vehic
 
   return (
     <div>
-      <p className="locked-note" style={{ marginBottom: 14 }}>
-        One record per repair/service event — labour lines (8 regular hours or 5 OT hours = one day's wage) and
-        material lines (pulled from Tools &amp; Equipment) underneath.
-      </p>
 
       <AddMaintenanceForm
         vehicles={vehicles}

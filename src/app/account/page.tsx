@@ -112,9 +112,6 @@ export default function AccountPage() {
 
       <div className="card">
         <h3>E-Signature</h3>
-        <p className="locked-note">
-          Shown next to your name on the Daily Work Report's "Prepared by" line when you're the SOD for that day.
-        </p>
         {signatureUrl && (
           <div style={{ marginBottom: 10 }}>
             <img src={signatureUrl} alt="Your signature" style={{ height: 50, background: '#fff', border: '1px solid var(--border)', borderRadius: 6, padding: 4 }} />

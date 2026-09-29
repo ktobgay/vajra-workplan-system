@@ -218,22 +218,6 @@ export default function MasterDataPage() {
         </div>
       )}
 
-      {!canAddAnything && tab !== 'sod' && tab !== 'projects' && tab !== 'tools' && (
-        <p className="locked-note" style={{ marginBottom: 12 }}>
-          Only Admin/Director can manage Master Data — these lists are read-only for you.
-        </p>
-      )}
-      {tab === 'projects' && !canManageProjTopics && (
-        <p className="locked-note" style={{ marginBottom: 12 }}>
-          Only Admin, or the Project Coordinator, Project Engineer, or HR &amp; Admin Head can manage Projects &amp;
-          Topics.
-        </p>
-      )}
-      {tab === 'tools' && !canManageStoreProcurement && (
-        <p className="locked-note" style={{ marginBottom: 12 }}>
-          Only the Store &amp; Procurement Section head can manage this — not even Admin or Director.
-        </p>
-      )}
 
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
       {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
@@ -478,11 +462,26 @@ function ManpowerTab({
 
   return (
     <div className="card">
-      <p className="locked-note" style={{ marginBottom: 10 }}>
-        Scope — which unit(s) a type belongs to (blank = shared company-wide; a type can be scoped to more than one
-        division/section/unit). Drives the Work Distribution worker-picker: only Workers whose designation matches a
-        type scoped to that group's unit (or an unscoped type) are offered.
-      </p>
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+          <input placeholder='e.g. "Welder", "MSW (Carpenter)"' value={label} onChange={(e) => setLabel(e.target.value)} />
+          <MultiNodeSelect flatNodes={flatNodes} value={orgNodeIds} onChange={setOrgNodeIds} />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!label.trim()) return;
+              const r = await api('/api/manpower-types', 'POST', { label: label.trim(), orgNodeIds });
+              if (r) {
+                setLabel('');
+                setOrgNodeIds([]);
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
       <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
         <label>Search</label>
         <input type="text" placeholder="Search by manpower type…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -544,26 +543,6 @@ function ManpowerTab({
       </table>
       </div>
 
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-          <input placeholder='e.g. "Welder", "MSW (Carpenter)"' value={label} onChange={(e) => setLabel(e.target.value)} />
-          <MultiNodeSelect flatNodes={flatNodes} value={orgNodeIds} onChange={setOrgNodeIds} />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={async () => {
-              if (!label.trim()) return;
-              const r = await api('/api/manpower-types', 'POST', { label: label.trim(), orgNodeIds });
-              if (r) {
-                setLabel('');
-                setOrgNodeIds([]);
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -607,6 +586,25 @@ function ProjectsTopicsTab({
     <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 20, alignItems: 'start' }}>
       <div className="card">
         <h3>Projects</h3>
+        {canAdd && (
+          <div className="bullet-input-row" style={{ marginBottom: 14 }}>
+            <input placeholder='e.g. "VCSC-2"' value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={async () => {
+                if (!newProjectName.trim()) return;
+                const r = await api('/api/projects', 'POST', { name: newProjectName.trim() });
+                if (r) {
+                  setNewProjectName('');
+                  setSelectedProjectId(r.id);
+                }
+              }}
+            >
+              Add
+            </button>
+          </div>
+        )}
         <div className="table-scroll">
           <table className="plan-table">
             <thead>
@@ -663,25 +661,6 @@ function ProjectsTopicsTab({
             </tbody>
           </table>
         </div>
-        {canAdd && (
-          <div className="bullet-input-row" style={{ marginTop: 14 }}>
-            <input placeholder='e.g. "VCSC-2"' value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
-            <button
-              className="btn btn-primary"
-              type="button"
-              onClick={async () => {
-                if (!newProjectName.trim()) return;
-                const r = await api('/api/projects', 'POST', { name: newProjectName.trim() });
-                if (r) {
-                  setNewProjectName('');
-                  setSelectedProjectId(r.id);
-                }
-              }}
-            >
-              Add
-            </button>
-          </div>
-        )}
       </div>
 
       <div className="card">
@@ -689,6 +668,29 @@ function ProjectsTopicsTab({
         {!selectedProjectId && <p className="locked-note">Add or select a Project first.</p>}
         {selectedProjectId && (
           <>
+            {canAdd && (
+              <div className="bullet-input-row" style={{ marginBottom: 14 }}>
+                <input
+                  placeholder='e.g. "New carpentry shed"'
+                  value={newTopicName}
+                  onChange={(e) => setNewTopicName(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={async () => {
+                    if (!newTopicName.trim()) return;
+                    const r = await api('/api/topics', 'POST', { projectId: selectedProjectId, name: newTopicName.trim() });
+                    if (r) {
+                      setNewTopicName('');
+                      loadTopics();
+                    }
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+            )}
             <div className="table-scroll">
               <table className="plan-table">
                 <thead>
@@ -742,29 +744,6 @@ function ProjectsTopicsTab({
                 </tbody>
               </table>
             </div>
-            {canAdd && (
-              <div className="bullet-input-row" style={{ marginTop: 14 }}>
-                <input
-                  placeholder='e.g. "New carpentry shed"'
-                  value={newTopicName}
-                  onChange={(e) => setNewTopicName(e.target.value)}
-                />
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  onClick={async () => {
-                    if (!newTopicName.trim()) return;
-                    const r = await api('/api/topics', 'POST', { projectId: selectedProjectId, name: newTopicName.trim() });
-                    if (r) {
-                      setNewTopicName('');
-                      loadTopics();
-                    }
-                  }}
-                >
-                  Add
-                </button>
-              </div>
-            )}
           </>
         )}
       </div>
@@ -818,6 +797,69 @@ function WorkerTab({
 
   return (
     <div className="card">
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <select value={nationality} onChange={(e) => setNationality(e.target.value as any)}>
+            <option value="NATIONAL">National</option>
+            <option value="FOREIGN_WORKER">Foreign Worker</option>
+          </select>
+          {manpowerOptions.length > 0 ? (
+            <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
+              {manpowerOptions.map((m) => (
+                <option key={m.id} value={m.label}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="meta" style={{ padding: '9px 0' }}>
+              Add a Manpower Type first, to pick a designation.
+            </span>
+          )}
+          <select value={category} onChange={(e) => setCategory(e.target.value as any)}>
+            <option value="">Category: —</option>
+            <option value="TECHNICIAN">Technician</option>
+            <option value="MSW">MSW</option>
+          </select>
+          <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
+            <option value="">Diet: not specified</option>
+            <option value="VEG">Veg</option>
+            <option value="NON_VEG">Non-Veg</option>
+          </select>
+          <input
+            type="number"
+            placeholder="Daily wage"
+            value={dailyWage}
+            onChange={(e) => setDailyWage(e.target.value)}
+            style={{ width: 100 }}
+          />
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={!designation}
+            onClick={async () => {
+              if (!name.trim() || !designation) return;
+              const r = await api('/api/workers', 'POST', {
+                name: name.trim(),
+                nationality,
+                designation,
+                category: category || null,
+                dietPreference: dietPreference || null,
+                dailyWage: dailyWage === '' ? null : Number(dailyWage),
+              });
+              if (r) {
+                setName('');
+                setCategory('');
+                setDietPreference('');
+                setDailyWage('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
           <input
@@ -927,69 +969,6 @@ function WorkerTab({
       </table>
       </div>
 
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <select value={nationality} onChange={(e) => setNationality(e.target.value as any)}>
-            <option value="NATIONAL">National</option>
-            <option value="FOREIGN_WORKER">Foreign Worker</option>
-          </select>
-          {manpowerOptions.length > 0 ? (
-            <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
-              {manpowerOptions.map((m) => (
-                <option key={m.id} value={m.label}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="meta" style={{ padding: '9px 0' }}>
-              Add a Manpower Type first, to pick a designation.
-            </span>
-          )}
-          <select value={category} onChange={(e) => setCategory(e.target.value as any)}>
-            <option value="">Category: —</option>
-            <option value="TECHNICIAN">Technician</option>
-            <option value="MSW">MSW</option>
-          </select>
-          <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
-            <option value="">Diet: not specified</option>
-            <option value="VEG">Veg</option>
-            <option value="NON_VEG">Non-Veg</option>
-          </select>
-          <input
-            type="number"
-            placeholder="Daily wage"
-            value={dailyWage}
-            onChange={(e) => setDailyWage(e.target.value)}
-            style={{ width: 100 }}
-          />
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={!designation}
-            onClick={async () => {
-              if (!name.trim() || !designation) return;
-              const r = await api('/api/workers', 'POST', {
-                name: name.trim(),
-                nationality,
-                designation,
-                category: category || null,
-                dietPreference: dietPreference || null,
-                dailyWage: dailyWage === '' ? null : Number(dailyWage),
-              });
-              if (r) {
-                setName('');
-                setCategory('');
-                setDietPreference('');
-                setDailyWage('');
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -1022,6 +1001,49 @@ function DriverTab({
 
   return (
     <div className="card">
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+          <input placeholder="Driver name" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
+          <input placeholder="Vehicle (optional)" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+          <input
+            placeholder="Number plate (optional)"
+            value={vehicleNumberPlate}
+            onChange={(e) => setVehicleNumberPlate(e.target.value)}
+          />
+          <input type="number" min={0} placeholder="Rate (optional)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
+          <input
+            type="number"
+            min={0}
+            placeholder="Daily wage (optional)"
+            value={dailyWage}
+            onChange={(e) => setDailyWage(e.target.value)}
+            style={{ width: 120 }}
+          />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!driverName.trim()) return;
+              const r = await api('/api/drivers', 'POST', {
+                driverName: driverName.trim(),
+                vehicle: vehicle.trim(),
+                vehicleNumberPlate: vehicleNumberPlate.trim(),
+                rate: rate === '' ? null : Number(rate),
+                dailyWage: dailyWage === '' ? null : Number(dailyWage),
+              });
+              if (r) {
+                setDriverName('');
+                setVehicle('');
+                setVehicleNumberPlate('');
+                setRate('');
+                setDailyWage('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
       <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
         <label>Search</label>
         <input
@@ -1098,49 +1120,6 @@ function DriverTab({
       </table>
       </div>
 
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-          <input placeholder="Driver name" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
-          <input placeholder="Vehicle (optional)" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
-          <input
-            placeholder="Number plate (optional)"
-            value={vehicleNumberPlate}
-            onChange={(e) => setVehicleNumberPlate(e.target.value)}
-          />
-          <input type="number" min={0} placeholder="Rate (optional)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
-          <input
-            type="number"
-            min={0}
-            placeholder="Daily wage (optional)"
-            value={dailyWage}
-            onChange={(e) => setDailyWage(e.target.value)}
-            style={{ width: 120 }}
-          />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={async () => {
-              if (!driverName.trim()) return;
-              const r = await api('/api/drivers', 'POST', {
-                driverName: driverName.trim(),
-                vehicle: vehicle.trim(),
-                vehicleNumberPlate: vehicleNumberPlate.trim(),
-                rate: rate === '' ? null : Number(rate),
-                dailyWage: dailyWage === '' ? null : Number(dailyWage),
-              });
-              if (r) {
-                setDriverName('');
-                setVehicle('');
-                setVehicleNumberPlate('');
-                setRate('');
-                setDailyWage('');
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -1234,9 +1213,36 @@ function StoreUnitToolList({
 
   return (
     <div className="card">
-      <p className="locked-note" style={{ marginBottom: 10 }}>
-        {unitName}'s own Tools &amp; Equipment list.
-      </p>
+      {canAdd && (
+        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+          <input placeholder='e.g. "Concrete Mixer", "Welding Machine"' value={name} onChange={(e) => setName(e.target.value)} />
+          <input type="number" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 70 }} />
+          <input placeholder="Unit (nos, pcs...)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 110 }} />
+          <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 90 }} />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={async () => {
+              if (!name.trim()) return;
+              const r = await api('/api/tools-equipment', 'POST', {
+                name: name.trim(),
+                rate: rate === '' ? null : Number(rate),
+                quantity: quantity === '' ? null : Number(quantity),
+                unit: unit.trim() || null,
+                orgNodeId: unitId,
+              });
+              if (r) {
+                setName('');
+                setRate('');
+                setQuantity('');
+                setUnit('');
+              }
+            }}
+          >
+            Add
+          </button>
+        </div>
+      )}
       <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
         <label>Search</label>
         <input type="text" placeholder="Search by item name…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -1299,36 +1305,6 @@ function StoreUnitToolList({
       </table>
       </div>
 
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginTop: 14, flexWrap: 'wrap' }}>
-          <input placeholder='e.g. "Concrete Mixer", "Welding Machine"' value={name} onChange={(e) => setName(e.target.value)} />
-          <input type="number" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 70 }} />
-          <input placeholder="Unit (nos, pcs...)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 110 }} />
-          <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 90 }} />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={async () => {
-              if (!name.trim()) return;
-              const r = await api('/api/tools-equipment', 'POST', {
-                name: name.trim(),
-                rate: rate === '' ? null : Number(rate),
-                quantity: quantity === '' ? null : Number(quantity),
-                unit: unit.trim() || null,
-                orgNodeId: unitId,
-              });
-              if (r) {
-                setName('');
-                setRate('');
-                setQuantity('');
-                setUnit('');
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
-      )}
     </div>
   );
 }

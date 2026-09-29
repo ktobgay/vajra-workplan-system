@@ -331,11 +331,7 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {!canAct ? (
-        <p className="locked-note">Only this unit's own head (or Director) can dispatch workers for this requisition.</p>
-      ) : locked ? (
-        <p className="locked-note">That day's roster is published and locked.</p>
-      ) : remaining === 0 ? (
+      {!canAct || locked ? null : remaining === 0 ? (
         <p className="meta">Fully fulfilled.</p>
       ) : (
         <div className="bullet-input-row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
@@ -409,11 +405,7 @@ function DriverIncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: 
         </p>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {!canAct ? (
-        <p className="locked-note">Only this unit&rsquo;s own head (or Director) can assign drivers &amp; vehicles for this requisition.</p>
-      ) : locked ? (
-        <p className="locked-note">That day&rsquo;s roster is published and locked.</p>
-      ) : assigned ? null : blockedBy ? (
+      {!canAct || locked || assigned ? null : blockedBy ? (
         <p className="locked-note">
           {unitName}&rsquo;s group for this site already has {blockedBy} as its Driver &amp; Vehicle — a group holds only one.
         </p>

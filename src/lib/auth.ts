@@ -4,7 +4,9 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 
 export const authOptions: NextAuthOptions = {
-  session: { strategy: 'jwt' },
+  // Sign-in lasts one working day at most; closing the app also ends it (see Providers).
+  session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
+  jwt: { maxAge: 8 * 60 * 60 },
   pages: { signIn: '/login' },
   providers: [
     CredentialsProvider({

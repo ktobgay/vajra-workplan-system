@@ -133,18 +133,6 @@ export default function WorkReportDetailPage({ params }: { params: { id: string 
         onUpdate={(costId, data) => api(`/api/work-distributions/${dist.id}/capital-expenditure-materials/${costId}`, 'PATCH', data)}
       />
 
-      {(isAdminOrDirector || myNodes.some((n) => n.name === 'Mechanical')) && (
-        <div className="card">
-          <h3>Capital Expenditure - Vehicle/Machinery Engaged</h3>
-          <p className="locked-note">
-            Section F is now recorded on the dedicated{' '}
-            <a href="/vehicle-engagement" style={{ textDecoration: 'underline' }}>
-              Vehicle Engagement
-            </a>{' '}
-            page — any record dated {new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(dist.distributionDate))} feeds this day's Daily Work Report automatically.
-          </p>
-        </div>
-      )}
     </div>
   );
 }
@@ -174,10 +162,6 @@ function GeneralAdminCostsCard({
   return (
     <div className="card">
       <h3>General &amp; Administrative Costs</h3>
-      <p className="locked-note">
-        Feeds Section C of the Daily Work Report. Only Admin/Director or the Construction &amp; Safety Supervision
-        head can enter this.
-      </p>
 
       {costs.length === 0 && <p style={{ color: 'var(--text-muted)' }}>None entered for this day.</p>}
       {costs.length > 0 && (
@@ -302,7 +286,6 @@ function InventoryExpenseCard({
   return (
     <div className="card">
       <h3>Inventory Expense</h3>
-      <p className="locked-note">Feeds Section D of the Daily Work Report. Admin only. Rate = Amount ÷ Head Count.</p>
       <table className="plan-table">
         <thead>
           <tr>
@@ -383,10 +366,6 @@ function CapitalExpenditureMaterialsCard({
   return (
     <div className="card">
       <h3>Capital Expenditure - Material</h3>
-      <p className="locked-note">
-        Feeds Section E of the Daily Work Report. Only Admin/Director or the Store &amp; Procurement Section head can
-        enter this. Net amount = Amount − Material Returned.
-      </p>
 
       {materials.length === 0 && <p style={{ color: 'var(--text-muted)' }}>None entered for this day.</p>}
       {materials.length > 0 && (

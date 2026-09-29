@@ -807,7 +807,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {isAdminOrDirector && (
       <div className="card">
         <h3>Attendees</h3>
-        <p className="locked-note">Auto-filled from every active User, defaulting to Present. Admin or Director marks anyone who isn't.</p>
         <div className="field" style={{ maxWidth: 280 }}>
           <input
             placeholder="Search by name or designation…"
@@ -857,7 +856,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {/* Agenda 1 */}
       <div className="section-heading">Agenda 1: Drivers and Operators Distribution</div>
       <div className="card">
-        <p className="locked-note">Filled by an assigned SOD, Director, or Admin.</p>
         <EntryList entries={driversEntries} showManpower={false} locked={locked} canManage={isAdminOrDirector || isSod} actions={entryActions} colorMap={colorMap} />
         {!locked && (isAdminOrDirector || isSod) && (
           <OpenEntryForm
@@ -869,10 +867,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {/* Agenda 2 */}
       <div className="section-heading">Agenda 2: Daily Work Distribution</div>
       <div className="card">
-        <p className="locked-note">
-          Each unit/section head fills their own row. If a unit has no head, its section head fills it instead.
-          {!isAdminOrDirector && ' You only see your own unit(s)’ row(s) here — Admin/Director see every unit.'}
-        </p>
         <EntryList
           entries={distributionEntries}
           showManpower={true}
@@ -904,7 +898,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {/* Agenda 3 */}
       <div className="section-heading">Agenda 3: Other Discussions</div>
       <div className="card">
-        <p className="locked-note">Open floor — anyone can add a topic.</p>
         <EntryList entries={otherEntries} showManpower={false} locked={locked} canManage={true} actions={entryActions} />
         {!locked && (
           <OpenEntryForm
@@ -916,7 +909,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {/* Agenda 4 */}
       <div className="section-heading">Agenda 4: Announcement</div>
       <div className="card">
-        <p className="locked-note">Open floor — anyone can add an announcement topic.</p>
         <EntryList entries={announcementEntries} showManpower={false} locked={locked} canManage={true} actions={entryActions} />
         {!locked && (
           <OpenEntryForm
@@ -1190,12 +1182,6 @@ function EntryEditForm({
       {isAgenda2 ? (
         <div className="field">
           <label>Discussion (work items) — each with its own Manpower Required</label>
-          {legacyManpower && (
-            <p className="locked-note" style={{ marginTop: 0 }}>
-              This entry was written before each work item had its own manpower, so all of its manpower is under the
-              first work item for now — remove any line from there and add it under the work item it belongs to.
-            </p>
-          )}
           <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} items={items} onChange={setItems} />
         </div>
       ) : (

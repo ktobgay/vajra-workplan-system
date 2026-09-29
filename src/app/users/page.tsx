@@ -24,12 +24,6 @@ function piuSelectValue(u: Pick<User, 'piuRole' | 'customPiuRoleId'>) {
   return u.customPiuRoleId ? `custom:${u.customPiuRoleId}` : u.piuRole || '';
 }
 
-const ROLE_HELP: Record<User['systemRole'], string> = {
-  ADMIN: 'Manages users, org chart, and branding.',
-  DIRECTOR: 'Sees/approves everything, can open new Work Plans & Work Distributions, assign SOD.',
-  STAFF: 'Everyone else — what they can fill in comes from being made head of a unit/section/division under "Org Chart & Heads".',
-};
-
 export default function UsersPage() {
   const { data: session } = useSession();
   const role = (session?.user as any)?.role;
@@ -241,19 +235,11 @@ export default function UsersPage() {
             {saving ? 'Creating…' : 'Create login'}
           </button>
         </form>
-        <p className="locked-note" style={{ marginTop: 10 }}>
-          {ROLE_HELP[form.systemRole]}
-        </p>
         {error && <p style={{ color: '#b03434', fontSize: 13 }}>{error}</p>}
       </div>
 
       <div className="card">
         <h3>PIU roles</h3>
-        <p className="locked-note" style={{ marginTop: 0 }}>
-          Director, Engineer, Admin/Finance CSS &amp; Store and Driver/Operator are built in. Add any other PIU
-          role here — it becomes selectable per user below and prints as its own row in Section B (PIU
-          Expenditure) of the Daily Work Report (headcount × salary/day).
-        </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
           {customRoles.length === 0 && <span className="meta">No custom PIU roles yet.</span>}
           {customRoles.map((r) => (

@@ -467,14 +467,6 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
       )}
 
       <div className="card">
-        <p className="locked-note" style={{ margin: 0 }}>
-          Daily Work Report export, General &amp; Administrative Costs, Inventory Expense, and Capital Expenditure
-          have moved to their own{' '}
-          <a href={`/work-report/${dist.id}`} style={{ textDecoration: 'underline' }}>
-            Work Report
-          </a>{' '}
-          page for this day.
-        </p>
       </div>
     </div>
   );
@@ -636,12 +628,6 @@ function GroupCard({
         </ul>
       )}
 
-      {group.dispatchedOnly && (
-        <p className="locked-note" style={{ margin: '6px 0 0' }}>
-          Only the workers your unit sent here by requisition are shown — {group.orgNode.name} manages the rest of
-          this group. You fill in their wage, half day and OT.
-        </p>
-      )}
 
       {group.sourceEntry && !group.dispatchedOnly && (
         <ManpowerChecklist
@@ -1275,12 +1261,6 @@ function AddGroupForm({
                 </option>
               ))}
             </select>
-            {requestsDriver && driverVehicleId && (
-              <p className="locked-note" style={{ marginTop: 4, marginBottom: 0 }}>
-                This is sent to {DRIVER_OWNER_UNIT_NAME}&rsquo;s head as a requisition — it appears in the Driver Name &amp;
-                Vehicle column once they assign it.
-              </p>
-            )}
           </div>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '4px 0 10px' }}>

@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
-import { setGroupDriver } from '@/lib/groupDriver';
+import { addGroupDriver, removeGroupDriver } from '@/lib/groupDriver';
 
 export async function PATCH(req: Request, { params }: { params: { id: string; groupId: string } }) {
   const session = await getServerSession(authOptions);
@@ -30,22 +30,20 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
 
   if (body.outOfArea !== undefined) data.outOfArea = !!body.outOfArea;
 
-  if (body.driverVehicleId !== undefined) {
+  if (body.addDriverVehicleId || body.removeDriverVehicleId) {
     const group = (await prisma.workDistributionGroup.findUnique({
       where: { id: params.groupId },
-      select: { id: true, sourceEntryId: true, siteLocation: true, driverVehicleId: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } },
+      select: { id: true, sourceEntryId: true, siteLocation: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } },
     }))!;
-    const failed = await setGroupDriver(
-      {
-        id: group.id,
-        orgNodeId: groupOrgNodeId,
-        sourceEntryId: group.sourceEntryId,
-        siteLocation: group.sourceEntry ? group.sourceEntry.linkedTopic?.name ?? group.sourceEntry.topic ?? '' : group.siteLocation,
-        driverVehicleId: group.driverVehicleId,
-      },
-      body.driverVehicleId || null,
-      userId
-    );
+    const forDriver = {
+      id: group.id,
+      orgNodeId: groupOrgNodeId,
+      sourceEntryId: group.sourceEntryId,
+      siteLocation: group.sourceEntry ? group.sourceEntry.linkedTopic?.name ?? group.sourceEntry.topic ?? '' : group.siteLocation,
+    };
+    const failed = body.addDriverVehicleId
+      ? await addGroupDriver(forDriver, body.addDriverVehicleId, userId)
+      : await removeGroupDriver(forDriver, body.removeDriverVehicleId);
     if (failed) return NextResponse.json({ error: failed.error }, { status: failed.status });
   }
 
@@ -54,7 +52,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     data,
     include: {
       orgNode: true,
-      driverVehicle: true,
+      drivers: { orderBy: { order: 'asc' }, include: { driverVehicle: true } },
       createdBy: { select: { id: true, name: true, designation: true } },
       workers: { include: { worker: true } },
       tools: { include: { tool: true } },

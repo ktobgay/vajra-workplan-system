@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
-import { setGroupDriver } from '@/lib/groupDriver';
+import { addGroupDriver } from '@/lib/groupDriver';
 
 /**
  * Who may add a Work Distribution group: the resolved head of the source
@@ -28,7 +28,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
   const body = await req.json();
-  const { sourceEntryId, driverVehicleId, outOfArea } = body;
+  const { sourceEntryId, outOfArea } = body;
+  const driverVehicleIds: string[] = Array.isArray(body.driverVehicleIds) ? body.driverVehicleIds.filter(Boolean) : [];
 
   if (!sourceEntryId) return NextResponse.json({ error: 'sourceEntryId is required' }, { status: 400 });
 
@@ -73,9 +74,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   // Mechanical's own groups get the driver straight away; anyone else's
   // becomes a requisition to Mechanical's head.
-  if (driverVehicleId) {
-    const failed = await setGroupDriver(
-      { id: group.id, orgNodeId: entry.orgNodeId, sourceEntryId: entry.id, siteLocation: entry.linkedTopic?.name ?? entry.topic ?? '', driverVehicleId: null },
+  for (const driverVehicleId of driverVehicleIds) {
+    const failed = await addGroupDriver(
+      { id: group.id, orgNodeId: entry.orgNodeId, sourceEntryId: entry.id, siteLocation: entry.linkedTopic?.name ?? entry.topic ?? '' },
       driverVehicleId,
       userId
     );

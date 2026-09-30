@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
-import { driverVehicleLabel } from '@/lib/driverVehicle';
 import { allocateRequisitionFulfilment } from '@/lib/requisitionFulfilment';
 
 const ENTRY_SELECT = {
@@ -49,7 +48,7 @@ export async function GET() {
       where: { sourceEntryId: { in: entryIds } },
       select: {
         sourceEntryId: true,
-        driverVehicle: { select: { id: true, driverName: true, vehicle: true } },
+        drivers: { select: { driverVehicleId: true } },
         workers: { where: { onLeave: false }, select: { requisitionId: true, worker: { select: { designation: true } } } },
       },
     }),
@@ -69,11 +68,10 @@ export async function GET() {
 
   const withComputed = rows.map((r) => {
     const group = groupByEntryId.get(r.sectionEntry.id);
-    const fulfilledCount = r.driverVehicleId ? Number(group?.driverVehicle?.id === r.driverVehicleId) : fulfilledById.get(r.id) ?? 0;
+    const fulfilledCount = r.driverVehicleId ? Number(!!group?.drivers.some((d) => d.driverVehicleId === r.driverVehicleId)) : fulfilledById.get(r.id) ?? 0;
     return {
       ...r,
       fulfilledCount,
-      requestingGroupDriver: group?.driverVehicle ? driverVehicleLabel(group.driverVehicle) : null,
       sectionEntry: {
         ...r.sectionEntry,
         displayTopic: r.sectionEntry.linkedTopic?.name ?? r.sectionEntry.topic ?? '',

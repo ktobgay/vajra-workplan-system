@@ -17,7 +17,7 @@ type DistributionForPdf = {
     siteLocation: string;
     topicId: string | null;
     outOfArea: boolean;
-    driverVehicle: { driverName: string; vehicle: string | null } | null;
+    drivers: { driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
     tools: (ToolRequisitionQty & { tool: { name: string } })[];
     workers: {
@@ -54,8 +54,7 @@ function bulletList(items: string[]) {
   return `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`;
 }
 
-function driverLabel(dv: DistributionForPdf['groups'][number]['driverVehicle']) {
-  if (!dv) return '--NA--';
+function driverLabel(dv: { driverName: string; vehicle: string | null }) {
   return dv.vehicle ? `${esc(dv.driverName)} (${esc(dv.vehicle)})` : esc(dv.driverName);
 }
 
@@ -135,7 +134,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // driverLabel() already HTML-escapes its own output — join these
       // directly rather than through bulletList() (which would escape a
       // second time).
-      const driverLabels = Array.from(new Set(cluster.map((g) => driverLabel(g.driverVehicle))));
+      const driverLabels = Array.from(new Set(cluster.flatMap((g) => g.drivers.map((d) => driverLabel(d.driverVehicle)))));
       const driverCellContent =
         driverLabels.length <= 1 ? driverLabels[0] ?? '--NA--' : `<ul>${driverLabels.map((d) => `<li>${d}</li>`).join('')}</ul>`;
       const combinedRemarks = cluster.flatMap((g) => g.remarks);

@@ -8,6 +8,7 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
+import { otWageUnits } from '@/lib/otWages';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
 const DistDateContext = createContext('');
@@ -36,7 +37,7 @@ type GroupWorker = {
   id: string;
   onLeave: boolean;
   wage: number | null;
-  otCount: number | null;
+  otHours: number | null;
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
@@ -49,7 +50,7 @@ type Group = {
   siteLocation: string;
   remarks: string[];
   outOfArea: boolean;
-  driverVehicle: DriverRow | null;
+  driverVehicles: DriverRow[];
   createdBy: { id: string; name: string } | null;
   workers: GroupWorker[];
   tools: GroupTool[];
@@ -57,9 +58,9 @@ type Group = {
   // Another unit's group, shown only because this head dispatched some of its
   // workers by requisition — workers limited to those, no tools.
   dispatchedOnly: boolean;
-  // This group's Driver & Vehicle request to Mechanical, if any — pending
-  // until Mechanical assigns it (driverVehicle then matches).
-  driverRequest: { id: string; driverVehicleId: string | null; manpowerLabel: string } | null;
+  // This group's Driver & Vehicle requests to Mechanical — each pending until
+  // Mechanical assigns it (it then appears in driverVehicles).
+  driverRequests: { id: string; driverVehicleId: string | null; manpowerLabel: string }[];
   // Drivers Mechanical named as labour in the Work Plan — filled in from the
   // plan automatically (not Workers, not editable here, no wage/OT).
   plannedDrivers: { id: string; name: string; designation: string }[];
@@ -92,7 +93,7 @@ function money(n: number) {
 
 function workerExpenseAmount(w: GroupWorker): number | null {
   if (w.wage == null) return null;
-  return w.wage * ((w.halfDay ? 0.5 : 1) + (w.otCount ?? 0));
+  return w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours));
 }
 
 function parseManpowerLine(line: string): { label: string; count: number } | null {
@@ -426,7 +427,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             toolOptions={toolOptions}
             drivers={drivers}
             isDriverOwnerUnit={group.orgNode.id === dist.driverOwnerNodeId}
-            onSetDriver={(driverVehicleId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { driverVehicleId })}
+            onSetDriver={(change) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', change)}
             onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
             onToggleOutOfArea={(outOfArea) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { outOfArea })}
             onAddWorker={(workerId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers`, 'POST', { workerId })}
@@ -568,13 +569,13 @@ function GroupCard({
   toolOptions: ToolOption[];
   drivers: DriverRow[];
   isDriverOwnerUnit: boolean;
-  onSetDriver: (driverVehicleId: string | null) => void;
+  onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string }) => void;
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
   onAddWorker: (workerId: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
-  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otCount?: string; halfDay?: boolean }) => void;
+  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otHours?: string; halfDay?: boolean }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -659,8 +660,8 @@ function GroupCard({
                 <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">
                   Half Day
                 </th>
-                <th style={headerStyle} title="Number of separate OT turns this worker did today">
-                  OT
+                <th style={headerStyle} title="OT hours worked today — 5 hrs (5–10pm) = 1 wage, then 1 wage per full 2 hrs after 10pm">
+                  OT Hrs
                 </th>
                 <th style={headerStyle}>Amount</th>
               </>
@@ -718,13 +719,14 @@ function GroupCard({
                     <input
                       type="number"
                       min={0}
-                      defaultValue={w.otCount ?? ''}
-                      key={`${w.id}-ot-${w.otCount}`}
-                      onBlur={(e) => onUpdateWorkerExpense(w.id, { otCount: e.target.value })}
-                      style={{ width: 55 }}
+                      step="any"
+                      defaultValue={w.otHours ?? ''}
+                      key={`${w.id}-ot-${w.otHours}`}
+                      onBlur={(e) => onUpdateWorkerExpense(w.id, { otHours: e.target.value })}
+                      style={{ width: 65 }}
                     />
                   ) : (
-                    w.otCount ?? 0
+                    w.otHours ?? 0
                   )}
                 </td>
                 <td>{amount != null ? money(amount) : '—'}</td>
@@ -925,66 +927,57 @@ function DriverField({
   drivers: DriverRow[];
   isOwnerUnit: boolean;
   editable: boolean;
-  onSet: (driverVehicleId: string | null) => void;
+  onSet: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string }) => void;
 }) {
-  const assigned = group.driverVehicle;
-  const request = group.driverRequest;
-  const pending = !!request && request.driverVehicleId !== assigned?.id;
-  const linkBtn = { background: 'none', border: 'none', padding: 0, color: 'var(--text-muted)', textDecoration: 'underline', cursor: 'pointer', fontSize: 12.5 };
+  const assigned = group.driverVehicles;
+  const assignedIds = new Set(assigned.map((d) => d.id));
+  // Requested from Mechanical but not assigned yet.
+  const pending = group.driverRequests.filter((r) => r.driverVehicleId && !assignedIds.has(r.driverVehicleId));
+  const requestedIds = new Set(group.driverRequests.map((r) => r.driverVehicleId));
   const row = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' as const };
-  const picker = (emptyLabel: string) => (
-    <select value={assigned?.id ?? ''} onChange={(e) => onSet(e.target.value || null)} style={{ width: 'auto', maxWidth: 280 }}>
-      <option value="">{emptyLabel}</option>
-      {drivers.filter((d) => !d.unavailable || d.id === assigned?.id).map((d) => (
-        <option key={d.id} value={d.id}>
-          {driverVehicleLabel(d)}
-        </option>
-      ))}
-    </select>
+  const removeBtn = (id: string, title: string) => (
+    <button type="button" className="icon-btn" title={title} onClick={() => onSet({ removeDriverVehicleId: id })}>
+      ×
+    </button>
   );
 
   if (!editable || group.dispatchedOnly) {
     return (
       <div className="meta">
-        Driver &amp; Vehicle: {assigned ? driverVehicleLabel(assigned) : '--NA--'}
-        {pending && ` · requested from ${DRIVER_OWNER_UNIT_NAME}: ${request!.manpowerLabel} (awaiting)`}
+        Driver &amp; Vehicle: {assigned.length > 0 ? assigned.map(driverVehicleLabel).join(', ') : '--NA--'}
+        {pending.length > 0 && ` · requested from ${DRIVER_OWNER_UNIT_NAME}: ${pending.map((r) => r.manpowerLabel).join(', ')} (awaiting)`}
       </div>
     );
   }
 
-  if (isOwnerUnit) {
-    return (
-      <div className="meta" style={row}>
-        Driver &amp; Vehicle: {picker('--NA--')}
-      </div>
-    );
-  }
-
-  if (request && !pending) {
-    return (
-      <div className="meta" style={row}>
-        Driver &amp; Vehicle: {driverVehicleLabel(assigned!)}
-        <span className="tag tag-published">Assigned by {DRIVER_OWNER_UNIT_NAME}</span>
-      </div>
-    );
-  }
-
-  if (pending) {
-    return (
-      <div className="meta" style={row}>
-        Driver &amp; Vehicle: requested {request!.manpowerLabel}
-        <span className="tag tag-draft">Awaiting {DRIVER_OWNER_UNIT_NAME}</span>
-        <button type="button" style={linkBtn} onClick={() => onSet(null)}>
-          Cancel request
-        </button>
-      </div>
-    );
-  }
-
+  const options = drivers.filter((d) => !d.unavailable && !assignedIds.has(d.id) && !requestedIds.has(d.id));
   return (
     <div className="meta" style={row}>
-      Driver &amp; Vehicle: {picker(`-- Request from ${DRIVER_OWNER_UNIT_NAME} --`)}
-      <span>Picking one sends a requisition to {DRIVER_OWNER_UNIT_NAME}&rsquo;s head.</span>
+      Driver &amp; Vehicle:
+      {assigned.length === 0 && pending.length === 0 && '--NA--'}
+      {assigned.map((d) => (
+        <span key={d.id} style={row}>
+          {driverVehicleLabel(d)}
+          {isOwnerUnit ? removeBtn(d.id, 'Remove') : <span className="tag tag-published">Assigned by {DRIVER_OWNER_UNIT_NAME}</span>}
+        </span>
+      ))}
+      {pending.map((r) => (
+        <span key={r.id} style={row}>
+          {r.manpowerLabel}
+          <span className="tag tag-draft">Awaiting {DRIVER_OWNER_UNIT_NAME}</span>
+          {removeBtn(r.driverVehicleId!, 'Cancel request')}
+        </span>
+      ))}
+      {options.length > 0 && (
+        <select value="" onChange={(e) => e.target.value && onSet({ addDriverVehicleId: e.target.value })} style={{ width: 'auto', maxWidth: 280 }}>
+          <option value="">{isOwnerUnit ? '+ Add' : `+ Request from ${DRIVER_OWNER_UNIT_NAME}`}</option>
+          {options.map((d) => (
+            <option key={d.id} value={d.id}>
+              {driverVehicleLabel(d)}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }
@@ -1197,7 +1190,7 @@ function AddGroupForm({
   onAdd: (v: any) => void;
 }) {
   const [entryId, setEntryId] = useState('');
-  const [driverVehicleId, setDriverVehicleId] = useState('');
+  const [driverVehicleIds, setDriverVehicleIds] = useState<string[]>([]);
   const [outOfArea, setOutOfArea] = useState(false);
 
   useEffect(() => {
@@ -1205,7 +1198,6 @@ function AddGroupForm({
   }, [entries, entryId]);
 
   const selected = entries.find((e) => e.id === entryId) || null;
-  const requestsDriver = !!selected?.orgNode && selected.orgNode.id !== driverOwnerNodeId;
 
   return (
     <div className="card">
@@ -1264,9 +1256,24 @@ function AddGroupForm({
 
           <div className="field">
             <label>Driver Name &amp; Vehicle</label>
-            <select value={driverVehicleId} onChange={(e) => setDriverVehicleId(e.target.value)} disabled={!selected}>
-              <option value="">--NA--</option>
-              {drivers.filter((d) => !d.unavailable).map((d) => (
+            {driverVehicleIds.map((id) => {
+              const d = drivers.find((x) => x.id === id);
+              return (
+                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  {d ? driverVehicleLabel(d) : id}
+                  <button type="button" className="icon-btn" title="Remove" onClick={() => setDriverVehicleIds((ids) => ids.filter((x) => x !== id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <select
+              value=""
+              onChange={(e) => e.target.value && setDriverVehicleIds((ids) => [...ids, e.target.value])}
+              disabled={!selected}
+            >
+              <option value="">{driverVehicleIds.length > 0 ? '+ Add another' : '--NA--'}</option>
+              {drivers.filter((d) => !d.unavailable && !driverVehicleIds.includes(d.id)).map((d) => (
                 <option key={d.id} value={d.id}>
                   {driverVehicleLabel(d)}
                 </option>
@@ -1284,9 +1291,9 @@ function AddGroupForm({
             type="button"
             disabled={!entryId}
             onClick={() => {
-              onAdd({ sourceEntryId: entryId, driverVehicleId: driverVehicleId || null, outOfArea });
+              onAdd({ sourceEntryId: entryId, driverVehicleIds, outOfArea });
               setEntryId('');
-              setDriverVehicleId('');
+              setDriverVehicleIds([]);
               setOutOfArea(false);
             }}
           >

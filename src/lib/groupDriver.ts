@@ -7,56 +7,41 @@ type GroupForDriver = {
   orgNodeId: string; // live — the source entry's current unit
   sourceEntryId: string | null;
   siteLocation: string;
-  driverVehicleId: string | null;
 };
 
+type Failure = { error: string; status: number } | null;
+
 /**
- * Sets what a Work Distribution group wants as its Driver & Vehicle (the
- * driving/operating role — a driver doing labour is dispatched as a worker
- * instead). Mechanical owns the Driver & Vehicle list, so its own groups take
- * the choice directly; any other unit's choice becomes a requisition to
- * Mechanical's head, and only lands in the group once they assign it (see
- * manpower-requisitions/[id]/fulfill). `null` clears the choice / cancels a
- * pending request.
+ * Adds a Driver & Vehicle to a Work Distribution group (a group can hold
+ * several — the driving/operating role; a driver doing labour is dispatched
+ * as a worker instead). Mechanical owns the Driver & Vehicle list, so its own
+ * groups take the choice directly; any other unit's choice becomes a
+ * requisition to Mechanical's head (one per driver), and only lands in the
+ * group once they assign it (see manpower-requisitions/[id]/fulfill).
  */
-export async function setGroupDriver(
-  group: GroupForDriver,
-  driverVehicleId: string | null,
-  userId: string
-): Promise<{ error: string; status: number } | null> {
+export async function addGroupDriver(group: GroupForDriver, driverVehicleId: string, userId: string): Promise<Failure> {
   const owner = await getDriverOwnerNode();
   if (!owner) return { error: 'No Mechanical unit found to take driver & vehicle requests.', status: 400 };
 
-  if (driverVehicleId) {
-    const dv = await prisma.driverVehicle.findUnique({ where: { id: driverVehicleId } });
-    if (!dv || !dv.active) return { error: 'That driver & vehicle is not available.', status: 400 };
-  }
+  const dv = await prisma.driverVehicle.findUnique({ where: { id: driverVehicleId } });
+  if (!dv || !dv.active) return { error: 'That driver & vehicle is not available.', status: 400 };
 
   if (group.orgNodeId === owner.id) {
-    await prisma.workDistributionGroup.update({ where: { id: group.id }, data: { driverVehicleId } });
+    const count = await prisma.workDistributionGroupDriver.count({ where: { groupId: group.id } });
+    await prisma.workDistributionGroupDriver.upsert({
+      where: { groupId_driverVehicleId: { groupId: group.id, driverVehicleId } },
+      create: { groupId: group.id, driverVehicleId, order: count },
+      update: {},
+    });
     return null;
   }
-
-  const existing = group.sourceEntryId
-    ? await prisma.manpowerRequisition.findFirst({ where: { sectionEntryId: group.sourceEntryId, driverVehicleId: { not: null } } })
-    : null;
-  if (existing && existing.driverVehicleId === driverVehicleId) return null;
-  if (existing && existing.driverVehicleId === group.driverVehicleId) {
-    return {
-      error: `${owner.name} has already assigned ${existing.manpowerLabel} — ask their head to un-assign it before changing it.`,
-      status: 409,
-    };
-  }
-
-  if (existing) await prisma.manpowerRequisition.delete({ where: { id: existing.id } });
-  // A driver set directly before requests existed would block the assignment.
-  if (group.driverVehicleId) await prisma.workDistributionGroup.update({ where: { id: group.id }, data: { driverVehicleId: null } });
-  if (!driverVehicleId) return null;
 
   if (!group.sourceEntryId) {
     return { error: "This group isn't linked to a Work Plan entry, so it can't request from Mechanical.", status: 400 };
   }
-  const dv = (await prisma.driverVehicle.findUnique({ where: { id: driverVehicleId } }))!;
+  const existing = await prisma.manpowerRequisition.findFirst({ where: { sectionEntryId: group.sourceEntryId, driverVehicleId } });
+  if (existing) return null;
+
   const count = await prisma.manpowerRequisition.count({ where: { sectionEntryId: group.sourceEntryId } });
   await prisma.manpowerRequisition.create({
     data: {
@@ -70,5 +55,29 @@ export async function setGroupDriver(
       order: count,
     },
   });
+  return null;
+}
+
+/** Removes one Driver & Vehicle from a group, or cancels its still-pending request. */
+export async function removeGroupDriver(group: GroupForDriver, driverVehicleId: string): Promise<Failure> {
+  const owner = await getDriverOwnerNode();
+  if (owner && group.orgNodeId === owner.id) {
+    await prisma.workDistributionGroupDriver.deleteMany({ where: { groupId: group.id, driverVehicleId } });
+    return null;
+  }
+
+  const assigned = await prisma.workDistributionGroupDriver.findUnique({
+    where: { groupId_driverVehicleId: { groupId: group.id, driverVehicleId } },
+    include: { driverVehicle: true },
+  });
+  if (assigned) {
+    return {
+      error: `${owner?.name ?? 'Mechanical'} has already assigned ${driverVehicleLabel(assigned.driverVehicle)} — ask their head to un-assign it before removing it.`,
+      status: 409,
+    };
+  }
+  if (group.sourceEntryId) {
+    await prisma.manpowerRequisition.deleteMany({ where: { sectionEntryId: group.sourceEntryId, driverVehicleId } });
+  }
   return null;
 }

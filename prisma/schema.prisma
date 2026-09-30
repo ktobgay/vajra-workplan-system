@@ -511,6 +511,7 @@ model DriverVehicle {
   createdAt          DateTime @default(now())
 
   distributionGroups WorkDistributionGroup[]
+  groupDrivers       WorkDistributionGroupDriver[]
   engagementRecords  VehicleEngagementRecord[]
   maintenanceRecords MaintenanceRecord[]
   requisitions       ManpowerRequisition[]
@@ -739,8 +740,12 @@ model WorkDistributionGroup {
   orgNode   OrgNode @relation(fields: [orgNodeId], references: [id])
 
   siteLocation    String // pulled from the source entry's topic at creation time
+  // LEGACY — a group used to hold a single Driver & Vehicle here. Now it's the
+  // `drivers` list below; prisma/migrate-group-drivers.ts copies old values over
+  // and clears this. Nothing reads it any more.
   driverVehicleId String?
   driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id])
+  drivers         WorkDistributionGroupDriver[]
   remarks         String[] // pulled from the source entry's discussionPoints at creation time
   outOfArea       Boolean        @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
 
@@ -793,7 +798,10 @@ model WorkDistributionWorker {
   // otCount), computed on read, not stored. Feeds Section A (HR
   // Expenditure) of the Daily Work Report.
   wage    Float?
-  otCount Float?  @default(0)
+  otCount Float?  @default(0) // LEGACY (turns) — converted to otHours by prisma/migrate-group-drivers.ts; nothing reads it
+  // OT is entered in hours: 5h (5–10pm) = 1 wage, then 1 more per full 2h after
+  // 10pm — see src/lib/otWages.ts. Replaces otCount above.
+  otHours Float?
   halfDay Boolean @default(false)
 
   @@unique([groupId, workerId])
@@ -883,4 +891,19 @@ model DailyAttendance {
   @@unique([date, driverVehicleId])
   @@unique([date, userId])
   @@map("daily_attendance")
+}
+
+// A Work Distribution group's Driver(s) & Vehicle(s) — a group can hold several
+// (each one requisitioned separately from Mechanical, or set directly by
+// Mechanical's own groups).
+model WorkDistributionGroupDriver {
+  id              String                @id @default(cuid())
+  groupId         String
+  group           WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  driverVehicleId String
+  driverVehicle   DriverVehicle         @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
+  order           Int                   @default(0)
+
+  @@unique([groupId, driverVehicleId])
+  @@map("work_distribution_group_drivers")
 }

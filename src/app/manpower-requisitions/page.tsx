@@ -24,7 +24,6 @@ type Requisition = {
   // assigning it as the requesting group's Driver & Vehicle, not by
   // dispatching workers. requestingGroupDriver is whatever that group has now.
   driverVehicleId: string | null;
-  requestingGroupDriver: string | null;
   purpose: string | null;
   targetOrgNode: { id: string; name: string };
   createdBy: { id: string; name: string } | null;
@@ -376,8 +375,6 @@ function DriverIncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: 
   const locked = r.sectionEntry.workPlan?.status === 'PUBLISHED';
   const assigned = r.fulfilledCount > 0;
   const unitName = r.sectionEntry.orgNode?.name || 'the requesting unit';
-  // The group already carries some *other* driver & vehicle — a group holds only one.
-  const blockedBy = !assigned && r.requestingGroupDriver ? r.requestingGroupDriver : null;
 
   async function call(method: 'POST' | 'DELETE') {
     setBusy(true);
@@ -406,11 +403,7 @@ function DriverIncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: 
         </p>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {!canAct || locked || assigned ? null : blockedBy ? (
-        <p className="locked-note">
-          {unitName}&rsquo;s group for this site already has {blockedBy} as its Driver &amp; Vehicle — a group holds only one.
-        </p>
-      ) : (
+      {!canAct || locked || assigned ? null : (
         <button className="btn btn-primary" type="button" disabled={busy} onClick={() => call('POST')} style={{ marginTop: 6 }}>
           Assign {r.manpowerLabel}
         </button>

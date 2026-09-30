@@ -41,6 +41,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
             include: {
               workers: { orderBy: { order: 'asc' } },
               tools: { orderBy: { order: 'asc' } },
+              drivers: { orderBy: { order: 'asc' } },
             },
           },
         },
@@ -119,7 +120,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           order: g.order,
           orgNodeId: g.orgNodeId,
           siteLocation: g.siteLocation,
-          driverVehicleId: g.driverVehicleId,
+          drivers: { create: g.drivers.map((d, i) => ({ driverVehicleId: d.driverVehicleId, order: i })) },
           remarks: g.remarks,
           sourceEntryId: g.sourceEntryId ? entryIdMap.get(g.sourceEntryId) || null : null,
           createdByUserId: userId,

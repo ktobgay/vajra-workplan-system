@@ -8,9 +8,9 @@
     "start": "next start -p ${PORT:-3000}",
     "lint": "next lint",
     "prisma:generate": "prisma generate",
-    "prisma:push": "prisma db push",
+    "prisma:push": "prisma db push && tsx prisma/migrate-group-drivers.ts",
     "prisma:seed": "tsx prisma/seed.ts",
-    "db:setup": "prisma db push && tsx prisma/seed.ts",
+    "db:setup": "prisma db push && tsx prisma/migrate-group-drivers.ts && tsx prisma/seed.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

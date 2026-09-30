@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
         orderBy: { order: 'asc' },
         include: {
           orgNode: true,
-          driverVehicle: true,
+          drivers: { orderBy: { order: 'asc' }, include: { driverVehicle: true } },
           createdBy: { select: { id: true, name: true, designation: true } },
           workers: {
             orderBy: { order: 'asc' },
@@ -37,8 +37,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               orgNode: true,
               manpowerRequisitions: {
                 where: { driverVehicleId: { not: null } },
+                orderBy: { order: 'asc' },
                 select: { id: true, driverVehicleId: true, manpowerLabel: true },
-                take: 1,
               },
             },
           },
@@ -73,9 +73,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       orgNodeId: orgNode.id,
       siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
       remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
-      // A non-Mechanical unit's Driver & Vehicle request to Mechanical —
-      // pending until it matches driverVehicleId (i.e. Mechanical assigned it).
-      driverRequest: g.sourceEntry?.manpowerRequisitions[0] ?? null,
+      driverVehicles: g.drivers.map((d) => d.driverVehicle),
+      // A non-Mechanical unit's Driver & Vehicle requests to Mechanical — each
+      // pending until its driver is in driverVehicles (i.e. Mechanical assigned it).
+      driverRequests: g.sourceEntry?.manpowerRequisitions ?? [],
     };
   });
 

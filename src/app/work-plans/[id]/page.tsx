@@ -32,7 +32,7 @@ type Entry = {
   orgNode: { id: string; name: string } | null;
   createdBy: { id: string; name: string } | null;
   manpowerRequisitions: Requisition[];
-  workDistributionGroup: { driverVehicleId: string | null } | null;
+  workDistributionGroup: { drivers: { driverVehicleId: string }[] } | null;
   // Agenda 2 work items, each with its own manpower (empty for entries from
   // before per-item entry — those show discussionPoints/manpowerLines as-is).
   items: { id: string; text: string; manpowerLines: string[] }[];
@@ -311,12 +311,12 @@ function flattenOrgTree(nodes: any[], depth = 0): { id: string; name: string; de
 // A driver & vehicle requisition (raised from Work Distribution's Driver &
 // Vehicle field) is met once Mechanical has set it as the entry's group's
 // Driver & Vehicle.
-function isDriverRequisitionAssigned(r: Requisition, groupDriverVehicleId: string | null | undefined): boolean {
-  return !!r.driverVehicleId && r.driverVehicleId === groupDriverVehicleId;
+function isDriverRequisitionAssigned(r: Requisition, groupDriverVehicleIds: string[]): boolean {
+  return !!r.driverVehicleId && groupDriverVehicleIds.includes(r.driverVehicleId);
 }
 
-function requisitionStatus(r: Requisition, groupDriverVehicleId: string | null | undefined): string {
-  if (r.driverVehicleId) return isDriverRequisitionAssigned(r, groupDriverVehicleId) ? 'Assigned' : 'Pending';
+function requisitionStatus(r: Requisition, groupDriverVehicleIds: string[]): string {
+  if (r.driverVehicleId) return isDriverRequisitionAssigned(r, groupDriverVehicleIds) ? 'Assigned' : 'Pending';
   const fulfilled = r.fulfillments.length;
   if (fulfilled === 0) return 'Pending';
   if (fulfilled < r.quantity) return `Partially fulfilled (${fulfilled}/${r.quantity})`;
@@ -363,13 +363,13 @@ function RequisitionPanel({
   entryId,
   requisitions,
   excludeOrgNodeId,
-  groupDriverVehicleId,
+  groupDriverVehicleIds,
   onChanged,
 }: {
   entryId: string;
   requisitions: Requisition[];
   excludeOrgNodeId: string;
-  groupDriverVehicleId: string | null | undefined;
+  groupDriverVehicleIds: string[];
   onChanged: () => void;
 }) {
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
@@ -431,9 +431,9 @@ function RequisitionPanel({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>
                   {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNode.name}</strong> —{' '}
-                  <em>{requisitionStatus(r, groupDriverVehicleId)}</em>
+                  <em>{requisitionStatus(r, groupDriverVehicleIds)}</em>
                 </span>
-                {r.fulfillments.length === 0 && !isDriverRequisitionAssigned(r, groupDriverVehicleId) && (
+                {r.fulfillments.length === 0 && !isDriverRequisitionAssigned(r, groupDriverVehicleIds) && (
                   <button type="button" className="icon-btn" title="Cancel" disabled={busy} onClick={() => cancelRequisition(r.id)}>
                     ×
                   </button>
@@ -1068,7 +1068,7 @@ function EntryList({
               {e.manpowerRequisitions.map((r) => (
                 <li key={r.id}>
                   {r.manpowerLabel} ({r.quantity}) from {r.targetOrgNode.name} —{' '}
-                  <em>{requisitionStatus(r, e.workDistributionGroup?.driverVehicleId)}</em>
+                  <em>{requisitionStatus(r, e.workDistributionGroup?.drivers.map((d) => d.driverVehicleId) ?? [])}</em>
                 </li>
               ))}
             </ul>
@@ -1201,7 +1201,7 @@ function EntryEditForm({
           entryId={entry.id}
           requisitions={entry.manpowerRequisitions}
           excludeOrgNodeId={orgNodeId || entry.orgNode.id}
-          groupDriverVehicleId={entry.workDistributionGroup?.driverVehicleId}
+          groupDriverVehicleIds={entry.workDistributionGroup?.drivers.map((d) => d.driverVehicleId) ?? []}
           onChanged={onReload}
         />
       )}

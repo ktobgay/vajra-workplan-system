@@ -1,4 +1,5 @@
 import { BrandSettings } from '@prisma/client';
+import { otWageUnits } from './otWages';
 
 type DailyReportForPdf = {
   distributionDate: Date;
@@ -10,7 +11,7 @@ type DailyReportForPdf = {
     order: number;
     siteLocation: string;
     remarks: string[];
-    workers: { onLeave: boolean; wage: number | null; otCount: number | null; halfDay: boolean; worker: { name: string } }[];
+    workers: { onLeave: boolean; wage: number | null; otHours: number | null; halfDay: boolean; worker: { name: string } }[];
   }[];
 };
 
@@ -99,7 +100,7 @@ export function buildDailyWorkReportHtml(
           missingWageNames.add(w.worker.name);
           return sum;
         }
-        return sum + w.wage * ((w.halfDay ? 0.5 : 1) + (w.otCount ?? 0));
+        return sum + w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours));
       }, 0);
       const description =
         g.remarks.length === 0

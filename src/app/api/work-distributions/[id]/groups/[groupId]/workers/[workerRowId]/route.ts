@@ -8,7 +8,7 @@ import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
  * A worker dispatched here to fulfill another unit's Manpower Requisition
  * (see ManpowerRequisition/requisitionId) is still paid by their own
  * dispatching unit, not by the unit they're working under today — so pay
- * fields (wage/otCount/halfDay) stay controlled by the *origin* unit's head
+ * fields (wage/otHours/halfDay) stay controlled by the *origin* unit's head
  * (the requisition's targetOrgNodeId) even while the worker sits in another
  * unit's group. Attendance/dispatch fields (onLeave) stay with the group's
  * own head, same as any other worker — that's about managing today's
@@ -56,7 +56,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     data.onLeave = !!body.onLeave;
   }
 
-  const payFieldsTouched = body.wage !== undefined || body.otCount !== undefined || body.halfDay !== undefined;
+  const payFieldsTouched = body.wage !== undefined || body.otHours !== undefined || body.halfDay !== undefined;
   if (payFieldsTouched) {
     const canEditPay = ctx.row.requisitionId ? isOriginHead : isGroupHead;
     if (!canEditPay) {
@@ -70,7 +70,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
       );
     }
     if (body.wage !== undefined) data.wage = body.wage === '' || body.wage == null ? null : Number(body.wage);
-    if (body.otCount !== undefined) data.otCount = body.otCount === '' || body.otCount == null ? null : Number(body.otCount);
+    if (body.otHours !== undefined) data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
     if (body.halfDay !== undefined) data.halfDay = !!body.halfDay;
   }
 

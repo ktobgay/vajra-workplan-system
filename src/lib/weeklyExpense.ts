@@ -1,11 +1,12 @@
 import { prisma } from './prisma';
+import { otWageUnits } from './otWages';
 import { getOrgTree } from './org';
 import { toolCost, type ToolRequisitionQty } from './toolRequisition';
 
 // ---------------------------------------------------------------------------
 // Weekly Expense Statement / Dashboard — aggregates the Daily Manpower &
 // Materials Expense already recorded per Work Distribution group (see
-// WorkDistributionWorker.wage/otCount and WorkDistributionGroupTool.rate)
+// WorkDistributionWorker.wage/otHours and WorkDistributionGroupTool.rate)
 // into a week-wise (Monday-Sunday) statement per division/section/unit, plus
 // the summary figures the Admin/Director dashboard charts need. Nothing here
 // is stored — it's all computed live from Work Distribution on every request.
@@ -23,7 +24,7 @@ function addDays(d: Date, n: number) {
 }
 
 type GroupCostInputs = {
-  workers: { onLeave: boolean; wage: number | null; otCount: number | null; halfDay: boolean }[];
+  workers: { onLeave: boolean; wage: number | null; otHours: number | null; halfDay: boolean }[];
   tools: (ToolRequisitionQty & { rate: number | null })[];
 };
 
@@ -66,7 +67,7 @@ const add = (a: ExpenseTotals, b: ExpenseTotals): ExpenseTotals => ({ lc: a.lc +
 function groupLc(g: GroupCostInputs): number {
   return g.workers
     .filter((w) => !w.onLeave)
-    .reduce((sum, w) => (w.wage == null ? sum : sum + w.wage * ((w.halfDay ? 0.5 : 1) + (w.otCount ?? 0))), 0);
+    .reduce((sum, w) => (w.wage == null ? sum : sum + w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours))), 0);
 }
 
 function groupMc(g: GroupCostInputs): number {
@@ -80,7 +81,7 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otCount: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otHours: true, halfDay: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
             select: { topic: true, discussionPoints: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
@@ -221,7 +222,7 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otCount: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otHours: true, halfDay: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: { select: { orgNodeId: true } },
         },

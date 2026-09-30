@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canActOnRequisitionForNode } from '@/lib/org';
-import { driverVehicleLabel } from '@/lib/driverVehicle';
 
 /**
  * Every worker currently assigned to *any* group in this requisition's
@@ -136,16 +135,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   if (requisition.driverVehicleId) {
     const group = await findOrCreateGroup();
-    if (group.driverVehicleId && group.driverVehicleId !== requisition.driverVehicleId) {
-      const current = await prisma.driverVehicle.findUnique({ where: { id: group.driverVehicleId } });
-      return NextResponse.json(
-        { error: `That group already has ${current ? driverVehicleLabel(current) : 'another driver & vehicle'} as its Driver & Vehicle.` },
-        { status: 409 }
-      );
-    }
-    const updated = await prisma.workDistributionGroup.update({
-      where: { id: group.id },
-      data: { driverVehicleId: requisition.driverVehicleId },
+    const count = await prisma.workDistributionGroupDriver.count({ where: { groupId: group.id } });
+    const updated = await prisma.workDistributionGroupDriver.upsert({
+      where: { groupId_driverVehicleId: { groupId: group.id, driverVehicleId: requisition.driverVehicleId } },
+      create: { groupId: group.id, driverVehicleId: requisition.driverVehicleId, order: count },
+      update: {},
       include: { driverVehicle: true },
     });
     return NextResponse.json(updated, { status: 201 });
@@ -202,9 +196,8 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     return NextResponse.json({ error: 'Only a driver & vehicle requisition can be un-assigned here.' }, { status: 400 });
   }
 
-  await prisma.workDistributionGroup.updateMany({
-    where: { sourceEntryId: requisition.sectionEntry.id, driverVehicleId: requisition.driverVehicleId },
-    data: { driverVehicleId: null },
+  await prisma.workDistributionGroupDriver.deleteMany({
+    where: { group: { sourceEntryId: requisition.sectionEntry.id }, driverVehicleId: requisition.driverVehicleId },
   });
   return NextResponse.json({ ok: true });
 }

@@ -30,7 +30,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               fulfillments: { select: { id: true } },
             },
           },
-          workDistributionGroup: { select: { driverVehicleId: true } },
+          workDistributionGroup: { select: { drivers: { select: { driverVehicleId: true } } } },
           items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true } },
         },
       },

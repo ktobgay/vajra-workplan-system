@@ -47,8 +47,8 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     );
   }
   if (row.driverVehicleId) {
-    const assigned = await prisma.workDistributionGroup.findFirst({
-      where: { sourceEntryId: row.sectionEntryId, driverVehicleId: row.driverVehicleId },
+    const assigned = await prisma.workDistributionGroupDriver.findFirst({
+      where: { group: { sourceEntryId: row.sectionEntryId }, driverVehicleId: row.driverVehicleId },
     });
     if (assigned) {
       return NextResponse.json(

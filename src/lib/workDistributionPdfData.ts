@@ -14,7 +14,7 @@ export async function getWorkDistributionForPdf(id: string) {
         orderBy: { order: 'asc' },
         include: {
           orgNode: { select: { name: true } },
-          driverVehicle: true,
+          drivers: { orderBy: { order: 'asc' }, include: { driverVehicle: true } },
           workers: { orderBy: { order: 'asc' }, include: { worker: true } },
           tools: { orderBy: { order: 'asc' }, include: { tool: true } },
           sourceEntry: {

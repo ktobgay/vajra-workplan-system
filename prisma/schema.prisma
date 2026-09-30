@@ -50,33 +50,35 @@ model CustomPiuRole {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  designation  String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
-  email        String   @unique
-  passwordHash String
-  systemRole   SystemRole @default(STAFF)
-  piuRole      PiuRole? // tags this person into a Section B PIU Expenditure role
+  id              String         @id @default(cuid())
+  name            String
+  designation     String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
+  email           String         @unique
+  passwordHash    String
+  systemRole      SystemRole     @default(STAFF)
+  piuRole         PiuRole? // tags this person into a Section B PIU Expenditure role
   // Admin-defined extra PIU roles (see CustomPiuRole) — a user has either a
   // built-in piuRole above or one of these, never both (enforced in PATCH).
   customPiuRoleId String?
   customPiuRole   CustomPiuRole? @relation(fields: [customPiuRoleId], references: [id], onDelete: SetNull)
-  salaryPerDay Float? // Nu./day — summed per piuRole on the Daily Work Report
-  signatureUrl String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  salaryPerDay    Float? // Nu./day — summed per piuRole on the Daily Work Report
+  signatureUrl    String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
+  active          Boolean        @default(true)
+  createdAt       DateTime       @default(now())
 
-  headOf              OrgNodeHead[]
-  sodForPlans         WorkPlanSod[]
-  sodGroupMemberships SodGroupMember[]
-  createdEntries      SectionEntry[]   @relation("EntryCreatedBy")
-  attendeeOf          Attendee[]       @relation("AttendeeUser")
+  headOf                OrgNodeHead[]
+  sodForPlans           WorkPlanSod[]
+  sodGroupMemberships   SodGroupMember[]
+  createdEntries        SectionEntry[]    @relation("EntryCreatedBy")
+  attendeeOf            Attendee[]        @relation("AttendeeUser")
+  dailyAttendance       DailyAttendance[] @relation("DailyAttendanceUser")
+  dailyAttendanceMarked DailyAttendance[] @relation("DailyAttendanceMarkedBy")
 
-  compiledDistributions WorkDistribution[]      @relation("DistributionCompiledBy")
-  createdDistGroups     WorkDistributionGroup[] @relation("DistGroupCreatedBy")
-  createdGeneralAdminCosts GeneralAdminCost[]
-  updatedInventoryEntries  InventoryExpenseEntry[]
-  createdCapitalMaterials  CapitalExpenditureMaterial[]
+  compiledDistributions           WorkDistribution[]           @relation("DistributionCompiledBy")
+  createdDistGroups               WorkDistributionGroup[]      @relation("DistGroupCreatedBy")
+  createdGeneralAdminCosts        GeneralAdminCost[]
+  updatedInventoryEntries         InventoryExpenseEntry[]
+  createdCapitalMaterials         CapitalExpenditureMaterial[]
   createdVehicleEngagementRecords VehicleEngagementRecord[]
   createdMaintenanceRecords       MaintenanceRecord[]
   createdManpowerRequisitions     ManpowerRequisition[]
@@ -98,10 +100,10 @@ enum OrgNodeType {
 }
 
 model OrgNode {
-  id       String      @id @default(cuid())
-  name     String
-  type     OrgNodeType
-  order    Int         @default(0)
+  id    String      @id @default(cuid())
+  name  String
+  type  OrgNodeType
+  order Int         @default(0)
 
   parentId String?
   parent   OrgNode?  @relation("NodeParent", fields: [parentId], references: [id])
@@ -202,8 +204,8 @@ model SodRotationSettings {
 }
 
 model SodGroup {
-  id      String  @id @default(cuid())
-  order   Int     @unique // 0=Monday .. 5=Saturday at the anchor week
+  id      String           @id @default(cuid())
+  order   Int              @unique // 0=Monday .. 5=Saturday at the anchor week
   label   String // e.g. "Monday"
   members SodGroupMember[]
 
@@ -237,10 +239,10 @@ enum AttendeeStatus {
 }
 
 model Attendee {
-  id          String         @id @default(cuid())
-  workPlanId  String
-  workPlan    WorkPlan       @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
-  order       Int            @default(0)
+  id         String   @id @default(cuid())
+  workPlanId String
+  workPlan   WorkPlan @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
+  order      Int      @default(0)
 
   // Attendees are usually picked from Users, but a meeting can include a
   // guest with no login (e.g. a visiting director) so name/designation are
@@ -248,12 +250,12 @@ model Attendee {
   name        String
   designation String?
   userId      String?
-  user        User?          @relation("AttendeeUser", fields: [userId], references: [id])
+  user        User?   @relation("AttendeeUser", fields: [userId], references: [id])
 
-  status      AttendeeStatus @default(PRESENT)
+  status AttendeeStatus @default(PRESENT)
   // Reason for anything other than PRESENT — e.g. "Sick leave", "Site visit,
   // arrived 10am". Shown/collected only when status isn't PRESENT.
-  remark      String?
+  remark String?
 
   @@map("attendees")
 }
@@ -279,22 +281,22 @@ model SectionEntry {
   orgNodeId String?
   orgNode   OrgNode? @relation(fields: [orgNodeId], references: [id])
 
-  topic              String? // free label, e.g. custom site/topic name — Agenda 1/3/4 only; Agenda 2 uses topicId below instead (kept for those, and as a fallback for pre-Topic-model Agenda 2 entries)
-  topicId            String? // WORK_DISTRIBUTION only — shared Topic multiple units can each add their own entry under. See Topic model below.
-  linkedTopic        Topic?   @relation(fields: [topicId], references: [id])
+  topic             String? // free label, e.g. custom site/topic name — Agenda 1/3/4 only; Agenda 2 uses topicId below instead (kept for those, and as a fallback for pre-Topic-model Agenda 2 entries)
+  topicId           String? // WORK_DISTRIBUTION only — shared Topic multiple units can each add their own entry under. See Topic model below.
+  linkedTopic       Topic?             @relation(fields: [topicId], references: [id])
   // Agenda 2 splits these per work item (see `items` / SectionEntryItem);
   // for an entry that has items, both are the flattened union of its items,
   // rewritten by the entries API on every save, so everything reading the
   // entry as a whole (Work Distribution remarks and manpower checklist,
   // roster PDF, weekly expense) needs no change. Entries from before per-item
   // entry have no items and keep these as their only data.
-  discussionPoints   String[] // bullet list, e.g. "Fixing frames and Puff board sheet"
-  manpowerLines      String[] // bullet list, e.g. "Welder (3)", "MSW (6)"
-  actionResponsible  String? // "Action/Responsibility" column text
-  items              SectionEntryItem[]
+  discussionPoints  String[] // bullet list, e.g. "Fixing frames and Puff board sheet"
+  manpowerLines     String[] // bullet list, e.g. "Welder (3)", "MSW (6)"
+  actionResponsible String? // "Action/Responsibility" column text
+  items             SectionEntryItem[]
 
   createdByUserId String?
-  createdBy       User?   @relation("EntryCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy       User?    @relation("EntryCreatedBy", fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -385,7 +387,7 @@ enum ManpowerCategory {
 }
 
 model ManpowerType {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   label     String // e.g. "Welder", "MSW (Carpenter)"
   // orgNodes scopes which unit(s) a manpower type belongs to (empty = shared
   // company-wide). A type can be scoped to more than one division/section/
@@ -394,9 +396,9 @@ model ManpowerType {
   // type scoped to that group's org node (or a global/unscoped type) are
   // offered — see /api/workers and /api/manpower-types GET routes.
   orgNodes  OrgNode[]
-  active    Boolean  @default(true)
-  order     Int      @default(0)
-  createdAt DateTime @default(now())
+  active    Boolean   @default(true)
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
 
   requisitions ManpowerRequisition[]
 
@@ -422,8 +424,8 @@ model ManpowerRequisition {
   targetOrgNodeId String
   targetOrgNode   OrgNode @relation(fields: [targetOrgNodeId], references: [id])
 
-  manpowerTypeId String?
-  manpowerType   ManpowerType? @relation(fields: [manpowerTypeId], references: [id], onDelete: SetNull)
+  manpowerTypeId  String?
+  manpowerType    ManpowerType?  @relation(fields: [manpowerTypeId], references: [id], onDelete: SetNull)
   // Set instead of manpowerTypeId when a named driver & vehicle is
   // requisitioned from Mechanical (which owns the Driver & Vehicle list).
   // Always quantity 1; fulfilled by Mechanical's head assigning it as the
@@ -433,7 +435,7 @@ model ManpowerRequisition {
   // Snapshot of the type's label at request time — survives the type being
   // renamed (renames already cascade live, see manpower-types PATCH route)
   // or removed later.
-  manpowerLabel String
+  manpowerLabel   String
 
   quantity Int
   order    Int @default(0)
@@ -446,7 +448,7 @@ model ManpowerRequisition {
   purpose String?
 
   createdByUserId String?
-  createdBy       User?   @relation(fields: [createdByUserId], references: [id])
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())
 
   fulfillments WorkDistributionWorker[]
@@ -475,16 +477,17 @@ model Worker {
   // row keys off this directly.
   category       ManpowerCategory?
   dietPreference DietPreference?
-  onLongLeave    Boolean         @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  onLongLeave    Boolean           @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
   dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
   orgNodeId      String?
-  orgNode        OrgNode?        @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
-  active         Boolean         @default(true)
-  order          Int             @default(0)
-  createdAt      DateTime        @default(now())
+  orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active         Boolean           @default(true)
+  order          Int               @default(0)
+  createdAt      DateTime          @default(now())
 
-  distributionRows WorkDistributionWorker[]
+  distributionRows       WorkDistributionWorker[]
   maintenanceLabourLines MaintenanceLabourLine[]
+  dailyAttendance        DailyAttendance[]
 
   @@map("workers")
 }
@@ -511,6 +514,7 @@ model DriverVehicle {
   engagementRecords  VehicleEngagementRecord[]
   maintenanceRecords MaintenanceRecord[]
   requisitions       ManpowerRequisition[]
+  dailyAttendance    DailyAttendance[]
 
   @@map("driver_vehicles")
 }
@@ -618,7 +622,7 @@ model ToolEquipment {
   order     Int      @default(0)
   createdAt DateTime @default(now())
 
-  groups WorkDistributionGroupTool[]
+  groups                   WorkDistributionGroupTool[]
   maintenanceMaterialLines MaintenanceMaterialLine[]
 
   @@map("tools_equipment")
@@ -639,7 +643,7 @@ model WorkDistribution {
 
   // Paired 1:1 with the Work Plan it was created alongside — same day, same
   // project. Nullable only for rows that predate this pairing.
-  workPlanId String?  @unique
+  workPlanId String?   @unique
   workPlan   WorkPlan? @relation(fields: [workPlanId], references: [id], onDelete: Cascade)
 
   compiledByUserId String?
@@ -648,10 +652,10 @@ model WorkDistribution {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  groups                     WorkDistributionGroup[]
-  workers                    WorkDistributionWorker[]
-  generalAdminCosts          GeneralAdminCost[]
-  inventoryExpenseEntries    InventoryExpenseEntry[]
+  groups                      WorkDistributionGroup[]
+  workers                     WorkDistributionWorker[]
+  generalAdminCosts           GeneralAdminCost[]
+  inventoryExpenseEntries     InventoryExpenseEntry[]
   capitalExpenditureMaterials CapitalExpenditureMaterial[]
 
   @@map("work_distributions")
@@ -669,7 +673,7 @@ model GeneralAdminCost {
   description String
   amount      Float
   remarks     String?
-  order       Int      @default(0)
+  order       Int     @default(0)
 
   createdByUserId String?
   createdBy       User?   @relation(fields: [createdByUserId], references: [id])
@@ -693,7 +697,7 @@ model InventoryExpenseEntry {
   amount    Float?
 
   updatedByUserId String?
-  updatedBy       User?   @relation(fields: [updatedByUserId], references: [id])
+  updatedBy       User?    @relation(fields: [updatedByUserId], references: [id])
   updatedAt       DateTime @updatedAt
 
   @@unique([workDistributionId, itemLabel])
@@ -738,7 +742,7 @@ model WorkDistributionGroup {
   driverVehicleId String?
   driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id])
   remarks         String[] // pulled from the source entry's discussionPoints at creation time
-  outOfArea       Boolean  @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
+  outOfArea       Boolean        @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
 
   // The Agenda 2 (WORK_DISTRIBUTION) entry on the paired Work Plan this group
   // was pulled from — siteLocation/remarks are copied from it at creation,
@@ -748,7 +752,7 @@ model WorkDistributionGroup {
   sourceEntry   SectionEntry? @relation(fields: [sourceEntryId], references: [id])
 
   createdByUserId String?
-  createdBy       User?   @relation("DistGroupCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy       User?    @relation("DistGroupCreatedBy", fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())
 
   workers WorkDistributionWorker[]
@@ -766,7 +770,7 @@ model WorkDistributionWorker {
   // enforce "a worker can only be in one group per day" with a single DB
   // constraint below, rather than a slower cross-group application check.
   workDistributionId String
-  workDistribution    WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
 
   workerId String
   worker   Worker  @relation(fields: [workerId], references: [id])
@@ -842,13 +846,41 @@ model BrandSettings {
   // Second header line + form-code component on the Daily Work Report PDF.
   dailyReportSiteLabel String @default("Vajra Construction & Service Center - 2")
 
-  colorPrimaryGreen  String @default("#2E7D32")
-  colorPrimaryBrown  String @default("#3B2618")
-  colorSecondary1    String @default("#1E4F22") // Dark Forest
-  colorSecondary2    String @default("#6A4B33") // Soft Clay
-  colorSecondary3    String @default("#C79341") // Warm Gold
-  colorSecondary4    String @default("#D9C9B8") // Neutral Sand
+  colorPrimaryGreen String @default("#2E7D32")
+  colorPrimaryBrown String @default("#3B2618")
+  colorSecondary1   String @default("#1E4F22") // Dark Forest
+  colorSecondary2   String @default("#6A4B33") // Soft Clay
+  colorSecondary3   String @default("#C79341") // Warm Gold
+  colorSecondary4   String @default("#D9C9B8") // Neutral Sand
 
   @@map("brand_settings")
 }
 
+// ---------------------------------------------------------------------------
+// DAILY ATTENDANCE — the morning-drill roll call, taken by that day's SOD for
+// Workers (MSW / Technicians), Drivers & Operators, and Management (Users).
+// One row per person per day, exactly one of workerId / driverVehicleId /
+// userId set. No row = Present. Workers/drivers marked ABSENT or LEAVE for a
+// date drop out of that day's Work Distribution pickers (see /api/workers).
+// Uses AttendeeStatus, but only PRESENT / ABSENT / LEAVE are ever written.
+// ---------------------------------------------------------------------------
+
+model DailyAttendance {
+  id              String         @id @default(cuid())
+  date            DateTime // UTC midnight of the calendar day
+  status          AttendeeStatus
+  workerId        String?
+  worker          Worker?        @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  driverVehicleId String?
+  driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
+  userId          String?
+  user            User?          @relation("DailyAttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+  markedById      String
+  markedBy        User           @relation("DailyAttendanceMarkedBy", fields: [markedById], references: [id])
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([date, workerId])
+  @@unique([date, driverVehicleId])
+  @@unique([date, userId])
+  @@map("daily_attendance")
+}

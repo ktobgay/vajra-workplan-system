@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getAncestorIds } from '@/lib/org';
+import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -36,6 +37,12 @@ export async function GET(req: Request) {
     where,
     orderBy: { order: 'asc' },
   });
+  // ?date=YYYY-MM-DD — flag anyone the SOD marked Absent/Leave in that day's roll call.
+  const date = parseAttendanceDate(searchParams.get('date'));
+  if (date) {
+    const { workerIds } = await unavailableForDate(date);
+    return NextResponse.json(rows.map((r) => ({ ...r, unavailable: workerIds.has(r.id) })));
+  }
   return NextResponse.json(rows);
 }
 

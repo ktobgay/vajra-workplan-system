@@ -14,7 +14,10 @@ const REPORT_NAV = [
   { href: '/work-report', label: 'Work Report' },
 ];
 
-const NAV = [{ href: '/manpower-requisitions', label: 'Manpower Requisitions' }];
+const NAV = [
+  { href: '/manpower-requisitions', label: 'Manpower Requisitions' },
+  { href: '/daily-attendance', label: 'Daily Attendance' },
+];
 
 const ADMIN_NAV = [
   { href: '/master-data', label: 'Master Data' },

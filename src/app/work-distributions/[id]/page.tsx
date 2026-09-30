@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
@@ -9,9 +9,12 @@ import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolReq
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
 
+// The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
+const DistDateContext = createContext('');
+
 type OrgNode = { id: string; name: string; type: string };
-type DriverRow = { id: string; driverName: string; vehicle: string | null };
-type WorkerRow = { id: string; name: string; designation: string; onLongLeave: boolean };
+type DriverRow = { id: string; driverName: string; vehicle: string | null; unavailable?: boolean };
+type WorkerRow = { id: string; name: string; designation: string; onLongLeave: boolean; unavailable?: boolean };
 type ToolOption = {
   id: string;
   name: string;
@@ -227,8 +230,13 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
     loadToolOptions();
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
-    fetch('/api/drivers?activeOnly=1').then((r) => r.json()).then((d) => setDrivers(Array.isArray(d) ? d : []));
   }, [load, loadToolOptions]);
+
+  const distDateForDrivers = dist?.distributionDate?.slice(0, 10);
+  useEffect(() => {
+    if (!distDateForDrivers) return;
+    fetch(`/api/drivers?activeOnly=1&date=${distDateForDrivers}`).then((r) => r.json()).then((d) => setDrivers(Array.isArray(d) ? d : []));
+  }, [distDateForDrivers]);
 
   useEffect(() => {
     if (!dist?.workPlan?.id) return;
@@ -313,6 +321,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   }
 
   return (
+    <DistDateContext.Provider value={dist.distributionDate.slice(0, 10)}>
     <div>
       <div className="top-actions">
         <div>
@@ -469,6 +478,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
       <div className="card">
       </div>
     </div>
+    </DistDateContext.Provider>
   );
 }
 
@@ -925,7 +935,7 @@ function DriverField({
   const picker = (emptyLabel: string) => (
     <select value={assigned?.id ?? ''} onChange={(e) => onSet(e.target.value || null)} style={{ width: 'auto', maxWidth: 280 }}>
       <option value="">{emptyLabel}</option>
-      {drivers.map((d) => (
+      {drivers.filter((d) => !d.unavailable || d.id === assigned?.id).map((d) => (
         <option key={d.id} value={d.id}>
           {driverVehicleLabel(d)}
         </option>
@@ -1098,19 +1108,20 @@ function AddWorkerForm({
   neededLabels: string[];
   onAdd: (workerId: string) => void;
 }) {
+  const distDate = useContext(DistDateContext);
   const [options, setOptions] = useState<WorkerRow[]>([]);
   const [workerId, setWorkerId] = useState('');
 
   useEffect(() => {
-    fetch(`/api/workers?orgNodeId=${orgNodeId}&activeOnly=1`)
+    fetch(`/api/workers?orgNodeId=${orgNodeId}&activeOnly=1&date=${distDate}`)
       .then((r) => r.json())
       .then((d) => setOptions(Array.isArray(d) ? d : []));
-  }, [orgNodeId]);
+  }, [orgNodeId, distDate]);
 
   // Long-leave workers aren't dispatchable at all — kept out of the picker
   // entirely, same as before. Already-assigned-elsewhere workers, unlike
   // before, stay in the list (see below) instead of being hidden.
-  const pickable = options.filter((o) => !o.onLongLeave);
+  const pickable = options.filter((o) => !o.onLongLeave && !o.unavailable);
   const isAssignedElsewhere = (o: WorkerRow) => workerAssignments.has(o.id);
   const available = pickable.filter((o) => !isAssignedElsewhere(o));
   const assignedElsewhere = pickable.filter(isAssignedElsewhere);
@@ -1255,7 +1266,7 @@ function AddGroupForm({
             <label>Driver Name &amp; Vehicle</label>
             <select value={driverVehicleId} onChange={(e) => setDriverVehicleId(e.target.value)} disabled={!selected}>
               <option value="">--NA--</option>
-              {drivers.map((d) => (
+              {drivers.filter((d) => !d.unavailable).map((d) => (
                 <option key={d.id} value={d.id}>
                   {driverVehicleLabel(d)}
                 </option>

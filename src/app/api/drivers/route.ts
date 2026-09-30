@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getDriverOwnerNode } from '@/lib/org';
+import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -22,6 +23,11 @@ export async function GET(req: Request) {
     where,
     orderBy: { order: 'asc' },
   });
+  const date = parseAttendanceDate(searchParams.get('date'));
+  if (date) {
+    const { driverIds } = await unavailableForDate(date);
+    return NextResponse.json(rows.map((r) => ({ ...r, unavailable: driverIds.has(r.id) })));
+  }
   return NextResponse.json(rows);
 }
 

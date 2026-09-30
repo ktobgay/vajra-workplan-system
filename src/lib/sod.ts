@@ -65,3 +65,9 @@ export async function isSodOfPlan(workPlanId: string, userId: string): Promise<b
   const row = await prisma.workPlanSod.findUnique({ where: { workPlanId_userId: { workPlanId, userId } } });
   return !!row;
 }
+
+/** Is this user on the SOD rotation for the given calendar day (UTC-midnight date)? */
+export async function isSodOnDate(userId: string, date: Date): Promise<boolean> {
+  const group = await getSodGroupForDate(date);
+  return !!group?.members.some((m) => m.userId === userId);
+}

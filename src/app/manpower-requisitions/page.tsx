@@ -11,6 +11,7 @@ type WorkerRow = {
   designation: string;
   nationality: 'NATIONAL' | 'FOREIGN_WORKER';
   onLongLeave: boolean;
+  unavailable?: boolean;
 };
 
 type Fulfillment = { id: string; worker: { id: string; name: string; designation: string } };
@@ -246,7 +247,7 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
   const remaining = Math.max(0, r.quantity - r.fulfilledCount);
 
   useEffect(() => {
-    fetch(`/api/workers?orgNodeId=${r.targetOrgNode.id}&activeOnly=1`)
+    fetch(`/api/workers?orgNodeId=${r.targetOrgNode.id}&activeOnly=1&date=${r.sectionEntry.workPlan?.meetingDate?.slice(0, 10) ?? ''}`)
       .then((res) => res.json())
       .then((d) => setOptions(Array.isArray(d) ? d : []));
     fetch(`/api/manpower-requisitions/${r.id}/fulfill`)
@@ -255,7 +256,7 @@ function IncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: boolea
   }, [r.targetOrgNode.id, r.id]);
 
   const dispatchedIds = new Set(r.fulfillments.map((f) => f.worker.id));
-  const pickable = options.filter((o) => !dispatchedIds.has(o.id) && !o.onLongLeave);
+  const pickable = options.filter((o) => !dispatchedIds.has(o.id) && !o.onLongLeave && !o.unavailable);
   const isAssignedElsewhere = (o: WorkerRow) => workerAssignments.has(o.id);
   const available = pickable.filter((o) => !isAssignedElsewhere(o));
   const assignedElsewhere = pickable.filter(isAssignedElsewhere);

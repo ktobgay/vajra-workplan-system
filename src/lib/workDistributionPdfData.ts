@@ -2,6 +2,7 @@ import { prisma } from './prisma';
 import { STANDING_ASSIGNMENT_GROUPS } from './standingWorkAssignments';
 import { plannedDriversByGroup } from './plannedDrivers';
 import { workDescriptionWithPurposes } from './requisitionPurpose';
+import { unavailableForDate } from './dailyAttendance';
 
 /** A Work Distribution shaped for the roster PDF, or null if it doesn't exist. */
 export async function getWorkDistributionForPdf(id: string) {
@@ -64,7 +65,11 @@ export async function getWorkDistributionForPdf(id: string) {
   // Every worker in Master Data should show up on the roster even if they
   // weren't dispatched to a group today — trailing "Not yet assigned" rows.
   const assignedWorkerIds = new Set(dist.groups.flatMap((g) => g.workers.map((w) => w.workerId)));
-  const allWorkers = await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] });
+  // Anyone the SOD marked Absent/Leave that morning prints like long leave (red, last).
+  const { workerIds: absentIds } = await unavailableForDate(new Date(dist.distributionDate.toISOString().slice(0, 10)));
+  const allWorkers = (await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] })).map((w) =>
+    absentIds.has(w.id) ? { ...w, onLongLeave: true } : w
+  );
 
   // Standing-duty workers (kitchen, drivers, VCSC-1 transfer, RV-JV project…)
   // get their own fixed block instead of showing up as generic "Not yet

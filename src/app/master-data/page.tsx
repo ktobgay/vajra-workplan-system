@@ -148,7 +148,16 @@ export default function MasterDataPage() {
       .then((d) => setCanManageStoreProcurement(!!d?.allowed));
   }, [session?.user]);
 
+  const [isMechanicalHead, setIsMechanicalHead] = useState(false);
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/org/am-i-mechanical-head')
+      .then((r) => r.json())
+      .then((d) => setIsMechanicalHead(!!d?.allowed));
+  }, [session?.user]);
+
   const canAddAnything = isAdminOrDirector;
+  const canManageDrivers = isAdminOrDirector || isMechanicalHead;
 
   // A real (non-Admin/Director) Store & Procurement head only needs their
   // own area of Master Data — confirmed decision, narrower than "everyone
@@ -156,11 +165,14 @@ export default function MasterDataPage() {
   // Types/Workers/Drivers & Vehicles, only Store & Procurement. Admin/
   // Director are unaffected (they simply don't see Store & Procurement at
   // all, per canManageStoreProcurement's own no-bypass rule).
-  const isStoreOnlyHead = canManageStoreProcurement && !isAdminOrDirector;
+  // Same for the Mechanical unit head, who only gets Drivers & Vehicles.
+  const isLimitedHead = (canManageStoreProcurement || isMechanicalHead) && !isAdminOrDirector;
+  const limitedTabs: TabKey[] = [...(canManageStoreProcurement ? (['tools'] as const) : []), ...(isMechanicalHead ? (['drivers'] as const) : [])];
 
   useEffect(() => {
-    if (isStoreOnlyHead) setTab('tools');
-  }, [isStoreOnlyHead]);
+    if (isLimitedHead) setTab(limitedTabs[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLimitedHead, canManageStoreProcurement, isMechanicalHead]);
 
   const storeUnits = useMemo(() => {
     const section = findNodeByName(orgTree, 'Store & Procurement Section');
@@ -196,7 +208,7 @@ export default function MasterDataPage() {
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter((t) => {
-          if (isStoreOnlyHead) return t.key === 'tools';
+          if (isLimitedHead) return limitedTabs.includes(t.key);
           if (t.key === 'projects') return canManageProjTopics;
           if (t.key === 'tools') return canManageStoreProcurement;
           return !t.adminOnly || isAdminOrDirector;
@@ -221,7 +233,7 @@ export default function MasterDataPage() {
 
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
       {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
-      {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canAddAnything} api={api} />}
+      {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}

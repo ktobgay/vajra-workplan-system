@@ -78,6 +78,8 @@ export default function TopNav() {
   // without this, a real non-Admin head would have no way to even find
   // their way to the page that now lets them manage it.
   const [isRealStoreProcurementHead, setIsRealStoreProcurementHead] = useState(false);
+  // Likewise the real Mechanical head, for Master Data's Drivers & Vehicles.
+  const [isRealMechanicalHead, setIsRealMechanicalHead] = useState(false);
   // Any division/section/unit head gets their own Expense Dashboard.
   const [isHead, setIsHead] = useState(false);
 
@@ -103,6 +105,9 @@ export default function TopNav() {
     fetch('/api/org/am-i-store-procurement-head')
       .then((r) => r.json())
       .then((d) => setIsRealStoreProcurementHead(!!d?.allowed));
+    fetch('/api/org/am-i-mechanical-head')
+      .then((r) => r.json())
+      .then((d) => setIsRealMechanicalHead(!!d?.allowed));
   }, [session?.user, isAdmin]);
 
   if (pathname === '/login') return null;
@@ -134,7 +139,7 @@ export default function TopNav() {
             Tool Requisitions
           </Link>
         )}
-        {isRealStoreProcurementHead && (
+        {(isRealStoreProcurementHead || isRealMechanicalHead) && (
           <Link href="/master-data" className={`nav-link ${pathname.startsWith('/master-data') ? 'active' : ''}`}>
             Master Data
           </Link>

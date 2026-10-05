@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getDriverOwnerNode } from '@/lib/org';
+import { getDriverOwnerNode, canManageDriverVehicleMasterData } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 
 export async function GET(req: Request) {
@@ -38,9 +38,8 @@ export async function POST(req: Request) {
   const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage } = await req.json();
   if (!driverName) return NextResponse.json({ error: 'driverName is required' }, { status: 400 });
 
-  const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
-    return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
+  if (!(await canManageDriverVehicleMasterData({ id: (session.user as any).id, systemRole: (session.user as any).role }))) {
+    return NextResponse.json({ error: 'Only Admin, Director or the Mechanical unit head can manage Drivers & Vehicles.' }, { status: 403 });
   }
 
   const count = await prisma.driverVehicle.count();

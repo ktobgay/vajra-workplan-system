@@ -171,6 +171,19 @@ export async function isMechanicalHeadStrict(user: Pick<User, 'id'> & { systemRo
   return isHeadOfNode(user.id, node.id);
 }
 
+/** The real Mechanical unit head (or a covering ancestor head) — no Admin/Director bypass. */
+export async function isRealMechanicalHead(user: Pick<User, 'id'>): Promise<boolean> {
+  const node = await prisma.orgNode.findFirst({ where: { name: 'Mechanical' } });
+  if (!node) return false;
+  return isHeadOfNode(user.id, node.id);
+}
+
+/** Who may add/edit/delete Master Data's Drivers & Vehicles: Admin, Director, or the Mechanical unit head. */
+export async function canManageDriverVehicleMasterData(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  if (user.systemRole === 'ADMIN' || user.systemRole === 'DIRECTOR') return true;
+  return isRealMechanicalHead(user);
+}
+
 /**
  * Is this user responsible for the "Construction & Safety Supervision" unit
  * — the only unit (besides Admin/Director) allowed to write Section C

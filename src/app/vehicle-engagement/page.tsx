@@ -170,7 +170,8 @@ export default function VehicleEngagementPage() {
 // ============================= ENGAGEMENT =============================
 
 function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: VehicleOption[]; api: Api }) {
-  const [records, setRecords] = useState<EngagementRecord[]>([]);
+  const [allRecords, setRecords] = useState<EngagementRecord[]>([]);
+  const [siteFilter, setSiteFilter] = useState('');
 
   const load = useCallback(() => {
     fetch(`/api/vehicle-engagement?start=${fmtISODate(monthStart(month))}&end=${monthEnd(month).toISOString()}`)
@@ -182,6 +183,11 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
     load();
   }, [load]);
 
+  const allSites = [...new Set(allRecords.map((r) => r.site).filter(Boolean))].sort();
+  // A site filter that no longer exists in this month (e.g. after changing month) shows everything.
+  const activeSite = allSites.includes(siteFilter) ? siteFilter : '';
+  const records = activeSite ? allRecords.filter((r) => r.site === activeSite) : allRecords;
+
   const monthTotal = records.reduce((sum, r) => sum + (amountOf(r) ?? 0), 0);
   const siteTotals = Object.entries(
     records.reduce((acc: Record<string, number>, r) => {
@@ -190,7 +196,7 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
       return acc;
     }, {})
   ).sort((a, b) => b[1] - a[1]);
-  const siteSuggestions = [...new Set(records.map((r) => r.site).filter(Boolean))];
+  const siteSuggestions = allSites;
 
   return (
     <div>
@@ -206,7 +212,27 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
       />
 
       <div className="card">
-        <h3>{fmtMonth(month)} Records</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h3 style={{ margin: 0 }}>
+            {fmtMonth(month)} Records{activeSite ? ` — ${activeSite}` : ''}
+          </h3>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <select value={activeSite} onChange={(e) => setSiteFilter(e.target.value)} style={{ width: 'auto', minWidth: 150 }}>
+              <option value="">All sites</option>
+              {allSites.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <a
+              className="btn btn-secondary"
+              href={`/api/vehicle-engagement/export?month=${fmtISODate(monthStart(month)).slice(0, 7)}${activeSite ? `&site=${encodeURIComponent(activeSite)}` : ''}`}
+            >
+              Export to Excel
+            </a>
+          </div>
+        </div>
         {records.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No vehicle engagement recorded this month yet.</p>}
         {records.length > 0 && (
           <div className="table-scroll">

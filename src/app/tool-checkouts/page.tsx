@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { toLocalISODate } from '@/lib/format';
 import { issuedQuantity, requisitionStatus, usedQuantity, type ToolRequisitionQty, type ToolRequisitionStatus } from '@/lib/toolRequisition';
 
 type RequisitionRow = ToolRequisitionQty & {
@@ -112,6 +113,8 @@ export default function ToolRequisitionsPage() {
               {actionError}
             </div>
           )}
+
+          <WalkInIssue onDone={load} />
 
           <div className="card">
             <div className="table-scroll">
@@ -259,5 +262,80 @@ function RequisitionRowView({
         )}
       </td>
     </tr>
+  );
+}
+
+// Issue something nobody requisitioned in Work Distribution: pick the day and
+// the group it goes to, and it's booked as already issued.
+function WalkInIssue({ onDone }: { onDone: () => void }) {
+  const [date, setDate] = useState(toLocalISODate(new Date()));
+  const [groups, setGroups] = useState<{ id: string; label: string }[]>([]);
+  const [tools, setTools] = useState<{ id: string; name: string; unit: string | null }[]>([]);
+  const [groupId, setGroupId] = useState('');
+  const [toolId, setToolId] = useState('');
+  const [qty, setQty] = useState('1');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/tools-equipment?activeOnly=1')
+      .then((r) => r.json())
+      .then((d) => setTools(Array.isArray(d) ? d : []));
+  }, []);
+
+  useEffect(() => {
+    setGroupId('');
+    fetch(`/api/tool-checkouts?groupsOn=${date}`)
+      .then((r) => r.json())
+      .then((d) => setGroups(Array.isArray(d) ? d : []));
+  }, [date]);
+
+  async function issue() {
+    setBusy(true);
+    setMsg('');
+    const res = await fetch('/api/tool-checkouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ groupId, toolId, quantity: Number(qty) }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setMsg(d.error || 'Could not issue.');
+      return;
+    }
+    setToolId('');
+    setQty('1');
+    onDone();
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <h3 style={{ marginTop: 0 }}>Issue without a requisition</h3>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ width: 'auto' }} />
+        <select value={groupId} onChange={(e) => setGroupId(e.target.value)} style={{ maxWidth: 320 }}>
+          <option value="">{groups.length ? 'Site / unit…' : 'No groups on this date'}</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.label}
+            </option>
+          ))}
+        </select>
+        <select value={toolId} onChange={(e) => setToolId(e.target.value)} style={{ maxWidth: 240 }}>
+          <option value="">Tool / equipment…</option>
+          {tools.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} style={{ width: 70 }} />
+        <button className="btn btn-primary" type="button" disabled={busy || !groupId || !toolId || !(Number(qty) > 0)} onClick={issue}>
+          Issue
+        </button>
+      </div>
+      {msg && <p style={{ color: '#b03434', fontSize: 13, marginBottom: 0 }}>{msg}</p>}
+    </div>
   );
 }

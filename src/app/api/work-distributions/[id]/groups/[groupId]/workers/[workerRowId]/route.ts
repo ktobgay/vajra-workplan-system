@@ -56,7 +56,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     data.onLeave = !!body.onLeave;
   }
 
-  const payFieldsTouched = body.wage !== undefined || body.otHours !== undefined || body.halfDay !== undefined;
+  const payFieldsTouched =
+    body.wage !== undefined ||
+    body.otNormalWage !== undefined ||
+    body.otOddWage !== undefined ||
+    body.otHours !== undefined ||
+    body.halfDay !== undefined;
   if (payFieldsTouched) {
     const canEditPay = ctx.row.requisitionId ? isOriginHead : isGroupHead;
     if (!canEditPay) {
@@ -70,6 +75,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
       );
     }
     if (body.wage !== undefined) data.wage = body.wage === '' || body.wage == null ? null : Number(body.wage);
+    if (body.otNormalWage !== undefined) data.otNormalWage = body.otNormalWage === '' || body.otNormalWage == null ? null : Number(body.otNormalWage);
+    if (body.otOddWage !== undefined) data.otOddWage = body.otOddWage === '' || body.otOddWage == null ? null : Number(body.otOddWage);
     if (body.otHours !== undefined) data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
     if (body.halfDay !== undefined) data.halfDay = !!body.halfDay;
   }

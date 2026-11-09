@@ -1,5 +1,5 @@
 import { prisma } from './prisma';
-import { otWageUnits } from './otWages';
+import { workerPay } from './otWages';
 import { getOrgTree } from './org';
 import { toolCost, type ToolRequisitionQty } from './toolRequisition';
 
@@ -24,7 +24,7 @@ function addDays(d: Date, n: number) {
 }
 
 type GroupCostInputs = {
-  workers: { onLeave: boolean; wage: number | null; otHours: number | null; halfDay: boolean }[];
+  workers: { onLeave: boolean; wage: number | null; otNormalWage: number | null; otOddWage: number | null; otHours: number | null; halfDay: boolean }[];
   tools: (ToolRequisitionQty & { rate: number | null })[];
 };
 
@@ -67,7 +67,7 @@ const add = (a: ExpenseTotals, b: ExpenseTotals): ExpenseTotals => ({ lc: a.lc +
 function groupLc(g: GroupCostInputs): number {
   return g.workers
     .filter((w) => !w.onLeave)
-    .reduce((sum, w) => (w.wage == null ? sum : sum + w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours))), 0);
+    .reduce((sum, w) => sum + (workerPay(w) ?? 0), 0);
 }
 
 function groupMc(g: GroupCostInputs): number {
@@ -81,7 +81,7 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otHours: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
             select: { topic: true, discussionPoints: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
@@ -222,7 +222,7 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otHours: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: { select: { orgNodeId: true } },
         },

@@ -8,7 +8,7 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
-import { otWageUnits } from '@/lib/otWages';
+import { workerPay } from '@/lib/otWages';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
 const DistDateContext = createContext('');
@@ -37,11 +37,13 @@ type GroupWorker = {
   id: string;
   onLeave: boolean;
   wage: number | null;
+  otNormalWage: number | null;
+  otOddWage: number | null;
   otHours: number | null;
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
-  worker: { id: string; name: string; designation: string };
+  worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | null };
 };
 type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; tool: ToolOption };
 type Group = {
@@ -92,8 +94,7 @@ function money(n: number) {
 }
 
 function workerExpenseAmount(w: GroupWorker): number | null {
-  if (w.wage == null) return null;
-  return w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours));
+  return workerPay(w);
 }
 
 function parseManpowerLine(line: string): { label: string; count: number } | null {
@@ -575,7 +576,7 @@ function GroupCard({
   onAddWorker: (workerId: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
-  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otHours?: string; halfDay?: boolean }) => void;
+  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otNormalWage?: string; otOddWage?: string; otHours?: string; halfDay?: boolean }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -660,7 +661,13 @@ function GroupCard({
                 <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">
                   Half Day
                 </th>
-                <th style={headerStyle} title="OT hours worked today — 5 hrs (5–10pm) = 1 wage, then 1 wage per full 2 hrs after 10pm">
+                <th style={headerStyle} title="Technicians only — pay for the first 5 hrs of OT (5–10pm). Blank = daily wage">
+                  Normal OT
+                </th>
+                <th style={headerStyle} title="Technicians only — pay for each full 2 hrs of OT after 10pm. Blank = daily wage">
+                  Odd OT
+                </th>
+                <th style={headerStyle} title="OT hours worked today — first 5 hrs (5–10pm) at the normal OT rate, then each full 2 hrs after 10pm at the odd OT rate">
                   OT Hrs
                 </th>
                 <th style={headerStyle}>Amount</th>
@@ -701,6 +708,25 @@ function GroupCard({
                     w.wage != null ? money(w.wage) : '—'
                   )}
                 </td>
+                {(['otNormalWage', 'otOddWage'] as const).map((field) => (
+                  <td key={field}>
+                    {w.worker.category !== 'TECHNICIAN' ? (
+                      '—'
+                    ) : !locked && canEditPay ? (
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder={w.wage != null ? String(w.wage) : ''}
+                        defaultValue={w[field] ?? ''}
+                        key={`${w.id}-${field}-${w[field]}`}
+                        onBlur={(e) => onUpdateWorkerExpense(w.id, { [field]: e.target.value })}
+                        style={{ width: 75 }}
+                      />
+                    ) : (
+                      money(w[field] ?? w.wage ?? 0)
+                    )}
+                  </td>
+                ))}
                 <td>
                   {!locked && canEditPay ? (
                     <input

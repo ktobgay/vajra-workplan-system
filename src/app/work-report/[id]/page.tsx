@@ -25,7 +25,7 @@ type CapitalExpenditureMaterial = {
 // Fixed row labels — mirrors INVENTORY_ITEMS in src/lib/pdf-template-daily-report.ts.
 // Duplicated rather than imported since that module pulls in @prisma/client
 // (server-only), which shouldn't end up in the client bundle.
-const INVENTORY_ITEMS = ['Mess expenditure'];
+const INVENTORY_ITEMS = ['Mess expenditure', 'Fuel'];
 
 type Dist = {
   id: string;

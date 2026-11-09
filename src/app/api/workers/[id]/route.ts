@@ -27,6 +27,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     data.dailyWage = body.dailyWage === '' || body.dailyWage === null ? null : Number(body.dailyWage);
   }
 
+  for (const key of ['otNormalWage', 'otOddWage'] as const) {
+    if (body[key] !== undefined) data[key] = body[key] === '' || body[key] === null ? null : Number(body[key]);
+  }
+
   const updated = await prisma.worker.update({ where: { id: params.id }, data });
   return NextResponse.json(updated);
 }

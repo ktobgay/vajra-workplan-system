@@ -18,6 +18,8 @@ type WorkerRow = {
   dietPreference: 'VEG' | 'NON_VEG' | null;
   onLongLeave: boolean;
   dailyWage: number | null;
+  otNormalWage: number | null;
+  otOddWage: number | null;
   active: boolean;
 };
 type DriverRow = {
@@ -778,6 +780,8 @@ function WorkerTab({
   const [category, setCategory] = useState<'' | ManpowerCategory>('');
   const [dietPreference, setDietPreference] = useState<'' | 'VEG' | 'NON_VEG'>('');
   const [dailyWage, setDailyWage] = useState('');
+  const [otNormalWage, setOtNormalWage] = useState('');
+  const [otOddWage, setOtOddWage] = useState('');
   const [manpowerOptions, setManpowerOptions] = useState<{ id: string; label: string }[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'' | ManpowerCategory | 'NONE'>('');
@@ -846,12 +850,31 @@ function WorkerTab({
             onChange={(e) => setDailyWage(e.target.value)}
             style={{ width: 100 }}
           />
+          {category === 'TECHNICIAN' && (
+            <>
+              <input
+                type="number"
+                placeholder="Normal OT wage"
+                value={otNormalWage}
+                onChange={(e) => setOtNormalWage(e.target.value)}
+                style={{ width: 130 }}
+              />
+              <input
+                type="number"
+                placeholder="Odd OT wage"
+                value={otOddWage}
+                onChange={(e) => setOtOddWage(e.target.value)}
+                style={{ width: 120 }}
+              />
+            </>
+          )}
           <button
             className="btn btn-primary"
             type="button"
             disabled={!designation}
             onClick={async () => {
               if (!name.trim() || !designation) return;
+              const isTech = category === 'TECHNICIAN';
               const r = await api('/api/workers', 'POST', {
                 name: name.trim(),
                 nationality,
@@ -859,12 +882,16 @@ function WorkerTab({
                 category: category || null,
                 dietPreference: dietPreference || null,
                 dailyWage: dailyWage === '' ? null : Number(dailyWage),
+                otNormalWage: isTech && otNormalWage !== '' ? Number(otNormalWage) : null,
+                otOddWage: isTech && otOddWage !== '' ? Number(otOddWage) : null,
               });
               if (r) {
                 setName('');
                 setCategory('');
                 setDietPreference('');
                 setDailyWage('');
+                setOtNormalWage('');
+                setOtOddWage('');
               }
             }}
           >
@@ -901,6 +928,8 @@ function WorkerTab({
             <th>Category</th>
             <th>Diet</th>
             <th>Daily Wage</th>
+            <th>Normal OT Wage</th>
+            <th>Odd OT Wage</th>
             <th>Long Leave</th>
             <th></th>
           </tr>
@@ -950,6 +979,15 @@ function WorkerTab({
               <td>
                 <EditableNumber value={r.dailyWage} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { dailyWage: v })} />
               </td>
+              {(['otNormalWage', 'otOddWage'] as const).map((field) => (
+                <td key={field}>
+                  {r.category === 'TECHNICIAN' ? (
+                    <EditableNumber value={r[field]} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { [field]: v })} />
+                  ) : (
+                    '—'
+                  )}
+                </td>
+              ))}
               <td>
                 <select
                   value={r.onLongLeave ? 'yes' : 'no'}

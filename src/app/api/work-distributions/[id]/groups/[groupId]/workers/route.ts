@@ -43,7 +43,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     );
   }
 
-  const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true } });
+  const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true, otNormalWage: true, otOddWage: true } });
 
   const count = await prisma.workDistributionWorker.count({ where: { groupId: params.groupId } });
   const row = await prisma.workDistributionWorker
@@ -55,6 +55,8 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
         onLeave: !!onLeave,
         order: count,
         wage: worker?.dailyWage ?? null,
+        otNormalWage: worker?.otNormalWage ?? null,
+        otOddWage: worker?.otOddWage ?? null,
       },
       include: { worker: true },
     })

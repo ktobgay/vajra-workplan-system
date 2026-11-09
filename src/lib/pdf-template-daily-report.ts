@@ -1,5 +1,5 @@
 import { BrandSettings } from '@prisma/client';
-import { otWageUnits } from './otWages';
+import { workerPay } from './otWages';
 
 type DailyReportForPdf = {
   distributionDate: Date;
@@ -11,7 +11,7 @@ type DailyReportForPdf = {
     order: number;
     siteLocation: string;
     remarks: string[];
-    workers: { onLeave: boolean; wage: number | null; otHours: number | null; halfDay: boolean; worker: { name: string } }[];
+    workers: { onLeave: boolean; wage: number | null; otNormalWage?: number | null; otOddWage?: number | null; otHours: number | null; halfDay: boolean; worker: { name: string } }[];
   }[];
 };
 
@@ -76,7 +76,7 @@ function labeledRows(labels: string[], totalCols: number, labelCol = 1) {
     .join('');
 }
 
-export const INVENTORY_ITEMS = ['Mess expenditure'];
+export const INVENTORY_ITEMS = ['Mess expenditure', 'Fuel'];
 
 export function buildDailyWorkReportHtml(
   dist: DailyReportForPdf,
@@ -96,11 +96,12 @@ export function buildDailyWorkReportHtml(
     .map((g, i) => {
       const working = g.workers.filter((w) => !w.onLeave);
       const amount = working.reduce((sum, w) => {
-        if (w.wage == null) {
+        const pay = workerPay(w);
+        if (pay == null) {
           missingWageNames.add(w.worker.name);
           return sum;
         }
-        return sum + w.wage * ((w.halfDay ? 0.5 : 1) + otWageUnits(w.otHours));
+        return sum + pay;
       }, 0);
       const description =
         g.remarks.length === 0

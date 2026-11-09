@@ -50,7 +50,8 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, nationality, designation, dietPreference, dailyWage, category } = await req.json();
+  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, category } = await req.json();
+  const num = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
   if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW') {
     return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
@@ -69,7 +70,9 @@ export async function POST(req: Request) {
       designation,
       category: category || null,
       dietPreference: dietPreference === 'VEG' || dietPreference === 'NON_VEG' ? dietPreference : null,
-      dailyWage: dailyWage === '' || dailyWage === null || dailyWage === undefined ? null : Number(dailyWage),
+      dailyWage: num(dailyWage),
+      otNormalWage: num(otNormalWage),
+      otOddWage: num(otOddWage),
       order: count,
     },
   });

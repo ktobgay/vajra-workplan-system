@@ -479,6 +479,11 @@ model Worker {
   dietPreference DietPreference?
   onLongLeave    Boolean           @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
   dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
+  // Technicians' own OT rates (see src/lib/otWages.ts): normal = the first 5h
+  // block (5–10pm), odd = each further 2h block after 10pm. Blank → falls back
+  // to dailyWage.
+  otNormalWage   Float?
+  otOddWage      Float?
   orgNodeId      String?
   orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active         Boolean           @default(true)
@@ -798,6 +803,8 @@ model WorkDistributionWorker {
   // otCount), computed on read, not stored. Feeds Section A (HR
   // Expenditure) of the Daily Work Report.
   wage    Float?
+  otNormalWage Float? // snapshot of Worker.otNormalWage, editable per day
+  otOddWage    Float? // snapshot of Worker.otOddWage, editable per day
   otCount Float?  @default(0) // LEGACY (turns) — converted to otHours by prisma/migrate-group-drivers.ts; nothing reads it
   // OT is entered in hours: 5h (5–10pm) = 1 wage, then 1 more per full 2h after
   // 10pm — see src/lib/otWages.ts. Replaces otCount above.

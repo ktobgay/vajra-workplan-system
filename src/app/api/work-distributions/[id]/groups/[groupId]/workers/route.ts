@@ -27,8 +27,8 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
   const { workerId, onLeave } = await req.json();
   if (!workerId) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
 
-  const existingInDistribution = await prisma.workDistributionWorker.findUnique({
-    where: { workDistributionId_workerId: { workDistributionId: params.id, workerId } },
+  const existingInDistribution = await prisma.workDistributionWorker.findFirst({
+    where: { workDistributionId: params.id, workerId, share: { gt: 0 } },
     include: { group: { select: { siteLocation: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } } } },
   });
   if (existingInDistribution) {

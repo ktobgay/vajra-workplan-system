@@ -150,8 +150,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true, otNormalWage: true, otOddWage: true } });
   if (!worker) return NextResponse.json({ error: 'Worker not found.' }, { status: 404 });
 
-  const existingInDistribution = await prisma.workDistributionWorker.findUnique({
-    where: { workDistributionId_workerId: { workDistributionId: dist.id, workerId } },
+  const existingInDistribution = await prisma.workDistributionWorker.findFirst({
+    where: { workDistributionId: dist.id, workerId, share: { gt: 0 } },
     include: { group: { select: { siteLocation: true, orgNode: { select: { name: true } } } } },
   });
   if (existingInDistribution) {

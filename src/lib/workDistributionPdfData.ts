@@ -53,7 +53,7 @@ export async function getWorkDistributionForPdf(id: string) {
         : g.remarks,
       topicId: g.sourceEntry?.topicId ?? null,
       workers: [
-        ...g.workers,
+        ...g.workers.filter((w) => w.share > 0 && w.transferStatus !== 'PENDING'),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,
           worker: { name: d.name, designation: d.designation, dietPreference: null, onLongLeave: false },
@@ -64,7 +64,7 @@ export async function getWorkDistributionForPdf(id: string) {
 
   // Every worker in Master Data should show up on the roster even if they
   // weren't dispatched to a group today — trailing "Not yet assigned" rows.
-  const assignedWorkerIds = new Set(dist.groups.flatMap((g) => g.workers.map((w) => w.workerId)));
+  const assignedWorkerIds = new Set(dist.groups.flatMap((g) => g.workers.filter((w) => w.share > 0).map((w) => w.workerId)));
   // Anyone the SOD marked Absent/Leave that morning prints like long leave (red, last).
   const { workerIds: absentIds } = await unavailableForDate(new Date(dist.distributionDate.toISOString().slice(0, 10)));
   const allWorkers = (await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] })).map((w) =>

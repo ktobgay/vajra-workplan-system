@@ -22,6 +22,10 @@ export type PayInput = {
   otOddWage?: number | null;
   otHours: number | null;
   halfDay: boolean;
+  /** Fraction of the day's wage this row bears (ad-hoc split across sites). */
+  share?: number | null;
+  /** 'PENDING' ad-hoc moves cost nothing until the receiving head accepts. */
+  transferStatus?: string | null;
 };
 
 /**
@@ -32,8 +36,9 @@ export type PayInput = {
  */
 export function workerPay(w: PayInput): number | null {
   if (w.wage == null) return null;
+  if (w.transferStatus === 'PENDING') return 0;
   const { normal, odd } = otBlocks(w.otHours);
   const normalRate = w.otNormalWage ?? w.wage;
   const oddRate = w.otOddWage ?? w.wage;
-  return w.wage * (w.halfDay ? 0.5 : 1) + normal * normalRate + odd * oddRate;
+  return w.wage * (w.halfDay ? 0.5 : 1) * (w.share ?? 1) + normal * normalRate + odd * oddRate;
 }

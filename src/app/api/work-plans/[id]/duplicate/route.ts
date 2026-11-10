@@ -126,9 +126,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           createdByUserId: userId,
         },
       });
-      if (g.workers.length > 0) {
+      // Ad-hoc moves belong to that one day — only the original plan carries over.
+      const plannedWorkers = g.workers.filter((w) => !w.transferFromGroupId);
+      if (plannedWorkers.length > 0) {
         await prisma.workDistributionWorker.createMany({
-          data: g.workers.map((w) => ({
+          data: plannedWorkers.map((w) => ({
             groupId: newGroup.id,
             workDistributionId: newDistribution.id,
             workerId: w.workerId,

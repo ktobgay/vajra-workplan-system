@@ -9,6 +9,7 @@ import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolReq
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
 import { workerPay } from '@/lib/otWages';
+import SendWorkerButton from '@/components/SendWorkerButton';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
 const DistDateContext = createContext('');
@@ -44,6 +45,13 @@ type GroupWorker = {
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
   worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | null };
+  // Ad-hoc day-end move: this row's fraction of the worker's single daily wage,
+  // where it came from, and whether the receiving head has accepted it yet.
+  share: number;
+  transferFromGroupId: string | null;
+  transferFromLabel: string | null;
+  transferStatus: 'PENDING' | 'ACCEPTED' | null;
+  sentTo: { label: string; share: number; status: 'PENDING' | 'ACCEPTED' | null }[];
 };
 type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; tool: ToolOption };
 type Group = {
@@ -78,6 +86,7 @@ type Dist = {
   workPlan: { id: string; meetingDate: string } | null;
   groups: Group[];
   workerAssignments: Record<string, { siteLocation: string; orgNodeName: string }>;
+  transferTargets: { id: string; label: string }[];
   // Mechanical — owns the Driver & Vehicle list, so only its groups set a
   // driver directly; every other unit's choice is a request to it.
   driverOwnerNodeId: string | null;
@@ -425,6 +434,13 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             }
             hideSiteHeading={cluster.items.length > 1}
             workerAssignments={workerAssignments}
+            transferTargets={dist.transferTargets.filter((t) => t.id !== group.id)}
+            onSendWorker={(rowId, toGroupId, share) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}/transfer`, 'POST', { toGroupId, share })
+            }
+            onAnswerTransfer={(rowId, answer) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { transfer: answer })
+            }
             toolOptions={toolOptions}
             drivers={drivers}
             isDriverOwnerUnit={group.orgNode.id === dist.driverOwnerNodeId}
@@ -540,6 +556,9 @@ function GroupCard({
   canEditPayFor,
   hideSiteHeading,
   workerAssignments,
+  transferTargets,
+  onSendWorker,
+  onAnswerTransfer,
   toolOptions,
   drivers,
   isDriverOwnerUnit,
@@ -567,6 +586,9 @@ function GroupCard({
   canEditPayFor: (w: GroupWorker) => boolean;
   hideSiteHeading?: boolean;
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
+  transferTargets: { id: string; label: string }[];
+  onSendWorker: (rowId: string, toGroupId: string, share: number) => void;
+  onAnswerTransfer: (rowId: string, answer: 'accept' | 'reject') => void;
   toolOptions: ToolOption[];
   drivers: DriverRow[];
   isDriverOwnerUnit: boolean;
@@ -657,6 +679,9 @@ function GroupCard({
             <th style={headerStyle}>Designation</th>
             {dayEnd && (
               <>
+                <th style={headerStyle} title="Fraction of the worker's single daily wage charged to this site — shares across sites add up to 1">
+                  Share
+                </th>
                 <th style={headerStyle}>Wage</th>
                 <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">
                   Half Day
@@ -685,6 +710,18 @@ function GroupCard({
                 <td>{startSlNo + i}</td>
                 <td>
                   {w.worker.name}
+                  {w.transferFromLabel && (
+                    <div className="meta">
+                      {w.transferStatus === 'PENDING' ? 'Sent here from' : 'Moved here from'} {w.transferFromLabel}
+                      {w.transferStatus === 'PENDING' && ' — awaiting acceptance'}
+                    </div>
+                  )}
+                  {w.sentTo.map((s, k) => (
+                    <div key={k} className="meta">
+                      {Math.round(s.share * 100)}% sent to {s.label}
+                      {s.status === 'PENDING' && ' (awaiting acceptance)'}
+                    </div>
+                  ))}
                   {w.requisition && (
                     <div className="meta" title="Dispatched here via a Manpower Requisition — wage/OT/half-day stay controlled by their own unit">
                       from {w.requisition.targetOrgNode.name}
@@ -694,6 +731,7 @@ function GroupCard({
                 <td>{w.worker.designation}</td>
                 {dayEnd && (
                   <>
+                <td>{Math.round(w.share * 100)}%</td>
                 <td>
                   {!locked && canEditPay ? (
                     <input
@@ -760,6 +798,19 @@ function GroupCard({
                 )}
                 {!locked && canEdit && (
                   <td style={{ display: 'flex', gap: 6 }}>
+                    {w.transferStatus === 'PENDING' && (
+                      <>
+                        <button className="btn btn-primary" type="button" onClick={() => onAnswerTransfer(w.id, 'accept')}>
+                          Accept
+                        </button>
+                        <button className="btn btn-secondary" type="button" onClick={() => onAnswerTransfer(w.id, 'reject')}>
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    {dayEnd && w.transferStatus !== 'PENDING' && w.share > 0 && transferTargets.length > 0 && (
+                      <SendWorkerButton share={w.share} targets={transferTargets} onSend={(toGroupId, share) => onSendWorker(w.id, toGroupId, share)} />
+                    )}
                     {dayEnd && (
                       <button className="icon-btn" title={w.onLeave ? 'Mark present' : 'Mark on leave'} onClick={() => onToggleLeave(w.id, !w.onLeave)}>
                         {w.onLeave ? '✓' : '⏸'}
@@ -784,7 +835,7 @@ function GroupCard({
               </td>
               <td>{d.designation}</td>
               {dayEnd && (
-                <td colSpan={4} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
+                <td colSpan={7} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
                   Paid under Drivers/Operators
                 </td>
               )}
@@ -801,8 +852,8 @@ function GroupCard({
           {dayEnd && group.workers.length + group.plannedDrivers.length > 0 && (
             <tr style={{ fontWeight: 700 }}>
               <td colSpan={2}>Manpower Expense</td>
-              <td>{group.workers.filter((w) => !w.onLeave).length + group.plannedDrivers.length} working</td>
-              <td colSpan={3}></td>
+              <td>{group.workers.filter((w) => !w.onLeave && w.share > 0 && w.transferStatus !== 'PENDING').length + group.plannedDrivers.length} working</td>
+              <td colSpan={6}></td>
               <td>
                 {money(
                   group.workers

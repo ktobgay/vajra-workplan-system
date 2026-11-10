@@ -24,7 +24,7 @@ function addDays(d: Date, n: number) {
 }
 
 type GroupCostInputs = {
-  workers: { onLeave: boolean; wage: number | null; otNormalWage: number | null; otOddWage: number | null; otHours: number | null; halfDay: boolean }[];
+  workers: { onLeave: boolean; wage: number | null; otNormalWage: number | null; otOddWage: number | null; otHours: number | null; halfDay: boolean; share: number; transferStatus: string | null }[];
   tools: (ToolRequisitionQty & { rate: number | null })[];
 };
 
@@ -81,7 +81,7 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true, share: true, transferStatus: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
             select: { topic: true, discussionPoints: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
@@ -222,7 +222,7 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true } },
+          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true, share: true, transferStatus: true } },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: { select: { orgNodeId: true } },
         },

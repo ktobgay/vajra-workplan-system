@@ -33,7 +33,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
         orderBy: { order: 'asc' },
         include: {
           orgNode: { select: { name: true } },
-          workers: { where: { onLeave: false }, include: { worker: true } },
+          workers: {
+            where: { onLeave: false, share: { gt: 0 }, OR: [{ transferStatus: null }, { transferStatus: 'ACCEPTED' }] },
+            include: { worker: true },
+          },
           sourceEntry: {
             select: {
               topic: true,

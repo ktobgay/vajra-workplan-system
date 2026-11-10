@@ -811,8 +811,17 @@ model WorkDistributionWorker {
   otHours Float?
   halfDay Boolean @default(false)
 
+  // Ad-hoc move (day-end): a worker can end up at several sites in one day, but
+  // their daily wage is 1 in total — each row carries the fraction (`share`) of
+  // it that this group bears. A row created by "Send to…" also records the group
+  // it came from and stays PENDING (costs nothing) until the receiving group's
+  // head accepts it; the sender's own row gives up that share immediately.
+  share             Float   @default(1)
+  transferFromGroupId String?
+  transferStatus    String? // null (planned) | 'PENDING' | 'ACCEPTED'
+
   @@unique([groupId, workerId])
-  @@unique([workDistributionId, workerId])
+  @@index([workDistributionId, workerId])
   @@map("work_distribution_workers")
 }
 

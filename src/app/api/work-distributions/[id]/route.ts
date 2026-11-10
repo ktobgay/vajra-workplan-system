@@ -84,21 +84,42 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // say "already at X" even for groups this user can't see.
   const workerAssignments: Record<string, { siteLocation: string; orgNodeName: string }> = {};
   for (const g of liveGroups) {
-    for (const w of g.workers) workerAssignments[w.workerId] = { siteLocation: g.siteLocation, orgNodeName: g.orgNode.name };
+    for (const w of g.workers) {
+      if (w.share > 0) workerAssignments[w.workerId] = { siteLocation: g.siteLocation, orgNodeName: g.orgNode.name };
+    }
   }
 
+  // Day-end "Send to…" can target any group of the day — including other
+  // units' groups this user can't otherwise see.
+  const groupLabel = new Map(liveGroups.map((g) => [g.id, `${g.siteLocation || 'No site'} — ${g.orgNode.name}`]));
+  const transferTargets = liveGroups.map((g) => ({ id: g.id, label: groupLabel.get(g.id)! }));
+
   const role = (session.user as any).role;
-  let groups = liveGroups.map((g) => ({ ...g, dispatchedOnly: false }));
+  let groups = liveGroups.map((g) => ({
+    ...g,
+    dispatchedOnly: false,
+    workers: g.workers.map((w) => ({
+      ...w,
+      transferFromLabel: w.transferFromGroupId ? groupLabel.get(w.transferFromGroupId) ?? null : null,
+      // Where this planned row's share went — shown to the sender even though
+      // the receiving group may belong to a unit they can't otherwise see.
+      sentTo: liveGroups.flatMap((og) =>
+        og.workers
+          .filter((ow) => ow.transferFromGroupId === g.id && ow.workerId === w.workerId)
+          .map((ow) => ({ label: groupLabel.get(og.id)!, share: ow.share, status: ow.transferStatus }))
+      ),
+    })),
+  }));
   if (role !== 'ADMIN' && role !== 'DIRECTOR') {
     const myNodeIds = new Set((await getNodesUserCanFill((session.user as any).id, role)).map((n) => n.id));
-    groups = groupsVisibleToHead(liveGroups, myNodeIds);
+    groups = groupsVisibleToHead(groups, myNodeIds);
   }
 
   const planned = await plannedDriversByGroup(liveGroups);
   const withPlannedDrivers = groups.map((g) => ({ ...g, plannedDrivers: g.dispatchedOnly ? [] : planned.get(g.id) ?? [] }));
 
   const driverOwner = await getDriverOwnerNode();
-  return NextResponse.json({ ...row, groups: withPlannedDrivers, workerAssignments, driverOwnerNodeId: driverOwner?.id ?? null });
+  return NextResponse.json({ ...row, groups: withPlannedDrivers, workerAssignments, transferTargets, driverOwnerNodeId: driverOwner?.id ?? null });
 }
 
 function canEditHeader(session: any, row: { compiledByUserId: string | null }) {

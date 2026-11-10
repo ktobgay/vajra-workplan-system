@@ -33,6 +33,21 @@ async function loadContext(distId: string, groupId: string, workerRowId: string)
   return { ok: true, groupOrgNodeId, row } as const;
 }
 
+/** Deletes an ad-hoc move row and hands its share back to the sender's row. */
+async function removeTransferRow(row: { id: string; workerId: string; share: number; transferFromGroupId: string | null }) {
+  const ops: any[] = [];
+  if (row.transferFromGroupId) {
+    const source = await prisma.workDistributionWorker.findUnique({
+      where: { groupId_workerId: { groupId: row.transferFromGroupId, workerId: row.workerId } },
+    });
+    if (source) {
+      ops.push(prisma.workDistributionWorker.update({ where: { id: source.id }, data: { share: Math.min(1, source.share + row.share) } }));
+    }
+  }
+  ops.push(prisma.workDistributionWorker.delete({ where: { id: row.id } }));
+  await prisma.$transaction(ops);
+}
+
 export async function PATCH(req: Request, { params }: { params: { id: string; groupId: string; workerRowId: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -48,6 +63,22 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
 
   const body = await req.json();
   const data: Record<string, any> = {};
+
+  // The receiving head's answer to an ad-hoc move sent to their group.
+  if (body.transfer === 'accept' || body.transfer === 'reject') {
+    if (!isGroupHead) {
+      return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
+    }
+    if (ctx.row.transferStatus !== 'PENDING') {
+      return NextResponse.json({ error: 'There is no pending move to answer.' }, { status: 409 });
+    }
+    if (body.transfer === 'accept') {
+      const accepted = await prisma.workDistributionWorker.update({ where: { id: ctx.row.id }, data: { transferStatus: 'ACCEPTED' } });
+      return NextResponse.json(accepted);
+    }
+    await removeTransferRow(ctx.row);
+    return NextResponse.json({ ok: true, rejected: true });
+  }
 
   if (body.onLeave !== undefined) {
     if (!isGroupHead) {
@@ -102,10 +133,26 @@ export async function DELETE(req: Request, { params }: { params: { id: string; g
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
   const isGroupHead = await canUserFillNode({ id: userId, systemRole: role }, ctx.groupOrgNodeId);
-  if (!isGroupHead) {
+  // The sender may also cancel a move they made.
+  let isSenderHead = false;
+  if (ctx.row.transferFromGroupId) {
+    const senderNodeId = await getGroupOrgNodeId(ctx.row.transferFromGroupId);
+    isSenderHead = senderNodeId ? await canUserFillNode({ id: userId, systemRole: role }, senderNodeId) : false;
+  }
+  if (!isGroupHead && !isSenderHead) {
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 
+  if (ctx.row.transferFromGroupId) {
+    await removeTransferRow(ctx.row);
+    return NextResponse.json({ ok: true });
+  }
+
+  // Removing a planned row that had handed shares to other groups would leave
+  // those lines unbacked — clear them with it.
+  await prisma.workDistributionWorker.deleteMany({
+    where: { workDistributionId: params.id, workerId: ctx.row.workerId, transferFromGroupId: params.groupId },
+  });
   await prisma.workDistributionWorker.delete({ where: { id: params.workerRowId } });
   return NextResponse.json({ ok: true });
 }

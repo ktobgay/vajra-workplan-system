@@ -683,16 +683,16 @@ function GroupCard({
                   Share
                 </th>
                 <th style={headerStyle}>Wage</th>
-                <th style={headerStyle} title="Half day = only regular hours are halved; OT turns are unaffected">
+                <th style={headerStyle} title="Technicians only — pay for the first 5 hrs of OT (5–10pm). Blank = daily wage">
+                  Normal OT Wage
+                </th>
+                <th style={headerStyle} title="Technicians only — pay for each 2 hrs of OT after the first 5. Blank = daily wage">
+                  Odd OT Wage
+                </th>
+                <th style={headerStyle} title="Half day = only regular hours are halved; OT is unaffected">
                   Half Day
                 </th>
-                <th style={headerStyle} title="Technicians only — pay for the first 5 hrs of OT (5–10pm). Blank = daily wage">
-                  Normal OT
-                </th>
-                <th style={headerStyle} title="Technicians only — pay for each full 2 hrs of OT after 10pm. Blank = daily wage">
-                  Odd OT
-                </th>
-                <th style={headerStyle} title="OT hours worked today — first 5 hrs (5–10pm) at the normal OT rate, then each full 2 hrs after 10pm at the odd OT rate">
+                <th style={headerStyle} title="OT hours worked today, paid pro-rata — first 5 hrs at the normal OT wage (hrs ÷ 5), then every 2 hrs after at the odd OT wage (hrs ÷ 2)">
                   OT Hrs
                 </th>
                 <th style={headerStyle}>Amount</th>

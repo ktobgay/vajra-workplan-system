@@ -1,13 +1,12 @@
 /**
- * Overtime is entered in hours. The first block, 5 hours (5–10pm), is "normal"
- * OT and earns one normal-OT wage; after 10pm every further full 2 hours is
- * "odd" OT and earns one odd-OT wage. Only completed blocks count: 5h = 1
- * normal, 7h = +1 odd, 9h = +2 odd; under 5h = nothing.
+ * Overtime is entered in hours and paid pro-rata. The first 5 hours (5–10pm)
+ * are "normal" OT: a full 5h earns one normal-OT wage, so 3h = 3/5 of it.
+ * After that every 2 hours is "odd" OT earning one odd-OT wage, so 8h =
+ * 1 normal + 1.5 odd (3h beyond the first 5).
  */
 export function otBlocks(hours: number | null | undefined): { normal: number; odd: number } {
-  const h = hours ?? 0;
-  if (h < 5) return { normal: 0, odd: 0 };
-  return { normal: 1, odd: Math.floor((h - 5) / 2) };
+  const h = Math.max(0, hours ?? 0);
+  return { normal: Math.min(h, 5) / 5, odd: Math.max(0, h - 5) / 2 };
 }
 
 /** Total OT blocks (normal + odd) — kept for callers that only need a count. */

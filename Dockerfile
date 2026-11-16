@@ -35,4 +35,6 @@ EXPOSE 3000
 # --accept-data-loss, so a destructive schema change stops the deploy for a
 # human to review via the host's shell, rather than applying automatically.
 # The seed script is idempotent (upsert-based), safe to run on every boot.
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/migrate-group-drivers.ts && npx tsx prisma/seed.ts && npm run start"]
+# Each extra project site (DATABASE_URL_VCSC1) is its own database and gets the
+# same schema sync + seed, when its URL is set.
+CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/migrate-group-drivers.ts && npx tsx prisma/seed.ts && if [ -n \"$DATABASE_URL_VCSC1\" ]; then export MAIN_DB=\"$DATABASE_URL\" && export DATABASE_URL=\"$DATABASE_URL_VCSC1\" && npx prisma db push --skip-generate && npx tsx prisma/migrate-group-drivers.ts && npx tsx prisma/seed.ts && export DATABASE_URL=\"$MAIN_DB\"; fi && npm run start"]

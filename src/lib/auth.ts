@@ -1,7 +1,8 @@
 import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
-import { prisma } from '@/lib/prisma';
+import { currentSite, prismaFor } from '@/lib/prisma';
+import { DEFAULT_SITE, normalizeSite } from '@/lib/sites';
 
 export const authOptions: NextAuthOptions = {
   // Sign-in lasts one working day at most; closing the app also ends it (see Providers).
@@ -14,11 +15,14 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
+        site: { label: 'Site', type: 'text' },
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
 
-        const user = await prisma.user.findUnique({
+        // Each project site has its own database and its own users.
+        const site = normalizeSite(credentials.site);
+        const user = await prismaFor(site).user.findUnique({
           where: { email: credentials.email.toLowerCase().trim() },
         });
         if (!user || !user.active) return null;
@@ -31,6 +35,7 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           role: user.systemRole,
+          site,
         } as any;
       },
     }),
@@ -40,6 +45,11 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = (user as any).id;
         token.role = (user as any).role;
+        token.site = (user as any).site;
+      } else if (((token.site as string) ?? DEFAULT_SITE) !== currentSite()) {
+        // A session issued for one site must never act on another site's
+        // database — failing here ends the session.
+        throw new Error('Session does not belong to the selected site.');
       }
       return token;
     },
@@ -47,6 +57,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
+        (session.user as any).site = (token.site as string) ?? DEFAULT_SITE;
       }
       return session;
     },

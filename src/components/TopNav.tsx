@@ -62,6 +62,16 @@ export default function TopNav() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const role = (session?.user as any)?.role;
+  // Shown only when more than one project site exists.
+  const [siteName, setSiteName] = useState('');
+  const sessionSite = (session?.user as any)?.site as string | undefined;
+  useEffect(() => {
+    if (!sessionSite) return;
+    fetch('/api/sites')
+      .then((r) => r.json())
+      .then((list: { key: string; label: string }[]) => setSiteName(list.length > 1 ? list.find((s) => s.key === sessionSite)?.label ?? '' : ''))
+      .catch(() => {});
+  }, [sessionSite]);
   const isAdmin = role === 'ADMIN';
   const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
   // Tool Checkouts and Vehicle Engagement deliberately exclude Admin
@@ -119,6 +129,11 @@ export default function TopNav() {
     <header className="topnav">
       <div className="brand">
         <img src="/branding/logo.png" alt="Vajra InfraTech logo" />
+        {siteName && (
+          <span className="meta" style={{ marginLeft: 10, fontWeight: 600 }} title="The project site you are signed in to">
+            {siteName}
+          </span>
+        )}
       </div>
 
       <nav className="topnav-links">

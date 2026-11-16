@@ -1,0 +1,37 @@
+/**
+ * Project sites. Each site has its own, completely separate database (users,
+ * master data, plans, reports). The person picks the site on the login page;
+ * the choice is kept in the `wp_site` cookie and stamped into the login
+ * session, so a session from one site can never be used against another.
+ *
+ * DATABASE_URL is the original (VCSC-2) database. A site only appears on the
+ * login page once its database URL is configured.
+ */
+export const SITE_COOKIE = 'wp_site';
+export const DEFAULT_SITE = 'vcsc2';
+
+const SITE_DEFS = [
+  { key: 'vcsc1', label: 'VCSC-1', env: 'DATABASE_URL_VCSC1' },
+  { key: 'vcsc2', label: 'VCSC-2', env: 'DATABASE_URL' },
+] as const;
+
+export type SiteInfo = { key: string; label: string };
+
+export function siteDatabaseUrl(key: string): string | undefined {
+  const def = SITE_DEFS.find((s) => s.key === key);
+  return def ? process.env[def.env] || undefined : undefined;
+}
+
+/** Sites that have a database configured. */
+export function availableSites(): SiteInfo[] {
+  return SITE_DEFS.filter((s) => !!process.env[s.env]).map(({ key, label }) => ({ key, label }));
+}
+
+/** A valid, configured site key — anything else falls back to the default. */
+export function normalizeSite(key: string | null | undefined): string {
+  return key && siteDatabaseUrl(key) ? key : DEFAULT_SITE;
+}
+
+export function siteLabel(key: string): string {
+  return SITE_DEFS.find((s) => s.key === key)?.label ?? key;
+}

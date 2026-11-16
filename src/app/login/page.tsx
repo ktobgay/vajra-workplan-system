@@ -10,6 +10,23 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Each project site has its own database — pick which one to sign in to.
+  const [sites, setSites] = useState<{ key: string; label: string }[]>([]);
+  const [site, setSite] = useState('');
+
+  useEffect(() => {
+    fetch('/api/sites')
+      .then((r) => r.json())
+      .then((list: { key: string; label: string }[]) => {
+        setSites(list);
+        let last = '';
+        try {
+          last = localStorage.getItem('vajra-site') || '';
+        } catch {}
+        setSite(list.some((s) => s.key === last) ? last : list.length === 1 ? list[0].key : '');
+      })
+      .catch(() => {});
+  }, []);
 
   const { status } = useSession();
   useEffect(() => {
@@ -24,7 +41,12 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError('');
-    const res = await signIn('credentials', { email, password, redirect: false });
+    // The cookie tells the server which site's database every request uses.
+    document.cookie = `wp_site=${site}; path=/; max-age=31536000; samesite=lax`;
+    try {
+      localStorage.setItem('vajra-site', site);
+    } catch {}
+    const res = await signIn('credentials', { email, password, site, redirect: false });
     setLoading(false);
     if (res?.error) {
       setError('Incorrect email or password.');
@@ -44,6 +66,19 @@ export default function LoginPage() {
         <h1 className="login-title">Vajra InfraTech</h1>
         <p className="login-subtitle">Work Plan System</p>
         <form onSubmit={handleSubmit}>
+          {sites.length > 1 && (
+            <div className="field">
+              <label>Project site</label>
+              <select value={site} onChange={(e) => setSite(e.target.value)} required>
+                <option value="">Select site…</option>
+                {sites.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="field">
             <label>Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

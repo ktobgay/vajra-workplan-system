@@ -117,7 +117,7 @@ export default function MasterDataPage() {
   // Projects & Topics is a narrower grant than the rest of Master Data —
   // Admin only (Director excluded, deliberate) plus the 3 named division
   // heads. Same client-side check pattern as isProcurementHead/
-  // isMechanicalHead in TopNav.tsx.
+  // isMechanicalHead in AppShell.tsx.
   useEffect(() => {
     if (!session?.user) return;
     if (role === 'ADMIN') {

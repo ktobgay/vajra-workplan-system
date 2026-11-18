@@ -5,7 +5,7 @@ import { canManageStoreProcurementMasterData } from '@/lib/org';
 
 /**
  * Deliberately narrower than the Store & Procurement checks used elsewhere
- * (Tool Checkouts, TopNav) — no ADMIN/DIRECTOR bypass. Governs whether
+ * (Tool Checkouts, sidebar nav) — no ADMIN/DIRECTOR bypass. Governs whether
  * Master Data's "Store & Procurement" tab shows at all, and whether its
  * add/edit/delete controls render.
  */

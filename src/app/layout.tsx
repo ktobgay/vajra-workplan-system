@@ -1,31 +1,27 @@
 import type { Metadata } from 'next';
-import { EB_Garamond } from 'next/font/google';
+// Fonts are bundled from npm (no Google Fonts download at build time, which
+// used to make Render builds fail intermittently).
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource/eb-garamond/500.css';
+import '@fontsource/eb-garamond/600.css';
+import '@fontsource/eb-garamond/700.css';
 import './globals.css';
 import Providers from '@/components/Providers';
-import TopNav from '@/components/TopNav';
-
-// Self-hosted by Next's build (no runtime network call, so it still works
-// inside the app even though headless Chromium/the server has none of this
-// installed) — exposed as a CSS variable and applied to every font-family
-// declaration in globals.css.
-const garamond = EB_Garamond({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-garamond' });
+import AppShell from '@/components/AppShell';
 
 export const metadata: Metadata = {
-  title: 'Work Plan System',
-  description: 'Work Plan, Work Distribution & Reporting for Vajra InfraTech Pte. Ltd.',
+  title: 'Vajra Work Plan System',
+  description: 'Vajra Work Plan System: work plans, work distribution and daily reporting.',
   icons: { icon: '/branding/favicon.ico' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={garamond.variable}>
+    <html lang="en">
       <body>
         <div className="app-backdrop" aria-hidden="true" />
         <Providers>
-          <div className="app-shell">
-            <TopNav />
-            <main className="main">{children}</main>
-          </div>
+          <AppShell>{children}</AppShell>
         </Providers>
       </body>
     </html>

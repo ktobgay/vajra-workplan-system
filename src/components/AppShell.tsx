@@ -1,0 +1,287 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { signOut, useSession } from 'next-auth/react';
+import {
+  CalendarCheck,
+  ChevronsLeft,
+  ClipboardList,
+  FileText,
+  Gauge,
+  KeyRound,
+  LogOut,
+  Menu,
+  Network,
+  Palette,
+  Database,
+  Truck,
+  UserCheck,
+  Users,
+  UsersRound,
+  Wrench,
+  Workflow,
+  X,
+  CalendarDays,
+  ChevronDown,
+  type LucideIcon,
+} from 'lucide-react';
+
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+// Work Plan → Work Distribution → Work Report are the same day's paperwork,
+// in the order it is filled in.
+const DAILY_NAV: NavItem[] = [
+  { href: '/work-plans', label: 'Work Plan', icon: ClipboardList },
+  { href: '/work-distributions', label: 'Work Distribution', icon: Workflow },
+  { href: '/work-report', label: 'Work Report', icon: FileText },
+  { href: '/daily-attendance', label: 'Daily Attendance', icon: CalendarCheck },
+  { href: '/manpower-requisitions', label: 'Manpower Requisitions', icon: UsersRound },
+];
+
+const ADMIN_NAV: NavItem[] = [
+  { href: '/master-data', label: 'Master Data', icon: Database },
+  { href: '/org', label: 'Org Chart & Heads', icon: Network },
+  { href: '/users', label: 'Users', icon: Users },
+  { href: '/attendance', label: 'Attendance', icon: UserCheck },
+  { href: '/settings/branding', label: 'Branding', icon: Palette },
+];
+
+const ALL_NAV: NavItem[] = [
+  ...DAILY_NAV,
+  { href: '/tool-checkouts', label: 'Tool Requisitions', icon: Wrench },
+  { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
+  { href: '/dashboard', label: 'Dashboard', icon: Gauge },
+  { href: '/account', label: 'Account', icon: KeyRound },
+  ...ADMIN_NAV,
+];
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase();
+}
+
+function useNavAccess() {
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
+  const isAdmin = role === 'ADMIN';
+  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+  // Tool Requisitions and Vehicle Engagement deliberately exclude Admin —
+  // these "strict" endpoints have no Admin bypass (see src/lib/org.ts).
+  const [isProcurementHead, setIsProcurementHead] = useState(false);
+  const [isMechanicalHead, setIsMechanicalHead] = useState(false);
+  // Real Store & Procurement / Mechanical heads manage parts of Master Data.
+  const [isRealStoreHead, setIsRealStoreHead] = useState(false);
+  const [isRealMechanicalHead, setIsRealMechanicalHead] = useState(false);
+  // Any division/section/unit head gets their own Expense Dashboard.
+  const [isHead, setIsHead] = useState(false);
+  const [siteName, setSiteName] = useState('');
+  const sessionSite = (session?.user as any)?.site as string | undefined;
+
+  useEffect(() => {
+    if (!sessionSite) return;
+    fetch('/api/sites')
+      .then((r) => r.json())
+      .then((list: { key: string; label: string }[]) => setSiteName(list.length > 1 ? list.find((s) => s.key === sessionSite)?.label ?? '' : ''))
+      .catch(() => {});
+  }, [sessionSite]);
+
+  useEffect(() => {
+    if (!session?.user || isAdminOrDirector) return;
+    fetch('/api/org/my-nodes')
+      .then((r) => r.json())
+      .then((d) => setIsHead(Array.isArray(d) && d.length > 0))
+      .catch(() => {});
+  }, [session?.user, isAdminOrDirector]);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/org/can-access-tool-checkouts')
+      .then((r) => r.json())
+      .then((d) => setIsProcurementHead(!!d?.allowed))
+      .catch(() => {});
+    fetch('/api/org/can-access-vehicle-engagement')
+      .then((r) => r.json())
+      .then((d) => setIsMechanicalHead(!!d?.allowed))
+      .catch(() => {});
+  }, [session?.user]);
+
+  useEffect(() => {
+    if (!session?.user || isAdmin) return;
+    fetch('/api/org/am-i-store-procurement-head')
+      .then((r) => r.json())
+      .then((d) => setIsRealStoreHead(!!d?.allowed))
+      .catch(() => {});
+    fetch('/api/org/am-i-mechanical-head')
+      .then((r) => r.json())
+      .then((d) => setIsRealMechanicalHead(!!d?.allowed))
+      .catch(() => {});
+  }, [session?.user, isAdmin]);
+
+  const operations: NavItem[] = [];
+  if (isAdminOrDirector || isHead) operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
+  if (isProcurementHead) operations.push({ href: '/tool-checkouts', label: 'Tool Requisitions', icon: Wrench });
+  if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
+  if (!isAdmin && (isRealStoreHead || isRealMechanicalHead)) operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
+
+  return { session, isAdmin, operations, siteName };
+}
+
+function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate: () => void }) {
+  const Icon = item.icon;
+  return (
+    <Link href={item.href} className={`side-link ${active ? 'active' : ''}`} onClick={onNavigate} title={collapsed ? item.label : undefined}>
+      <Icon className="side-link-icon" size={18} strokeWidth={1.9} aria-hidden="true" />
+      <span className="side-link-label">{item.label}</span>
+    </Link>
+  );
+}
+
+function UserMenu({ name, role, collapsed }: { name: string; role: string; collapsed: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function onClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, []);
+  return (
+    <div className="side-user" ref={ref}>
+      {open && (
+        <div className="side-user-menu" onClick={() => setOpen(false)}>
+          <Link href="/account" className="dropdown-item">
+            <KeyRound size={16} aria-hidden="true" /> Change Password
+          </Link>
+          <button type="button" className="dropdown-item" onClick={() => signOut({ callbackUrl: '/login' })}>
+            <LogOut size={16} aria-hidden="true" /> Sign out
+          </button>
+        </div>
+      )}
+      <button type="button" className="side-user-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={collapsed ? name : undefined}>
+        <span className="user-avatar">{initials(name || '?')}</span>
+        <span className="side-user-text">
+          <span className="side-user-name">{name}</span>
+          <span className="side-user-role">{role.charAt(0) + role.slice(1).toLowerCase()}</span>
+        </span>
+        <ChevronDown className="side-user-chev" size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function todayLabel() {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+}
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { session, isAdmin, operations, siteName } = useNavAccess();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [today, setToday] = useState('');
+
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem('vajra-sidebar') === 'collapsed');
+    } catch {}
+    setToday(todayLabel());
+  }, []);
+  useEffect(() => setMobileOpen(false), [pathname]);
+
+  if (pathname === '/login') return <main className="main main-bare">{children}</main>;
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem('vajra-sidebar', c ? 'open' : 'collapsed');
+      } catch {}
+      return !c;
+    });
+  };
+
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
+  const current = [...ALL_NAV].sort((a, b) => b.href.length - a.href.length).find((n) => isActive(n.href));
+  const closeMobile = () => setMobileOpen(false);
+  const user = session?.user;
+
+  return (
+    <div className={`shell ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
+      <aside className="sidebar" aria-label="Main navigation">
+        <div className="sidebar-brand">
+          <img src="/branding/logo.png" alt="Vajra" className="sidebar-logo" />
+          <div className="sidebar-brand-text">
+            <span className="sidebar-brand-name">Vajra</span>
+            <span className="sidebar-brand-sub">Work Plan System</span>
+          </div>
+          <button type="button" className="sidebar-close" onClick={closeMobile} aria-label="Close menu">
+            <X size={18} />
+          </button>
+        </div>
+        {siteName && (
+          <div className="site-chip" title="The project site you are signed in to">
+            <span className="site-chip-dot" />
+            <span className="side-link-label">{siteName}</span>
+          </div>
+        )}
+
+        <nav className="sidebar-nav">
+          <div className="side-section">Daily work</div>
+          {DAILY_NAV.map((item) => (
+            <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />
+          ))}
+          {operations.length > 0 && (
+            <>
+              <div className="side-section">Operations</div>
+              {operations.map((item) => (
+                <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />
+              ))}
+            </>
+          )}
+          {isAdmin && (
+            <>
+              <div className="side-section">Administration</div>
+              {ADMIN_NAV.map((item) => (
+                <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />
+              ))}
+            </>
+          )}
+        </nav>
+
+        <div className="sidebar-foot">
+          {user && <UserMenu name={user.name || ''} role={String((user as any).role || '')} collapsed={collapsed} />}
+          <button type="button" className="collapse-btn" onClick={toggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <ChevronsLeft size={18} />
+            <span className="side-link-label">Collapse</span>
+          </button>
+        </div>
+      </aside>
+      <div className="sidebar-scrim" onClick={closeMobile} aria-hidden="true" />
+
+      <div className="shell-main">
+        <header className="topbar">
+          <button type="button" className="menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+            <Menu size={20} />
+          </button>
+          <div className="topbar-title">
+            {current && <current.icon size={18} strokeWidth={1.9} aria-hidden="true" />}
+            <span>{current?.label ?? 'Vajra Work Plan System'}</span>
+          </div>
+          {today && (
+            <div className="topbar-date">
+              <CalendarDays size={16} aria-hidden="true" />
+              <span>{today}</span>
+            </div>
+          )}
+        </header>
+        <main className="main">
+          <div className="page-enter" key={pathname}>
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

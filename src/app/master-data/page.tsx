@@ -1368,6 +1368,7 @@ type SodGroupRow = {
 
 function SodTab() {
   const [anchorMonday, setAnchorMonday] = useState('');
+  const [rotateEvery, setRotateEvery] = useState<'WEEKLY' | 'MONTHLY'>('WEEKLY');
   const [groups, setGroups] = useState<SodGroupRow[]>([]);
   const [users, setUsers] = useState<{ id: string; name: string; designation: string | null }[]>([]);
   const [error, setError] = useState('');
@@ -1380,6 +1381,7 @@ function SodTab() {
       fetch('/api/users').then((r) => r.json()),
     ]);
     setAnchorMonday(s?.anchorMonday ? s.anchorMonday.slice(0, 10) : '');
+    setRotateEvery(s?.rotateEvery === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY');
     setGroups(Array.isArray(g) ? g : []);
     setUsers(Array.isArray(u) ? u : []);
   };
@@ -1407,7 +1409,7 @@ function SodTab() {
   async function saveAnchor(e: React.FormEvent) {
     e.preventDefault();
     if (!anchorMonday) return;
-    const r = await api('/api/sod-settings', 'PATCH', { anchorMonday });
+    const r = await api('/api/sod-settings', 'PATCH', { anchorMonday, rotateEvery });
     if (r) {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -1419,7 +1421,7 @@ function SodTab() {
       <div className="card">
         <h3>Rotation Anchor</h3>
         <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-          Pick any Monday. On that Monday, the "Monday" group below is on duty. Every following week the whole
+          Pick any Monday. On that Monday, the "Monday" group below is on duty. Every following week (or month, per Rotate) the whole
           roster shifts forward one day — Monday's group moves to Tuesday, ..., Saturday's group wraps back to
           Monday. Sunday always uses whichever group is on duty that week's Monday. Once this is set, the SOD(s)
           for each new Work Plan are assigned automatically — nothing to update by hand.
@@ -1428,6 +1430,13 @@ function SodTab() {
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Anchor Monday</label>
             <input type="date" value={anchorMonday} onChange={(e) => setAnchorMonday(e.target.value)} required />
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>Rotate</label>
+            <select value={rotateEvery} onChange={(e) => setRotateEvery(e.target.value as 'WEEKLY' | 'MONTHLY')}>
+              <option value="WEEKLY">Every week</option>
+              <option value="MONTHLY">Every month</option>
+            </select>
           </div>
           <button className="btn btn-primary">{saved ? 'Saved ✓' : 'Save'}</button>
         </form>

@@ -11,7 +11,7 @@ import TopNav from '@/components/TopNav';
 const garamond = EB_Garamond({ subsets: ['latin'], weight: ['400', '500', '600', '700'], variable: '--font-garamond' });
 
 export const metadata: Metadata = {
-  title: 'Vajra InfraTech — Work Plan System',
+  title: 'Work Plan System',
   description: 'Work Plan, Work Distribution & Reporting for Vajra InfraTech Pte. Ltd.',
   icons: { icon: '/branding/favicon.ico' },
 };

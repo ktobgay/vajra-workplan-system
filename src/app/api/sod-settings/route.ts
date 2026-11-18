@@ -18,13 +18,14 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: 'Only Admin or Director can set the SOD rotation anchor date' }, { status: 403 });
   }
 
-  const { anchorMonday } = await req.json();
+  const { anchorMonday, rotateEvery } = await req.json();
   if (!anchorMonday) return NextResponse.json({ error: 'anchorMonday is required' }, { status: 400 });
+  const every = rotateEvery === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY';
 
   const settings = await prisma.sodRotationSettings.upsert({
     where: { id: 1 },
-    update: { anchorMonday: new Date(anchorMonday) },
-    create: { id: 1, anchorMonday: new Date(anchorMonday) },
+    update: { anchorMonday: new Date(anchorMonday), rotateEvery: every },
+    create: { id: 1, anchorMonday: new Date(anchorMonday), rotateEvery: every },
   });
   return NextResponse.json(settings);
 }

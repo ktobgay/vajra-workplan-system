@@ -12,6 +12,28 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const isSelf = (session.user as any).id === params.id;
   const body = await req.json();
 
+  // Changing your *own* password always needs your current one -- Admin
+  // included (Admin resets other people's passwords without it).
+  if (isSelf && body.password) {
+    const user = await prisma.user.findUnique({ where: { id: params.id } });
+    if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+    const currentOk = !!body.currentPassword && (await bcrypt.compare(body.currentPassword, user.passwordHash));
+    if (!currentOk) {
+      return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
+    }
+    if (String(body.password).length < 6) {
+      return NextResponse.json({ error: 'New password must be at least 6 characters.' }, { status: 400 });
+    }
+    if (await bcrypt.compare(body.password, user.passwordHash)) {
+      return NextResponse.json({ error: 'New password must be different from the current password.' }, { status: 400 });
+    }
+
+    await prisma.user.update({ where: { id: params.id }, data: { passwordHash: await bcrypt.hash(body.password, 10) } });
+    if (role !== 'ADMIN') return NextResponse.json({ ok: true });
+    delete body.password; // Admin may have sent other fields too -- apply those below.
+  }
+
   if (role === 'ADMIN') {
     const data: Record<string, any> = {};
     for (const key of ['name', 'designation', 'systemRole', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
@@ -47,21 +69,6 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       },
     });
     return NextResponse.json(updated);
-  }
-
-  // Self-service: any signed-in user may change their own password (nothing
-  // else) after confirming their current one.
-  if (isSelf && body.password) {
-    const user = await prisma.user.findUnique({ where: { id: params.id } });
-    if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
-    const currentOk = body.currentPassword && (await bcrypt.compare(body.currentPassword, user.passwordHash));
-    if (!currentOk) {
-      return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
-    }
-
-    await prisma.user.update({ where: { id: params.id }, data: { passwordHash: await bcrypt.hash(body.password, 10) } });
-    return NextResponse.json({ ok: true });
   }
 
   return NextResponse.json({ error: 'Only Admin can edit other users.' }, { status: 403 });

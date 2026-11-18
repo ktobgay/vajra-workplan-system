@@ -762,7 +762,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
         <div style={{ marginTop: 10 }}>
           <div className="meta" style={{ marginBottom: 4 }}>
-            Minutes prepared by (SOD) — auto-assigned from the weekly rotation, editable below:
+            Minutes prepared by (SOD) — auto-assigned from the SOD rotation, editable below:
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {plan.sods.length === 0 && <span className="meta">— none assigned —</span>}

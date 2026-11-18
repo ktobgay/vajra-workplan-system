@@ -128,7 +128,7 @@ export default function TopNav() {
   return (
     <header className="topnav">
       <div className="brand">
-        <img src="/branding/logo.png" alt="Vajra InfraTech logo" />
+        <img src="/branding/logo.png" alt="Vajra logo" />
         {siteName && (
           <span className="meta" style={{ marginLeft: 10, fontWeight: 600 }} title="The project site you are signed in to">
             {siteName}

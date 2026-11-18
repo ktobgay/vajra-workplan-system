@@ -37,7 +37,7 @@ export async function ensureSodGroups() {
 
 /**
  * Which SodGroup is on duty for the given date, per the rotation:
- * each week the whole roster shifts forward one weekday (Monday's group
+ * each week (or each month, per `rotateEvery`) the whole roster shifts forward one weekday (Monday's group
  * moves to Tuesday, ..., Saturday's group wraps to Monday), computed from
  * the stored anchor Monday — nothing needs to be updated manually.
  * Returns null if the rotation hasn't been configured yet.
@@ -46,12 +46,19 @@ export async function getSodGroupForDate(date: Date) {
   const settings = await prisma.sodRotationSettings.findUnique({ where: { id: 1 } });
   if (!settings) return null;
 
-  const anchorMonday = mondayOfWeek(settings.anchorMonday);
-  const targetMonday = mondayOfWeek(date);
-  const weeksSince = Math.round((targetMonday.getTime() - anchorMonday.getTime()) / (7 * DAY_MS));
+  let shifts: number;
+  if (settings.rotateEvery === 'MONTHLY') {
+    // Shift once per calendar month, counted from the anchor's month.
+    const a = settings.anchorMonday;
+    shifts = (date.getUTCFullYear() - a.getUTCFullYear()) * 12 + (date.getUTCMonth() - a.getUTCMonth());
+  } else {
+    const anchorMonday = mondayOfWeek(settings.anchorMonday);
+    const targetMonday = mondayOfWeek(date);
+    shifts = Math.round((targetMonday.getTime() - anchorMonday.getTime()) / (7 * DAY_MS));
+  }
 
   const slot = slotForDate(date);
-  let order = (slot - weeksSince) % SLOTS;
+  let order = (slot - shifts) % SLOTS;
   if (order < 0) order += SLOTS;
 
   return prisma.sodGroup.findUnique({

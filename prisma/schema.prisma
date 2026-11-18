@@ -199,6 +199,8 @@ model WorkPlanSod {
 model SodRotationSettings {
   id           Int      @id @default(1)
   anchorMonday DateTime // the Monday on which each group's `order` slot is true
+  // How often the roster shifts one weekday forward: "WEEKLY" or "MONTHLY".
+  rotateEvery  String   @default("WEEKLY")
 
   @@map("sod_rotation_settings")
 }

@@ -64,6 +64,10 @@ export default function AccountPage() {
       setError('New password must be at least 6 characters.');
       return;
     }
+    if (newPassword === currentPassword) {
+      setError('New password must be different from the current password.');
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setError('New password and confirmation do not match.');
       return;

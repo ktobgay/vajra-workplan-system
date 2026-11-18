@@ -62,8 +62,7 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-backdrop" aria-hidden="true" />
       <div className="login-card">
-        <img src="/branding/logo.png" alt="Vajra InfraTech" className="login-mark" />
-        <h1 className="login-title">Vajra InfraTech</h1>
+        <img src="/branding/logo.png" alt="Vajra" className="login-mark" />
         <p className="login-subtitle">Work Plan System</p>
         <form onSubmit={handleSubmit}>
           {sites.length > 1 && (

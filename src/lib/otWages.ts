@@ -1,43 +1,56 @@
-/**
- * Overtime is entered in hours and paid pro-rata. The first 5 hours (5–10pm)
- * are "normal" OT: a full 5h earns one normal-OT wage, so 3h = 3/5 of it.
- * After that every 2 hours is "odd" OT earning one odd-OT wage, so 8h =
- * 1 normal + 1.5 odd (3h beyond the first 5).
- */
-export function otBlocks(hours: number | null | undefined): { normal: number; odd: number } {
-  const h = Math.max(0, hours ?? 0);
-  return { normal: Math.min(h, 5) / 5, odd: Math.max(0, h - 5) / 2 };
-}
+/** A full regular working day, in hours. A worker split across sites is paid by the hours spent at each. */
+export const REGULAR_DAY_HOURS = 8;
 
-/** Total OT blocks (normal + odd) — kept for callers that only need a count. */
-export function otWageUnits(hours: number | null | undefined): number {
-  const b = otBlocks(hours);
-  return b.normal + b.odd;
+/** Overtime hours 1–5 are "normal" OT; every hour after the 5th is "odd" OT. */
+export const NORMAL_OT_HOURS = 5;
+
+export function otHoursSplit(hours: number | null | undefined): { normal: number; odd: number } {
+  const h = Math.max(0, hours ?? 0);
+  return { normal: Math.min(h, NORMAL_OT_HOURS), odd: Math.max(0, h - NORMAL_OT_HOURS) };
 }
 
 export type PayInput = {
   wage: number | null;
+  /** Per-hour rate for OT hours 1–5 (technicians). */
   otNormalWage?: number | null;
+  /** Per-hour rate for OT hours after the 5th (technicians). */
   otOddWage?: number | null;
   otHours: number | null;
   halfDay: boolean;
-  /** Fraction of the day's wage this row bears (ad-hoc split across sites). */
+  /** Fraction of the regular day spent at this site (hours ÷ 8). */
   share?: number | null;
   /** 'PENDING' ad-hoc moves cost nothing until the receiving head accepts. */
   transferStatus?: string | null;
 };
 
 /**
- * One worker's pay for a day: daily wage (halved on a half day) plus OT.
- * Technicians carry their own normal/odd OT rates; where one isn't set, OT is
- * paid at the daily wage (the original behaviour, still used for MSW).
+ * Hourly OT rates. Technicians carry their own per-hour Normal/Odd OT rates
+ * (Master Data). Workers without them keep the original rule: 5 normal OT
+ * hours = one daily wage, and every 2 odd OT hours = one daily wage.
+ */
+export function otRates(w: Pick<PayInput, 'wage' | 'otNormalWage' | 'otOddWage'>) {
+  const wage = w.wage ?? 0;
+  return {
+    normal: w.otNormalWage ?? wage / NORMAL_OT_HOURS,
+    odd: w.otOddWage ?? wage / 2,
+  };
+}
+
+/**
+ * One worker's pay at one site for a day:
+ *   daily wage × (hours at this site ÷ 8), halved on a half day
+ *   + normal OT hours × normal rate + odd OT hours × odd rate.
  * Returns null when no daily wage is set.
  */
 export function workerPay(w: PayInput): number | null {
   if (w.wage == null) return null;
   if (w.transferStatus === 'PENDING') return 0;
-  const { normal, odd } = otBlocks(w.otHours);
-  const normalRate = w.otNormalWage ?? w.wage;
-  const oddRate = w.otOddWage ?? w.wage;
-  return w.wage * (w.halfDay ? 0.5 : 1) * (w.share ?? 1) + normal * normalRate + odd * oddRate;
+  const { normal, odd } = otHoursSplit(w.otHours);
+  const rate = otRates(w);
+  return w.wage * (w.halfDay ? 0.5 : 1) * (w.share ?? 1) + normal * rate.normal + odd * rate.odd;
+}
+
+/** Fraction of the day ↔ hours, rounded to the quarter hour for display. */
+export function shareToHours(share: number) {
+  return Math.round(share * REGULAR_DAY_HOURS * 4) / 4;
 }

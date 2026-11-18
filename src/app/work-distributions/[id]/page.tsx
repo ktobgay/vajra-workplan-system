@@ -8,7 +8,7 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
-import { workerPay } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, shareToHours, workerPay } from '@/lib/otWages';
 import SendWorkerButton from '@/components/SendWorkerButton';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
@@ -598,7 +598,7 @@ function GroupCard({
   onAddWorker: (workerId: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
-  onUpdateWorkerExpense: (rowId: string, data: { wage?: string; otNormalWage?: string; otOddWage?: string; otHours?: string; halfDay?: boolean }) => void;
+  onUpdateWorkerExpense: (rowId: string, data: { otHours?: string; halfDay?: boolean }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -671,7 +671,8 @@ function GroupCard({
         />
       )}
 
-      <table className="plan-table" style={{ marginTop: 10 }}>
+      <div className="table-scroll" style={{ marginTop: 10 }}>
+      <table className="plan-table">
         <thead>
           <tr>
             <th style={{ width: 60, ...headerStyle }}>Sl.No</th>
@@ -679,20 +680,20 @@ function GroupCard({
             <th style={headerStyle}>Designation</th>
             {dayEnd && (
               <>
-                <th style={headerStyle} title="Fraction of the worker's single daily wage charged to this site — shares across sites add up to 1">
-                  Share
+                <th style={headerStyle} title={`Regular hours worked at this site — ${REGULAR_DAY_HOURS} hours is a full day's wage; a worker split across sites is paid by the hours at each`}>
+                  Hours
                 </th>
-                <th style={headerStyle}>Wage</th>
-                <th style={headerStyle} title="Technicians only — pay for the first 5 hrs of OT (5–10pm). Blank = daily wage">
-                  Normal OT Wage
+                <th style={headerStyle} title="Daily wage from Master Data">Wage</th>
+                <th style={headerStyle} title="Technicians only — per-hour rate for OT hours 1 to 5, from Master Data">
+                  Normal OT / hr
                 </th>
-                <th style={headerStyle} title="Technicians only — pay for each 2 hrs of OT after the first 5. Blank = daily wage">
-                  Odd OT Wage
+                <th style={headerStyle} title="Technicians only — per-hour rate for OT hours after the 5th, from Master Data">
+                  Odd OT / hr
                 </th>
                 <th style={headerStyle} title="Half day = only regular hours are halved; OT is unaffected">
                   Half Day
                 </th>
-                <th style={headerStyle} title="OT hours worked today, paid pro-rata — first 5 hrs at the normal OT wage (hrs ÷ 5), then every 2 hrs after at the odd OT wage (hrs ÷ 2)">
+                <th style={headerStyle} title="OT hours worked today — hours 1 to 5 at the Normal OT rate, every hour after at the Odd OT rate">
                   OT Hrs
                 </th>
                 <th style={headerStyle}>Amount</th>
@@ -718,7 +719,7 @@ function GroupCard({
                   )}
                   {w.sentTo.map((s, k) => (
                     <div key={k} className="meta">
-                      {Math.round(s.share * 100)}% sent to {s.label}
+                      {shareToHours(s.share)} h sent to {s.label}
                       {s.status === 'PENDING' && ' (awaiting acceptance)'}
                     </div>
                   ))}
@@ -731,39 +732,10 @@ function GroupCard({
                 <td>{w.worker.designation}</td>
                 {dayEnd && (
                   <>
-                <td>{Math.round(w.share * 100)}%</td>
-                <td>
-                  {!locked && canEditPay ? (
-                    <input
-                      type="number"
-                      min={0}
-                      defaultValue={w.wage ?? ''}
-                      key={`${w.id}-wage-${w.wage}`}
-                      onBlur={(e) => onUpdateWorkerExpense(w.id, { wage: e.target.value })}
-                      style={{ width: 75 }}
-                    />
-                  ) : (
-                    w.wage != null ? money(w.wage) : '—'
-                  )}
-                </td>
+                <td style={{ whiteSpace: 'nowrap' }}>{shareToHours(w.share)} h</td>
+                <td>{w.wage != null ? money(w.wage) : '—'}</td>
                 {(['otNormalWage', 'otOddWage'] as const).map((field) => (
-                  <td key={field}>
-                    {w.worker.category !== 'TECHNICIAN' ? (
-                      '—'
-                    ) : !locked && canEditPay ? (
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder={w.wage != null ? String(w.wage) : ''}
-                        defaultValue={w[field] ?? ''}
-                        key={`${w.id}-${field}-${w[field]}`}
-                        onBlur={(e) => onUpdateWorkerExpense(w.id, { [field]: e.target.value })}
-                        style={{ width: 75 }}
-                      />
-                    ) : (
-                      money(w[field] ?? w.wage ?? 0)
-                    )}
-                  </td>
+                  <td key={field}>{w.worker.category !== 'TECHNICIAN' || w[field] == null ? '—' : money(w[field]!)}</td>
                 ))}
                 <td>
                   {!locked && canEditPay ? (
@@ -797,7 +769,8 @@ function GroupCard({
                   </>
                 )}
                 {!locked && canEdit && (
-                  <td style={{ display: 'flex', gap: 6 }}>
+                  <td>
+                    <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {w.transferStatus === 'PENDING' && (
                       <>
                         <button className="btn btn-primary" type="button" onClick={() => onAnswerTransfer(w.id, 'accept')}>
@@ -819,6 +792,7 @@ function GroupCard({
                     <button className="icon-btn" title="Remove" onClick={() => onRemoveWorker(w.id)}>
                       ×
                     </button>
+                    </span>
                   </td>
                 )}
               </tr>
@@ -866,6 +840,7 @@ function GroupCard({
           )}
         </tbody>
       </table>
+      </div>
 
       {!locked && canEdit && (
         <AddWorkerForm

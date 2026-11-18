@@ -22,8 +22,8 @@ Use a private/incognito window per role so sessions don't mix.
 
 ### 0.2 Test data (Master Data page)
 
-- 1 **Technician** with: Daily wage `1000`, Normal OT wage `200`, Odd OT wage `300`
-- 1 **MSW** worker with: Daily wage `800`, no OT wages
+- 1 **Technician** with: Daily wage `1000`, Normal OT rate `150` per hour, Odd OT rate `200` per hour
+- 1 **MSW** worker with: Daily wage `800`, no OT rates
 - 1 worker with **no** daily wage (to see the "wage not set" note)
 - 1 **Driver & Vehicle** (name, vehicle, plate, rate)
 - 1 **Tool/Equipment** with a quantity and a rate
@@ -107,8 +107,8 @@ Log in as each role and confirm what's visible. ✔ = visible/allowed, ✘ = hid
 |---|---|---|
 | M1 | Open every tab | The **Add row is at the top** of each tab, not the bottom |
 | M2 | Workers → add worker with all fields | Appears in the list |
-| M3 | Workers → set category **Technician** | **Normal OT Wage** and **Odd OT Wage** become editable; for **MSW** they show "—" |
-| M4 | Edit a cell (wage, name, designation) | Saves on blur; refresh shows the new value |
+| M3 | Workers → set category **Technician** | **Normal OT / hr** and **Odd OT / hr** can be filled; for **MSW** they show "—" |
+| M4 | Rows are read-only; click **✎ Edit**, change a cell (wage, name, designation), click **✓** | Saves; refresh shows the new value; any DRAFT roster with that worker shows the new wage |
 | M5 | Long Leave = Yes | Worker is greyed/red and sinks to the bottom; hidden from Work Distribution pickers |
 | M6 | Deactivate / delete a worker | Deactivated rows are dimmed; delete removes (blocked if in use, with a message) |
 | M7 | Filters: search by name, category filter | List filters correctly |
@@ -173,21 +173,21 @@ Log in as each role and confirm what's visible. ✔ = visible/allowed, ✘ = hid
 
 ### 7.2 Day-end entry — wages & OT
 
-Switch to **Day-end entry**. Use these worked examples (Technician: wage 1000, normal OT 200, odd OT 300; MSW: wage 800, no OT wages):
+Switch to **Day-end entry**. Wage and OT rates are read-only here (they come from Master Data). Worked examples (Technician: wage 1000, Normal OT 150/hr, Odd OT 200/hr; MSW: wage 800, no OT rates):
 
 | # | Worker / input | Expected Amount |
 |---|---|---|
 | E1 | Technician, full day, OT hours **0** | 1000 |
-| E2 | Technician, OT **3** h (left early) | 1000 + 3/5×200 = **1120** |
-| E3 | Technician, OT **5** h | 1000 + 200 = **1200** |
-| E4 | Technician, OT **6** h | 1000 + 200 + ½×300 = **1350** |
-| E5 | Technician, OT **7** h | 1000 + 200 + 300 = **1500** |
-| E6 | Technician, OT **8** h | 1000 + 200 + 1.5×300 = **1650** |
-| E6b | Technician, OT **9** h | 1000 + 200 + 2×300 = **1800** |
-| E7 | Technician, **half day**, OT 5 h | 500 + 200 = **700** |
-| E8 | MSW, OT **7** h (no OT rates set) | 800 + 800 + 800 = **2400** (OT falls back to the daily wage) |
+| E2 | Technician, OT **3** h (left early) | 1000 + 3×150 = **1450** |
+| E3 | Technician, OT **5** h | 1000 + 5×150 = **1750** |
+| E4 | Technician, OT **6** h | 1000 + 750 + 1×200 = **1950** |
+| E5 | Technician, OT **7** h | 1000 + 750 + 2×200 = **2150** |
+| E6 | Technician, OT **8** h | 1000 + 750 + 3×200 = **2350** |
+| E6b | Technician, OT **9** h | 1000 + 750 + 4×200 = **2550** |
+| E7 | Technician, **half day**, OT 5 h | 500 + 750 = **1250** |
+| E8 | MSW, OT **7** h (no OT rates set) | 800 + 5×160 + 2×400 = **2400** (no rates: 5 normal hours = 1 wage, every 2 odd hours = 1 wage) |
 | E9 | Worker with no wage set | Amount shows "—"; PDF footnote says "Daily wage not set for …" |
-| E10 | Technician row's Normal/Odd OT cells | Editable per day; blank placeholder shows the daily wage |
+| E10 | Wage, Normal OT / hr, Odd OT / hr cells | Read-only; changing them is only possible in Master Data |
 | E11 | Mark a worker **on leave** (⏸) | Excluded from working count and expense |
 | E12 | "Manpower Expense" total | Equals the sum of the rows' Amounts |
 | E13 | Edit a worker dispatched here from another unit | Pay fields are editable **only by their own unit's head**, not by the receiving unit |
@@ -198,13 +198,13 @@ Setup: Unit A group has the Technician (wage 1000). Unit B has its own group, wi
 
 | # | Steps | Expected |
 |---|---|---|
-| T1 | As head A, Day-end → click **↪** on the worker → choose B's group → 100% → Send | Worker's row in A shows **Share 0%** and "100% sent to <B site> (awaiting acceptance)"; A's expense for them = 0 |
+| T1 | As head A, Day-end → click **↪** on the worker → choose B's group → **8** hours → Send | Worker's row in A shows **0 h** and "8 h sent to <B site> (awaiting acceptance)"; A's expense for them = 0 |
 | T2 | As head B | The worker is in B's group marked "Sent here from <A> — awaiting acceptance"; **Accept / Reject** shown; B's expense still 0 |
-| T3 | Head B clicks **Accept** | B's row Share 100%, Amount 1000; A's still 0. Total across sites = 1000 |
-| T4 | Repeat with **60%** to B | A keeps **40%** (Amount 400), B gets **60%** (Amount 600); total 1000 |
+| T3 | Head B clicks **Accept** | B's row Hours 8 h, Amount 1000; A's still 0. Total across sites = 1000 |
+| T4 | Repeat with **5** hours to B | A keeps **3 h** (Amount 375), B gets **5 h** (Amount 625); total 1000 |
 | T5 | Head B clicks **Reject** | B's row disappears; A's share returns to the previous value |
 | T6 | Head A cancels a pending send (× on B's row if visible, or reject by B) | Share returns to A |
-| T7 | Try sending more than the remaining share | Refused: "Share must be … at most …" |
+| T7 | Try sending more hours than the row has left | Send stays disabled / refused |
 | T8 | Try sending the worker to a group that already has that worker | Refused |
 | T9 | Send as a user who is head of **both** groups (or Admin/Director) | Auto-accepted straight away |
 | T10 | Roster PDF and Daily Work Report PDF | Worker appears **only** in sites with an accepted share; Section A expense per site uses the share |
@@ -298,7 +298,7 @@ Setup: Unit A group has the Technician (wage 1000). Unit B has its own group, wi
 3. **Distribution:** unit heads open Work Distribution — the two absent workers are **not** offered; heads add workers, a driver, and request a tool.
 4. **Requisition:** Unit A requests 2 carpenters from Unit B; B fulfils.
 5. **Tools:** Store head issues tools; also issues one tool without a requisition.
-6. **Day-end:** heads enter OT hours; one technician worked at a second site — head A sends 50%, head B accepts.
+6. **Day-end:** heads enter OT hours; one technician worked at a second site — head A sends 4 hours, head B accepts.
 7. **Check:** amounts per worker (see section 7.2/7.3), total across sites = 1 daily wage.
 8. **Report:** Admin enters Mess and Fuel; opens the Daily Work Report.
 9. **Publish** the plan/distribution; export both PDFs and compare totals to the screen.

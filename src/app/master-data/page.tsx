@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 
@@ -327,9 +327,50 @@ function DesignationCell({
   );
 }
 
+// Rows are read-only until their Edit button is pressed, so a stray click
+// or keystroke can't change master data. EditableRow disables every field in
+// the row (inputs, selects, the scope picker) while it is locked; fields still
+// save on blur exactly as before once the row is being edited.
+const RowEditContext = createContext<{ editing: boolean; toggle: () => void } | null>(null);
+
+function EditableRow({ children, className, ...rest }: React.HTMLAttributes<HTMLTableRowElement>) {
+  const [editing, setEditing] = useState(false);
+  const ref = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    ref.current
+      ?.querySelectorAll<HTMLInputElement>('input, select, textarea, button[data-editable]')
+      .forEach((el) => {
+        el.disabled = !editing;
+      });
+  });
+  return (
+    <RowEditContext.Provider value={{ editing, toggle: () => setEditing((e) => !e) }}>
+      <tr ref={ref} {...rest} className={`${className ?? ''} ${editing ? 'row-editing' : 'row-locked'}`}>
+        {children}
+      </tr>
+    </RowEditContext.Provider>
+  );
+}
+
 function RowActions({ id, active, onToggle, onDelete }: { id: string; active: boolean; onToggle: () => void; onDelete: () => void }) {
+  const rowEdit = useContext(RowEditContext);
   return (
     <span style={{ display: 'flex', gap: 6 }}>
+      {rowEdit && (
+        <button
+          className={`icon-btn ${rowEdit.editing ? 'icon-btn-done' : 'icon-btn-edit'}`}
+          type="button"
+          title={rowEdit.editing ? 'Done editing' : 'Edit'}
+          onClick={(e) => {
+            // Let the field being edited save (blur) before the row locks.
+            (document.activeElement as HTMLElement | null)?.blur();
+            rowEdit.toggle();
+            e.stopPropagation();
+          }}
+        >
+          {rowEdit.editing ? '✓' : '✎'}
+        </button>
+      )}
       <button className="icon-btn" type="button" title={active ? 'Deactivate' : 'Activate'} onClick={onToggle}>
         {active ? '⏸' : '▶'}
       </button>
@@ -394,6 +435,7 @@ function MultiNodeSelect({
       <button
         ref={btnRef}
         type="button"
+        data-editable
         className="btn btn-secondary"
         style={{ width: '100%', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         title={summary}
@@ -513,7 +555,7 @@ function ManpowerTab({
         </thead>
         <tbody>
           {filteredRows.map((r, i) => (
-            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
               <td>{i + 1}</td>
               <td>
                 <EditableText
@@ -544,7 +586,7 @@ function ManpowerTab({
                   onDelete={() => api(`/api/manpower-types/${r.id}`, 'DELETE')}
                 />
               </td>
-            </tr>
+            </EditableRow>
           ))}
           {filteredRows.length === 0 && (
             <tr>
@@ -629,7 +671,7 @@ function ProjectsTopicsTab({
             </thead>
             <tbody>
               {projects.map((p) => (
-                <tr
+                <EditableRow
                   key={p.id}
                   style={{
                     opacity: p.active ? 1 : 0.5,
@@ -663,7 +705,7 @@ function ProjectsTopicsTab({
                       />
                     )}
                   </td>
-                </tr>
+                </EditableRow>
               ))}
               {projects.length === 0 && (
                 <tr>
@@ -716,7 +758,7 @@ function ProjectsTopicsTab({
                 </thead>
                 <tbody>
                   {topics.map((t, i) => (
-                    <tr key={t.id} style={{ opacity: t.active ? 1 : 0.5 }}>
+                    <EditableRow key={t.id} style={{ opacity: t.active ? 1 : 0.5 }}>
                       <td>{i + 1}</td>
                       <td>
                         {canAdd ? (
@@ -746,7 +788,7 @@ function ProjectsTopicsTab({
                           />
                         )}
                       </td>
-                    </tr>
+                    </EditableRow>
                   ))}
                   {topics.length === 0 && (
                     <tr>
@@ -854,14 +896,14 @@ function WorkerTab({
             <>
               <input
                 type="number"
-                placeholder="Normal OT wage"
+                placeholder="Normal OT rate / hr"
                 value={otNormalWage}
                 onChange={(e) => setOtNormalWage(e.target.value)}
                 style={{ width: 130 }}
               />
               <input
                 type="number"
-                placeholder="Odd OT wage"
+                placeholder="Odd OT rate / hr"
                 value={otOddWage}
                 onChange={(e) => setOtOddWage(e.target.value)}
                 style={{ width: 120 }}
@@ -928,15 +970,15 @@ function WorkerTab({
             <th>Category</th>
             <th>Diet</th>
             <th>Daily Wage</th>
-            <th>Normal OT Wage</th>
-            <th>Odd OT Wage</th>
+            <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
+            <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
             <th>Long Leave</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           {filteredRows.map((r, i) => (
-            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
+            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
               <td>{i + 1}</td>
               <td>
                 <EditableText value={r.name} width={130} onCommit={(v) => v.trim() && api(`/api/workers/${r.id}`, 'PATCH', { name: v.trim() })} />
@@ -1006,7 +1048,7 @@ function WorkerTab({
                   onDelete={() => api(`/api/workers/${r.id}`, 'DELETE')}
                 />
               </td>
-            </tr>
+            </EditableRow>
           ))}
           {filteredRows.length === 0 && (
             <tr>
@@ -1118,7 +1160,7 @@ function DriverTab({
         </thead>
         <tbody>
           {filteredRows.map((r, i) => (
-            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
               <td>{i + 1}</td>
               <td>
                 <EditableText
@@ -1157,7 +1199,7 @@ function DriverTab({
                   onDelete={() => api(`/api/drivers/${r.id}`, 'DELETE')}
                 />
               </td>
-            </tr>
+            </EditableRow>
           ))}
           {filteredRows.length === 0 && (
             <tr>
@@ -1311,7 +1353,7 @@ function StoreUnitToolList({
         </thead>
         <tbody>
           {filteredRows.map((r, i) => (
-            <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
               <td>{i + 1}</td>
               <td>
                 <EditableText value={r.name} width={170} onCommit={(v) => v.trim() && api(`/api/tools-equipment/${r.id}`, 'PATCH', { name: v.trim() })} />
@@ -1342,7 +1384,7 @@ function StoreUnitToolList({
                   onDelete={() => api(`/api/tools-equipment/${r.id}`, 'DELETE')}
                 />
               </td>
-            </tr>
+            </EditableRow>
           ))}
           {filteredRows.length === 0 && (
             <tr>

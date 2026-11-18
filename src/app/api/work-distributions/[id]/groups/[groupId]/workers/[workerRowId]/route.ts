@@ -87,27 +87,24 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     data.onLeave = !!body.onLeave;
   }
 
-  const payFieldsTouched =
-    body.wage !== undefined ||
-    body.otNormalWage !== undefined ||
-    body.otOddWage !== undefined ||
-    body.otHours !== undefined ||
-    body.halfDay !== undefined;
+  // Wage and OT rates come from Master Data only — never edited per day.
+  if (body.wage !== undefined || body.otNormalWage !== undefined || body.otOddWage !== undefined) {
+    return NextResponse.json({ error: 'Wages and OT rates are changed in Master Data, not in Work Distribution.' }, { status: 400 });
+  }
+
+  const payFieldsTouched = body.otHours !== undefined || body.halfDay !== undefined;
   if (payFieldsTouched) {
     const canEditPay = ctx.row.requisitionId ? isOriginHead : isGroupHead;
     if (!canEditPay) {
       return NextResponse.json(
         {
           error: ctx.row.requisitionId
-            ? "Only this worker's own dispatching unit head can edit their wage, OT, or half-day."
+            ? "Only this worker's own dispatching unit head can enter their OT or half-day."
             : 'You are not the head responsible for this unit/section.',
         },
         { status: 403 }
       );
     }
-    if (body.wage !== undefined) data.wage = body.wage === '' || body.wage == null ? null : Number(body.wage);
-    if (body.otNormalWage !== undefined) data.otNormalWage = body.otNormalWage === '' || body.otNormalWage == null ? null : Number(body.otNormalWage);
-    if (body.otOddWage !== undefined) data.otOddWage = body.otOddWage === '' || body.otOddWage == null ? null : Number(body.otOddWage);
     if (body.otHours !== undefined) data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
     if (body.halfDay !== undefined) data.halfDay = !!body.halfDay;
   }

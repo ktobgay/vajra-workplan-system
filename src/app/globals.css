@@ -1096,6 +1096,66 @@ a.card:active {
   transform: scale(0.95);
 }
 
+.icon-btn-edit:hover,
+.icon-btn-done {
+  background: var(--green-50);
+  color: var(--color-primary-green);
+  border-color: rgba(46, 125, 50, 0.35);
+}
+.icon-btn-done:hover {
+  background: var(--color-primary-green);
+  color: #fff;
+  border-color: var(--color-primary-green);
+}
+
+/* Master Data rows are read-only until Edit is pressed: locked fields read as
+   plain text instead of looking like inputs. */
+tr.row-locked input:disabled,
+tr.row-locked select:disabled,
+tr.row-locked textarea:disabled,
+tr.row-locked button[data-editable]:disabled {
+  background: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  cursor: default;
+  padding-left: 0;
+}
+tr.row-locked button[data-editable]:disabled::after {
+  display: none;
+}
+table.plan-table tbody tr.row-editing,
+table.plan-table tbody tr.row-editing:hover {
+  background: var(--gold-50);
+}
+table.plan-table tbody tr.row-editing td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-warm-gold);
+}
+
+/* Day-end "Send to…" popover */
+.send-popover {
+  position: fixed;
+  z-index: 80;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  animation: popIn 0.18s var(--ease) both;
+}
+.send-popover-title {
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
 /* ---------------------------------------------------------------------
    Fields, tags, misc
 --------------------------------------------------------------------- */

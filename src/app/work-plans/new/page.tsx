@@ -23,6 +23,19 @@ export default function NewWorkPlanPage() {
   const [saving, setSaving] = useState(false);
   const [canCreate, setCanCreate] = useState<boolean | null>(null);
 
+  // Project name defaults to the site you signed in to (VCSC-1 / VCSC-2).
+  const sessionSite = (session?.user as any)?.site as string | undefined;
+  useEffect(() => {
+    if (!sessionSite) return;
+    fetch('/api/sites')
+      .then((r) => r.json())
+      .then((list: { key: string; label: string }[]) => {
+        const label = list.find((x) => x.key === sessionSite)?.label;
+        if (label) setForm((f) => (f.projectName === 'VCSC-2' ? { ...f, projectName: label } : f));
+      })
+      .catch(() => {});
+  }, [sessionSite]);
+
   useEffect(() => {
     if (!session?.user) return;
     fetch('/api/org/can-open-work-plan')

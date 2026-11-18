@@ -32,6 +32,20 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
 
   const updated = await prisma.worker.update({ where: { id: params.id }, data });
+
+  // Wages are only ever changed here in Master Data. Rosters that are still
+  // open (DRAFT) pick up the new rates; published (locked) days keep the
+  // rates they were closed with.
+  const pay: Record<string, number | null> = {};
+  if ('dailyWage' in data) pay.wage = data.dailyWage;
+  if ('otNormalWage' in data) pay.otNormalWage = data.otNormalWage;
+  if ('otOddWage' in data) pay.otOddWage = data.otOddWage;
+  if (Object.keys(pay).length > 0) {
+    await prisma.workDistributionWorker.updateMany({
+      where: { workerId: params.id, workDistribution: { status: 'DRAFT' } },
+      data: pay,
+    });
+  }
   return NextResponse.json(updated);
 }
 

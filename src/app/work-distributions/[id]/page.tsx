@@ -1,6 +1,8 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import PdfButtons from '@/components/PdfButtons';
+import UnassignedWorkers from '@/components/UnassignedWorkers';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
@@ -16,7 +18,15 @@ const DistDateContext = createContext('');
 
 type OrgNode = { id: string; name: string; type: string };
 type DriverRow = { id: string; driverName: string; vehicle: string | null; unavailable?: boolean };
-type WorkerRow = { id: string; name: string; designation: string; onLongLeave: boolean; unavailable?: boolean };
+type WorkerRow = {
+  id: string;
+  name: string;
+  designation: string;
+  onLongLeave: boolean;
+  unavailable?: boolean;
+  reservedHere?: boolean;
+  reservedFor?: string | null;
+};
 type ToolOption = {
   id: string;
   name: string;
@@ -350,9 +360,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
               ← Work Plan for this day
             </a>
           )}
-          <a className="btn btn-secondary" href={`/api/work-distributions/${dist.id}/pdf`} target="_blank" rel="noreferrer">
-            Export PDF
-          </a>
+          <PdfButtons href={`/api/work-distributions/${dist.id}/pdf`} label="Export PDF" title="Work Distribution PDF" />
           <a className="btn btn-secondary" href={`/work-report/${dist.id}`}>
             Work Report for this day →
           </a>
@@ -413,9 +421,11 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         <span className="meta">
           {view === 'plan'
             ? 'Who goes where, and the tools & equipment requested. Switch to Day-end entry after the work day to fill in wage, half day, OT and leave, and see what was issued and returned.'
-            : 'Wage, half day, OT and leave for the day, plus what Store & Procurement issued and got back — filled in after the work day.'}
+            : 'Hours, half day, OT and leave for the day, plus what Store & Procurement issued and got back — filled in after the work day.'}
         </span>
       </div>
+
+      <UnassignedWorkers date={dist.distributionDate.slice(0, 10)} refreshKey={dist} />
 
       {groupsWithSlNos.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No groups yet.</p>}
 
@@ -1168,16 +1178,20 @@ function AddWorkerForm({
   // before, stay in the list (see below) instead of being hidden.
   const pickable = options.filter((o) => !o.onLongLeave && !o.unavailable);
   const isAssignedElsewhere = (o: WorkerRow) => workerAssignments.has(o.id);
-  const available = pickable.filter((o) => !isAssignedElsewhere(o));
+  const isReservedElsewhere = (o: WorkerRow) => !!o.reservedFor;
+  const available = pickable.filter((o) => !isAssignedElsewhere(o) && !isReservedElsewhere(o));
   const assignedElsewhere = pickable.filter(isAssignedElsewhere);
+  const reservedElsewhere = pickable.filter((o) => !isAssignedElsewhere(o) && isReservedElsewhere(o));
+  const reservedHere = available.filter((o) => o.reservedHere);
 
   // A needed line is a designation, or a person's name (a driver listed as labour).
   const isNeeded = (o: WorkerRow) =>
     neededLabels.some((label) => [o.designation, o.name].some((v) => v.trim().toLowerCase() === label.trim().toLowerCase()));
-  const neededWorkers = available.filter(isNeeded);
-  const otherWorkers = available.filter((o) => !isNeeded(o));
+  const neededWorkers = available.filter((o) => !o.reservedHere && isNeeded(o));
+  const otherWorkers = available.filter((o) => !o.reservedHere && !isNeeded(o));
 
   const optionLabel = (o: WorkerRow) => {
+    if (o.reservedFor && !isAssignedElsewhere(o)) return `${o.name} — ${o.designation} (reserved for ${o.reservedFor})`;
     if (!isAssignedElsewhere(o)) return `${o.name} — ${o.designation}`;
     const at = workerAssignments.get(o.id)!;
     return `${o.name} — ${o.designation} (already at "${at.siteLocation}" — ${at.orgNodeName})`;
@@ -1185,9 +1199,11 @@ function AddWorkerForm({
   const searchText = (o: WorkerRow) => `${o.name} ${o.designation}`;
 
   const sections = [
+    { label: 'Reserved for this unit today', options: reservedHere },
     { label: 'Needed for this group', options: neededWorkers },
     { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
     { label: 'Already assigned elsewhere today', options: assignedElsewhere },
+    { label: 'Reserved by another unit today', options: reservedElsewhere },
   ].filter((s) => s.options.length > 0);
 
   const selected = pickable.find((o) => o.id === workerId);
@@ -1207,7 +1223,7 @@ function AddWorkerForm({
       <button
         className="btn btn-primary"
         type="button"
-        disabled={!workerId || !!selectedAt}
+        disabled={!workerId || !!selectedAt || !!selected?.reservedFor}
         title={selectedAt ? `Already assigned to "${selectedAt.siteLocation}" (${selectedAt.orgNodeName}) — remove them there first.` : undefined}
         onClick={() => {
           onAdd(workerId);
@@ -1216,6 +1232,11 @@ function AddWorkerForm({
       >
         Add worker
       </button>
+      {!selectedAt && selected?.reservedFor && (
+        <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
+          Reserved for {selected.reservedFor} today.
+        </span>
+      )}
       {selectedAt && (
         <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
           Already assigned to "{selectedAt.siteLocation}" ({selectedAt.orgNodeName}) today — remove them there first.

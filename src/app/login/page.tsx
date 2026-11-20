@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { signIn, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { APP_NAME, DEFAULT_SITE, siteLogoTone, siteBranding } from '@/lib/sites';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -37,6 +38,11 @@ export default function LoginPage() {
     }
   }, [status, router]);
 
+  // Green logo for VCSC-2, brown for VCSC-1 — follow the site as it's picked.
+  useEffect(() => {
+    document.documentElement.dataset.logo = siteLogoTone(site || DEFAULT_SITE);
+  }, [site]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -62,8 +68,8 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-backdrop" aria-hidden="true" />
       <div className="login-card">
-        <img src="/branding/logo.png" alt="Vajra" className="login-mark" />
-        <h1 className="login-title">Vajra Work Plan System</h1>
+        <img src={siteBranding(site || DEFAULT_SITE).logo} alt="Vajra" className="login-mark" />
+        <h1 className="login-title">{APP_NAME}</h1>
         <form onSubmit={handleSubmit}>
           {sites.length > 1 && (
             <div className="field">

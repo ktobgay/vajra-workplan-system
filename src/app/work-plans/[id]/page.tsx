@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import PdfButtons from '@/components/PdfButtons';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { formatTime12h, toLocalISODate } from '@/lib/format';
@@ -566,6 +567,8 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [duplicating, setDuplicating] = useState(false);
   const [showDuplicateDate, setShowDuplicateDate] = useState(false);
   const [duplicateDate, setDuplicateDate] = useState('');
+  // Which agenda entries (and their Work Distribution groups) to carry over.
+  const [dupSelected, setDupSelected] = useState<Set<string>>(new Set());
   const [attendeeSearch, setAttendeeSearch] = useState('');
   const [canOpenPlan, setCanOpenPlan] = useState(false);
 
@@ -614,6 +617,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     const base = plan ? new Date(plan.meetingDate) : new Date();
     base.setDate(base.getDate() + 1);
     setDuplicateDate(toLocalISODate(base));
+    setDupSelected(new Set(plan ? plan.entries.map((e) => e.id) : []));
     setShowDuplicateDate(true);
   }
 
@@ -625,7 +629,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     const res = await fetch(`/api/work-plans/${params.id}/duplicate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ meetingDate: duplicateDate, sodDate }),
+      body: JSON.stringify({ meetingDate: duplicateDate, sodDate, entryIds: Array.from(dupSelected) }),
     });
     setDuplicating(false);
     if (!res.ok) {
@@ -681,24 +685,11 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
               Work Distribution for this day →
             </a>
           )}
-          <a className="btn btn-secondary" href={`/api/work-plans/${plan.id}/pdf`} target="_blank" rel="noreferrer">
-            Export PDF
-          </a>
+          <PdfButtons href={`/api/work-plans/${plan.id}/pdf`} label="Export PDF" title="Work Plan PDF" />
           {canOpenPlan && !showDuplicateDate && (
             <button className="btn btn-secondary" onClick={openDuplicatePicker} disabled={duplicating}>
               Duplicate to another date
             </button>
-          )}
-          {canOpenPlan && showDuplicateDate && (
-            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              <input type="date" value={duplicateDate} onChange={(e) => setDuplicateDate(e.target.value)} />
-              <button className="btn btn-secondary" onClick={confirmDuplicate} disabled={duplicating || !duplicateDate}>
-                {duplicating ? 'Duplicating…' : 'Confirm'}
-              </button>
-              <button className="btn btn-secondary" onClick={() => setShowDuplicateDate(false)} disabled={duplicating}>
-                Cancel
-              </button>
-            </span>
           )}
           {(isAdminOrDirector || isSod) && (
             <button
@@ -723,6 +714,73 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
           )}
         </div>
       </div>
+
+      {canOpenPlan && showDuplicateDate && (
+        <div className="card dup-panel">
+          <h3>Duplicate to another date</h3>
+          <p className="meta" style={{ marginTop: 0 }}>
+            Pick the new date and tick the entries to carry over. Each ticked Agenda 2 entry brings its Work Distribution
+            group (workers, drivers, tools) with it.
+          </p>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>New date</label>
+              <input type="date" value={duplicateDate} onChange={(e) => setDuplicateDate(e.target.value)} />
+            </div>
+            <button className="btn btn-secondary" type="button" onClick={() => setDupSelected(new Set(plan.entries.map((e) => e.id)))}>
+              Select all
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => setDupSelected(new Set())}>
+              Select none
+            </button>
+          </div>
+          {(
+            [
+              ['DRIVERS_OPERATORS', 'Agenda 1 · Drivers & Operators'],
+              ['WORK_DISTRIBUTION', 'Agenda 2 · Daily Work Distribution'],
+              ['OTHER_DISCUSSION', 'Agenda 3 · Other Discussions'],
+              ['ANNOUNCEMENT', 'Agenda 4 · Announcement'],
+            ] as const
+          ).map(([section, heading]) => {
+            const list = plan.entries.filter((e) => e.section === section);
+            if (list.length === 0) return null;
+            return (
+              <div key={section} className="dup-group">
+                <div className="dup-group-head">{heading}</div>
+                {list.map((e) => {
+                  const title = e.linkedTopic?.name || e.topic || e.items[0]?.text || e.discussionPoints[0] || 'Untitled entry';
+                  return (
+                    <label key={e.id} className="dup-item">
+                      <input
+                        type="checkbox"
+                        checked={dupSelected.has(e.id)}
+                        onChange={(ev) => {
+                          const next = new Set(dupSelected);
+                          if (ev.target.checked) next.add(e.id);
+                          else next.delete(e.id);
+                          setDupSelected(next);
+                        }}
+                      />
+                      <span>
+                        <strong>{title}</strong>
+                        {e.orgNode && <span className="meta"> — {e.orgNode.name}</span>}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <button className="btn btn-primary" onClick={confirmDuplicate} disabled={duplicating || !duplicateDate}>
+              {duplicating ? 'Duplicating…' : `Duplicate ${dupSelected.size} of ${plan.entries.length} entries`}
+            </button>
+            <button className="btn btn-secondary" onClick={() => setShowDuplicateDate(false)} disabled={duplicating}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>

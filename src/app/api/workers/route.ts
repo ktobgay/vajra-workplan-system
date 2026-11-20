@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     where.designation = { in: scopedTypes.map((t) => t.label) };
   }
 
-  const rows = await prisma.worker.findMany({
+  let rows = await prisma.worker.findMany({
     where,
     orderBy: { order: 'asc' },
   });
@@ -41,7 +41,32 @@ export async function GET(req: Request) {
   const date = parseAttendanceDate(searchParams.get('date'));
   if (date) {
     const { workerIds } = await unavailableForDate(date);
-    return NextResponse.json(rows.map((r) => ({ ...r, unavailable: workerIds.has(r.id) })));
+    // Confirmed reservations for that day: a worker booked by this unit joins
+    // its picker even if they belong to another unit; one booked by another
+    // unit is flagged so this unit can't take them.
+    const reservations = await prisma.workerReservation.findMany({
+      where: { date, status: 'ACCEPTED' },
+      include: { forOrgNode: { select: { id: true, name: true } } },
+    });
+    const byWorker = new Map(reservations.map((r) => [r.workerId, r.forOrgNode]));
+    if (orgNodeId) {
+      const extraIds = reservations.filter((r) => r.forOrgNodeId === orgNodeId && !rows.some((w) => w.id === r.workerId)).map((r) => r.workerId);
+      if (extraIds.length > 0) {
+        const extra = await prisma.worker.findMany({ where: { id: { in: extraIds }, ...(activeOnly ? { active: true } : {}) } });
+        rows = [...rows, ...extra];
+      }
+    }
+    return NextResponse.json(
+      rows.map((r) => {
+        const res = byWorker.get(r.id);
+        return {
+          ...r,
+          unavailable: workerIds.has(r.id),
+          reservedHere: !!res && !!orgNodeId && res.id === orgNodeId,
+          reservedFor: res && (!orgNodeId || res.id !== orgNodeId) ? res.name : null,
+        };
+      })
+    );
   }
   return NextResponse.json(rows);
 }

@@ -5,8 +5,9 @@ import { createPortal } from 'react-dom';
 import { REGULAR_DAY_HOURS, shareToHours } from '@/lib/otWages';
 
 // Day-end "Send to…": the worker actually worked (all or part of the day) at
-// another site — pick that group and how many of the day's regular hours were
-// spent there. The daily wage stays 1 in total across sites; the receiving
+// another site. The sending head enters the hours the worker worked at *their
+// own* site (the one thing they know); the rest of the day's hours go to the
+// chosen group. The daily wage stays 1 in total across sites; the receiving
 // group's head has to accept the move.
 //
 // The form opens as a small popover (portalled, fixed-position) so it neither
@@ -23,7 +24,7 @@ export default function SendWorkerButton({
   const available = shareToHours(share);
   const [open, setOpen] = useState(false);
   const [toGroupId, setToGroupId] = useState('');
-  const [hours, setHours] = useState(String(available));
+  const [hoursHere, setHoursHere] = useState('0');
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -52,8 +53,9 @@ export default function SendWorkerButton({
     };
   }, [open]);
 
-  const h = Number(hours);
-  const valid = !!toGroupId && h > 0 && h <= available + 1e-9;
+  const here = Number(hoursHere);
+  const sent = available - here; // hours that go to the other site
+  const valid = !!toGroupId && hoursHere !== '' && here >= 0 && sent > 1e-9;
 
   return (
     <>
@@ -63,7 +65,7 @@ export default function SendWorkerButton({
         type="button"
         title="Worked at another site — send to…"
         onClick={() => {
-          setHours(String(available));
+          setHoursHere('0');
           setOpen((o) => !o);
         }}
       >
@@ -84,17 +86,24 @@ export default function SendWorkerButton({
               ))}
             </select>
             <label className="meta" style={{ marginTop: 10 }}>
-              Hours worked there (of {available} h)
+              Hours worked here, at your site (of {available} h)
             </label>
             <input
               type="number"
-              min={0.5}
+              min={0}
               step={0.5}
               max={available}
-              value={hours}
-              onChange={(e) => setHours(e.target.value)}
+              value={hoursHere}
+              onChange={(e) => setHoursHere(e.target.value)}
               style={{ width: '100%' }}
             />
+            <div className="meta" style={{ marginTop: 4 }}>
+              {valid || (toGroupId === '' && sent > 0)
+                ? `${shareToHours(sent / REGULAR_DAY_HOURS)} h will be sent to the other site.`
+                : here >= available
+                ? 'Worked the whole day here — nothing to send.'
+                : ''}
+            </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
                 Cancel
@@ -104,7 +113,7 @@ export default function SendWorkerButton({
                 type="button"
                 disabled={!valid}
                 onClick={() => {
-                  onSend(toGroupId, h / REGULAR_DAY_HOURS);
+                  onSend(toGroupId, sent / REGULAR_DAY_HOURS);
                   setOpen(false);
                 }}
               >

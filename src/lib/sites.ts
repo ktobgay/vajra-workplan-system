@@ -10,12 +10,32 @@
 export const SITE_COOKIE = 'wp_site';
 export const DEFAULT_SITE = 'vcsc2';
 
+// Logo per site: VCSC-2 uses the green Vajra InfraTech mark, VCSC-1 the
+// brown Vajra Builders mark (files in public/branding/*-green / *-brown).
 const SITE_DEFS = [
-  { key: 'vcsc1', label: 'VCSC-1', env: 'DATABASE_URL_VCSC1' },
-  { key: 'vcsc2', label: 'VCSC-2', env: 'DATABASE_URL' },
+  { key: 'vcsc1', label: 'VCSC-1', env: 'DATABASE_URL_VCSC1', logo: 'brown' },
+  { key: 'vcsc2', label: 'VCSC-2', env: 'DATABASE_URL', logo: 'green' },
 ] as const;
 
-export type SiteInfo = { key: string; label: string };
+export const APP_NAME = 'Vajra BuildFlow';
+
+/** 'green' | 'brown' — which logo colour a site uses. */
+export function siteLogoTone(key: string | null | undefined): 'green' | 'brown' {
+  return SITE_DEFS.find((s) => s.key === key)?.logo ?? 'green';
+}
+
+/** Public URLs of a site's logo, emblem (no wordmark) and favicon. */
+export function siteBranding(key: string | null | undefined) {
+  const tone = siteLogoTone(key);
+  return {
+    tone,
+    logo: `/branding/logo-${tone}.png`,
+    emblem: `/branding/emblem-${tone}.png`,
+    favicon: `/branding/favicon-${tone}.ico`,
+  };
+}
+
+export type SiteInfo = { key: string; label: string; logo: string };
 
 export function siteDatabaseUrl(key: string): string | undefined {
   const def = SITE_DEFS.find((s) => s.key === key);
@@ -24,7 +44,7 @@ export function siteDatabaseUrl(key: string): string | undefined {
 
 /** Sites that have a database configured. */
 export function availableSites(): SiteInfo[] {
-  return SITE_DEFS.filter((s) => !!process.env[s.env]).map(({ key, label }) => ({ key, label }));
+  return SITE_DEFS.filter((s) => !!process.env[s.env]).map(({ key, label }) => ({ key, label, logo: siteBranding(key).logo }));
 }
 
 /** A valid, configured site key — anything else falls back to the default. */

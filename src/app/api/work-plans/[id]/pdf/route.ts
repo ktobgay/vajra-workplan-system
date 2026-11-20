@@ -3,7 +3,8 @@ import { getServerSession } from 'next-auth';
 import fs from 'fs';
 import path from 'path';
 import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/prisma';
+import { currentSite, prisma } from '@/lib/prisma';
+import { siteLogoTone } from '@/lib/sites';
 import { getOrgTree } from '@/lib/org';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { buildWorkPlanHtml } from '@/lib/pdf-template';
@@ -24,7 +25,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // Inline the logo as a data URI so Chromium doesn't need a network hop.
   let logoDataUri: string | null = null;
   try {
-    const logoPath = path.join(process.cwd(), 'public', 'branding', 'logo.png');
+    const logoPath = path.join(process.cwd(), 'public', 'branding', `logo-${siteLogoTone(currentSite())}.png`);
     if (fs.existsSync(logoPath)) {
       const buf = fs.readFileSync(logoPath);
       logoDataUri = `data:image/png;base64,${buf.toString('base64')}`;
@@ -52,7 +53,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     return new NextResponse(pdfBuffer as any, {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="Work-Plan-${params.id}.pdf"`,
+        'Content-Disposition': `${new URL(req.url).searchParams.get('inline') ? 'inline' : 'attachment'}; filename="Work-Plan-${params.id}.pdf"`,
       },
     });
   } finally {

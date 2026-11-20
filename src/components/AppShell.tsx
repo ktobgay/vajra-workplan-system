@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
+import { APP_NAME, siteBranding, siteLogoTone } from '@/lib/sites';
 import {
   CalendarCheck,
+  CalendarClock,
   ChevronsLeft,
   ClipboardList,
   FileText,
@@ -38,6 +40,7 @@ const DAILY_NAV: NavItem[] = [
   { href: '/work-report', label: 'Work Report', icon: FileText },
   { href: '/daily-attendance', label: 'Daily Attendance', icon: CalendarCheck },
   { href: '/manpower-requisitions', label: 'Manpower Requisitions', icon: UsersRound },
+  { href: '/reservations', label: 'Worker Reservations', icon: CalendarClock },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -190,6 +193,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setToday(todayLabel());
   }, []);
   useEffect(() => setMobileOpen(false), [pathname]);
+  // Keep the watermark logo in step with the signed-in site.
+  const signedInSite = (session?.user as any)?.site as string | undefined;
+  useEffect(() => {
+    if (signedInSite) document.documentElement.dataset.logo = siteLogoTone(signedInSite);
+  }, [signedInSite]);
 
   if (pathname === '/login') return <main className="main main-bare">{children}</main>;
 
@@ -211,10 +219,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className={`shell ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}>
       <aside className="sidebar" aria-label="Main navigation">
         <div className="sidebar-brand">
-          <img src="/branding/logo.png" alt="Vajra" className="sidebar-logo" />
+          <img src={siteBranding((session?.user as any)?.site).logo} alt="Vajra" className="sidebar-logo" />
           <div className="sidebar-brand-text">
             <span className="sidebar-brand-name">Vajra</span>
-            <span className="sidebar-brand-sub">Work Plan System</span>
+            <span className="sidebar-brand-sub">BuildFlow</span>
           </div>
           <button type="button" className="sidebar-close" onClick={closeMobile} aria-label="Close menu">
             <X size={18} />
@@ -267,7 +275,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <div className="topbar-title">
             {current && <current.icon size={18} strokeWidth={1.9} aria-hidden="true" />}
-            <span>{current?.label ?? 'Vajra Work Plan System'}</span>
+            <span>{current?.label ?? APP_NAME}</span>
           </div>
           {today && (
             <div className="topbar-date">

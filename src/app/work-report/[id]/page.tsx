@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import PdfButtons from '@/components/PdfButtons';
 import { useSession } from 'next-auth/react';
 
 type OrgNode = { id: string; name: string; type: string };
@@ -96,9 +97,7 @@ export default function WorkReportDetailPage({ params }: { params: { id: string 
           <a className="btn btn-secondary" href={`/work-distributions/${dist.id}`}>
             ← Work Distribution for this day
           </a>
-          <a className="btn btn-secondary" href={`/api/work-distributions/${dist.id}/daily-report`} target="_blank" rel="noreferrer">
-            Export Daily Work Report
-          </a>
+          <PdfButtons href={`/api/work-distributions/${dist.id}/daily-report`} label="Export Daily Work Report" title="Daily Work Report" />
         </div>
       </div>
 

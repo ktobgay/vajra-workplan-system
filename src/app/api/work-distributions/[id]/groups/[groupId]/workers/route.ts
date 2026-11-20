@@ -43,6 +43,15 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     );
   }
 
+  // A worker reserved (and accepted) for another unit that day stays with them.
+  const reservation = await prisma.workerReservation.findFirst({
+    where: { workerId, date: dist.distributionDate, status: 'ACCEPTED', forOrgNodeId: { not: groupOrgNodeId } },
+    include: { forOrgNode: { select: { name: true } } },
+  });
+  if (reservation) {
+    return NextResponse.json({ error: `This worker is reserved for ${reservation.forOrgNode.name} on this day.` }, { status: 409 });
+  }
+
   const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true, otNormalWage: true, otOddWage: true } });
 
   const count = await prisma.workDistributionWorker.count({ where: { groupId: params.groupId } });

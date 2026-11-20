@@ -82,6 +82,7 @@ model User {
   createdVehicleEngagementRecords VehicleEngagementRecord[]
   createdMaintenanceRecords       MaintenanceRecord[]
   createdManpowerRequisitions     ManpowerRequisition[]
+  workerReservations              WorkerReservation[]          @relation("ReservationRequestedBy")
 
   @@map("users")
 }
@@ -123,6 +124,7 @@ model OrgNode {
   toolsEquipment         ToolEquipment[]
   workDistributionGroups WorkDistributionGroup[]
   manpowerRequisitions   ManpowerRequisition[]
+  workerReservations     WorkerReservation[]
 
   @@map("org_nodes")
 }
@@ -495,6 +497,7 @@ model Worker {
   distributionRows       WorkDistributionWorker[]
   maintenanceLabourLines MaintenanceLabourLine[]
   dailyAttendance        DailyAttendance[]
+  reservations           WorkerReservation[]
 
   @@map("workers")
 }
@@ -751,10 +754,10 @@ model WorkDistributionGroup {
   // `drivers` list below; prisma/migrate-group-drivers.ts copies old values over
   // and clears this. Nothing reads it any more.
   driverVehicleId String?
-  driverVehicle   DriverVehicle? @relation(fields: [driverVehicleId], references: [id])
+  driverVehicle   DriverVehicle?                @relation(fields: [driverVehicleId], references: [id])
   drivers         WorkDistributionGroupDriver[]
   remarks         String[] // pulled from the source entry's discussionPoints at creation time
-  outOfArea       Boolean        @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
+  outOfArea       Boolean                       @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
 
   // The Agenda 2 (WORK_DISTRIBUTION) entry on the paired Work Plan this group
   // was pulled from — siteLocation/remarks are copied from it at creation,
@@ -804,23 +807,23 @@ model WorkDistributionWorker {
   // portion, OT turns are unaffected. Amount = wage * ((halfDay ? 0.5 : 1) +
   // otCount), computed on read, not stored. Feeds Section A (HR
   // Expenditure) of the Daily Work Report.
-  wage    Float?
+  wage         Float?
   otNormalWage Float? // snapshot of Worker.otNormalWage, editable per day
   otOddWage    Float? // snapshot of Worker.otOddWage, editable per day
-  otCount Float?  @default(0) // LEGACY (turns) — converted to otHours by prisma/migrate-group-drivers.ts; nothing reads it
+  otCount      Float?  @default(0) // LEGACY (turns) — converted to otHours by prisma/migrate-group-drivers.ts; nothing reads it
   // OT is entered in hours: 5h (5–10pm) = 1 wage, then 1 more per full 2h after
   // 10pm — see src/lib/otWages.ts. Replaces otCount above.
-  otHours Float?
-  halfDay Boolean @default(false)
+  otHours      Float?
+  halfDay      Boolean @default(false)
 
   // Ad-hoc move (day-end): a worker can end up at several sites in one day, but
   // their daily wage is 1 in total — each row carries the fraction (`share`) of
   // it that this group bears. A row created by "Send to…" also records the group
   // it came from and stays PENDING (costs nothing) until the receiving group's
   // head accepts it; the sender's own row gives up that share immediately.
-  share             Float   @default(1)
+  share               Float   @default(1)
   transferFromGroupId String?
-  transferStatus    String? // null (planned) | 'PENDING' | 'ACCEPTED'
+  transferStatus      String? // null (planned) | 'PENDING' | 'ACCEPTED'
 
   @@unique([groupId, workerId])
   @@index([workDistributionId, workerId])
@@ -924,4 +927,27 @@ model WorkDistributionGroupDriver {
 
   @@unique([groupId, driverVehicleId])
   @@map("work_distribution_group_drivers")
+}
+
+// A head books a worker for a coming day. Booking one of your own unit's
+// workers is confirmed straight away; a worker from another unit stays
+// PENDING until a head of that worker's unit accepts (or rejects) it. On that
+// day an ACCEPTED reservation puts the worker in the reserving unit's
+// Work Distribution picker and keeps other units from taking them.
+model WorkerReservation {
+  id            String   @id @default(cuid())
+  workerId      String
+  worker        Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  date          DateTime // UTC midnight of the reserved day
+  forOrgNodeId  String
+  forOrgNode    OrgNode  @relation(fields: [forOrgNodeId], references: [id], onDelete: Cascade)
+  requestedById String
+  requestedBy   User     @relation("ReservationRequestedBy", fields: [requestedById], references: [id])
+  status        String   @default("PENDING") // PENDING | ACCEPTED | REJECTED
+  note          String?
+  decidedByName String?
+  createdAt     DateTime @default(now())
+
+  @@index([date, workerId])
+  @@map("worker_reservations")
 }

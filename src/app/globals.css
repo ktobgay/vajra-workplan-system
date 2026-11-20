@@ -1,5 +1,5 @@
 /* =====================================================================
-   Vajra Work Plan System — design system
+   Vajra BuildFlow — design system
    Brand: forest green (Vajra InfraTech) + earth brown (Vajra Builders),
    warm gold accent. Sans UI type (Plus Jakarta Sans), EB Garamond kept
    only for the login wordmark.
@@ -229,12 +229,16 @@ input[type='file']::file-selector-button:hover {
   width: min(900px, 120vw);
   height: min(900px, 120vw);
   transform: translate(-50%, -50%);
-  background-image: url('/branding/emblem.png');
+  background-image: url('/branding/emblem-green.png');
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
   opacity: 0.035;
   animation: appMarkBreathe 28s ease-in-out infinite;
+}
+
+html[data-logo='brown'] .app-backdrop::before {
+  background-image: url('/branding/emblem-brown.png');
 }
 
 @keyframes appMarkBreathe {
@@ -667,11 +671,15 @@ input[type='file']::file-selector-button:hover {
    Page entrance — content rises in, children staggered
 --------------------------------------------------------------------- */
 
+/* fill-mode `backwards` (not `both`): once the entrance finishes, no
+   transform is left on the element. A lingering transform makes each card a
+   stacking context, so a later card would paint over an earlier card's open
+   popover (e.g. the date picker). */
 .page-enter {
-  animation: pageIn 0.45s var(--ease) both;
+  animation: pageIn 0.45s var(--ease) backwards;
 }
 .page-enter > div > * {
-  animation: riseIn 0.55s var(--ease) both;
+  animation: riseIn 0.55s var(--ease) backwards;
 }
 .page-enter > div > *:nth-child(1) { animation-delay: 0.02s; }
 .page-enter > div > *:nth-child(2) { animation-delay: 0.06s; }
@@ -1551,13 +1559,17 @@ table.plan-table tbody tr:hover td:first-child {
   width: min(920px, 130vw);
   height: min(920px, 130vw);
   transform: translate(-50%, -50%);
-  background-image: url('/branding/logo.png');
+  background-image: url('/branding/logo-green.png');
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
   opacity: 0.15;
   filter: saturate(1.15);
   animation: loginMarkBreathe 9s ease-in-out infinite;
+}
+
+html[data-logo='brown'] .login-backdrop::before {
+  background-image: url('/branding/logo-brown.png');
 }
 
 @keyframes loginBgDrift {
@@ -1797,4 +1809,157 @@ table.plan-table tbody tr:hover td:first-child {
   .shell-main {
     margin-left: 0 !important;
   }
+}
+
+/* ---------------------------------------------------------------------
+   PDF preview viewer
+--------------------------------------------------------------------- */
+.pdf-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(10, 20, 12, 0.55);
+  backdrop-filter: blur(4px);
+  animation: pageIn 0.2s var(--ease) both;
+}
+.pdf-modal-panel {
+  width: min(1100px, 100%);
+  height: min(92vh, 1200px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: popIn 0.25s var(--ease) both;
+}
+.pdf-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.pdf-modal-body {
+  position: relative;
+  flex: 1;
+  background: #525659;
+}
+.pdf-modal-body iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.pdf-modal-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 600;
+}
+@media (max-width: 768px) {
+  .pdf-modal {
+    padding: 0;
+  }
+  .pdf-modal-panel {
+    height: 100vh;
+    border-radius: 0;
+  }
+}
+
+/* Duplicate-to-date entry picker */
+.dup-panel { border-color: rgba(199, 147, 65, 0.45); }
+.dup-group { margin-top: 10px; }
+.dup-group-head {
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-dark-forest);
+  margin-bottom: 4px;
+}
+.dup-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+.dup-item:hover { background: var(--green-50); }
+.dup-item input { margin-top: 2px; }
+
+/* Unassigned workers panel */
+.unassigned-card { padding: 0; overflow: hidden; }
+.unassigned-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 14px;
+}
+.unassigned-head:hover { background: var(--bg-subtle); }
+.unassigned-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 56px;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-weight: 800;
+  font-size: 16px;
+  background: var(--gold-50);
+  color: #8a5d16;
+  box-shadow: inset 0 0 0 1px rgba(199, 147, 65, 0.35);
+}
+.unassigned-badge.is-done {
+  background: var(--green-50);
+  color: var(--color-dark-forest);
+  box-shadow: inset 0 0 0 1px rgba(46, 125, 50, 0.3);
+}
+.unassigned-body { padding: 4px 20px 18px; border-top: 1px solid var(--border); }
+.unassigned-group { margin-top: 14px; }
+.unassigned-group-head { font-weight: 700; margin-bottom: 8px; }
+.unassigned-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.unassigned-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Reservations */
+.reserve-list {
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  margin-top: 6px;
+  background: var(--bg-subtle);
+}
+.dup-item.is-taken { opacity: 0.55; cursor: not-allowed; }
+.tag-rejected {
+  background: var(--danger-bg);
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px rgba(176, 52, 52, 0.25);
 }

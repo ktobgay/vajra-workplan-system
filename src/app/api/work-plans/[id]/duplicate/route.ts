@@ -26,7 +26,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     );
   }
 
-  const { meetingDate, sodDate } = await req.json();
+  const { meetingDate, sodDate, entryIds } = await req.json();
+  // Optional: only these agenda entries (and the Work Distribution groups made
+  // from them) are carried over. Omitted = everything, as before.
+  const keep = Array.isArray(entryIds) ? new Set<string>(entryIds) : null;
   if (!meetingDate) return NextResponse.json({ error: 'meetingDate is required' }, { status: 400 });
   const resolvedDate = new Date(meetingDate);
 
@@ -85,7 +88,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   }
 
   const entryIdMap = new Map<string, string>();
-  for (const e of source.entries) {
+  for (const e of source.entries.filter((x) => !keep || keep.has(x.id))) {
     const newEntry = await prisma.sectionEntry.create({
       data: {
         workPlanId: newPlan.id,
@@ -113,7 +116,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   });
 
   if (source.workDistribution) {
-    for (const g of source.workDistribution.groups) {
+    // A group made from an entry that wasn't chosen stays behind; groups not tied
+    // to any entry follow the plan as before.
+    const groups = source.workDistribution.groups.filter((g) => !keep || !g.sourceEntryId || entryIdMap.has(g.sourceEntryId));
+    for (const g of groups) {
       const newGroup = await prisma.workDistributionGroup.create({
         data: {
           workDistributionId: newDistribution.id,

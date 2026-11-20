@@ -1,4 +1,4 @@
-# Vajra Work Plan System — How to check that everything works
+# Vajra BuildFlow — How to check that everything works
 
 Use this after a deploy, after any change, or as a periodic health check. It covers the whole system, not just recent work. Tick each box as you go. Anything that doesn't match "Expected" is a bug — note the test ID, what you did and what you saw.
 
@@ -338,3 +338,22 @@ After deploying to Render:
 | Z4 | Neon database idle ("connection closed") | First request after a long idle may fail — retry; repeated failures mean restart the Render service |
 | Z5 | Database backup | Neon dashboard → confirm point-in-time restore/backups are available before major changes |
 | Z6 | Secrets | The database password was shared in chat earlier — rotate it in Neon and update `DATABASE_URL` on Render |
+
+---
+
+## 16. Added in the BuildFlow update
+
+| # | Steps | Expected |
+|---|---|---|
+| B1 | Sign in to **VCSC-2** | Green logo on login, sidebar, PDFs and browser tab; name reads **Vajra BuildFlow** |
+| B2 | Sign in to **VCSC-1** | Brown logo everywhere instead |
+| B3 | Manpower Requisitions → open **Filter by day** | Calendar opens on top of the cards below it, not behind them |
+| B4 | Work Plan → **Duplicate to another date** → untick some entries → Duplicate | New plan has only the ticked entries; only their Work Distribution groups (with workers/tools) come across |
+| B5 | Work Plan / Work Distribution / Work Report → **Preview** | PDF opens in a viewer inside the page; **Download** saves it; Esc or × closes |
+| B6 | Day-end → ↪ on a worker → enter **hours worked here** = 3 (of 8) → Send | 5 h goes to the other site; this row keeps 3 h |
+| B7 | Worker Reservations → reserve one of **your own** unit's workers for tomorrow | Status **Booked** immediately |
+| B8 | Reserve **another unit's** worker | Status **Awaiting approval**; that unit's head sees it under "Requests waiting for your answer" |
+| B9 | Other head clicks **Accept** | Status Booked; on that day the worker appears under "Reserved for this unit today" in your Work Distribution picker |
+| B10 | A third unit tries to add that worker on that day | Shown as "Reserved by another unit"; adding is refused |
+| B11 | Try reserving a worker who is already reserved that day | Refused with "already reserved for …" |
+| B12 | Work Distribution → **Unassigned workers** panel | Count of your units' workers not placed in any group (leave/absent excluded); expands to names by unit |

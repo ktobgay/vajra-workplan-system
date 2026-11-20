@@ -58,6 +58,34 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   }
   // OTHER_DISCUSSION and ANNOUNCEMENT: open to any signed-in staff member.
 
+  // Agenda 4 is a single shared "TBM" entry (Action/Responsibility is always
+  // the day's SOD) — each announcement is appended to it instead of making
+  // everyone re-type the topic and SOD in a new entry of their own.
+  if (section === 'ANNOUNCEMENT') {
+    const points: string[] = (Array.isArray(discussionPoints) ? discussionPoints : [])
+      .map((p: unknown) => String(p ?? '').trim())
+      .filter(Boolean);
+    if (points.length === 0) return NextResponse.json({ error: 'Type an announcement first.' }, { status: 400 });
+    const existing = await prisma.sectionEntry.findFirst({
+      where: { workPlanId: params.id, section: 'ANNOUNCEMENT' },
+      orderBy: { order: 'asc' },
+    });
+    const entry = existing
+      ? await prisma.sectionEntry.update({ where: { id: existing.id }, data: { topic: 'TBM', discussionPoints: { push: points } } })
+      : await prisma.sectionEntry.create({
+          data: {
+            workPlanId: params.id,
+            section,
+            topic: 'TBM',
+            discussionPoints: points,
+            manpowerLines: [],
+            createdByUserId: userId,
+            order: 0,
+          },
+        });
+    return NextResponse.json(entry, { status: existing ? 200 : 201 });
+  }
+
   // Agenda 2 picks a shared Topic (see Topic model) instead of typing free
   // text — several units can attach their own entry to the same Topic. Any
   // signed-in user may pick from the list (just not create/rename Topics).

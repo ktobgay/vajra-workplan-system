@@ -4,14 +4,20 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
 import { flattenEntryItems, parseEntryItems } from '@/lib/entryItems';
+import { isSodOfPlan } from '@/lib/sod';
 
-async function canEditEntry(session: any, entry: { section: string; orgNodeId: string | null; createdByUserId: string | null }) {
+async function canEditEntry(
+  session: any,
+  entry: { section: string; orgNodeId: string | null; createdByUserId: string | null; workPlanId: string }
+) {
   const role = session.user.role;
   const userId = session.user.id;
   if (role === 'ADMIN' || role === 'DIRECTOR') return true;
   if (entry.section === 'WORK_DISTRIBUTION' && entry.orgNodeId) {
     return canUserFillNode({ id: userId, systemRole: role }, entry.orgNodeId);
   }
+  // Agenda 4's single shared TBM entry: the day's SOD looks after it.
+  if (entry.section === 'ANNOUNCEMENT' && (await isSodOfPlan(entry.workPlanId, userId))) return true;
   // Open-floor sections: creator can edit their own entry.
   return entry.createdByUserId === userId;
 }

@@ -964,15 +964,21 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         )}
       </div>
 
-      {/* Agenda 4 */}
+      {/* Agenda 4 — one shared TBM entry; anyone adds announcements to it */}
       <div className="section-heading">Agenda 4: Announcement</div>
       <div className="card">
-        <EntryList entries={announcementEntries} showManpower={false} locked={locked} canManage={true} actions={entryActions} />
-        {!locked && (
-          <OpenEntryForm
-            onAdd={(v) => api(`/api/work-plans/${plan.id}/entries`, 'POST', { section: 'ANNOUNCEMENT', ...v })}
-          />
-        )}
+        <TbmAnnouncement
+          entries={announcementEntries}
+          sodNames={plan.sods.map((s) => s.user.name).join(', ')}
+          locked={locked}
+          canRemove={(e) => isAdminOrDirector || isSod || e.createdBy?.id === userId}
+          onAdd={(text) => api(`/api/work-plans/${plan.id}/entries`, 'POST', { section: 'ANNOUNCEMENT', discussionPoints: [text] })}
+          onSavePoints={(e, points) =>
+            points.length === 0
+              ? api(`/api/work-plans/${plan.id}/entries/${e.id}`, 'DELETE')
+              : api(`/api/work-plans/${plan.id}/entries/${e.id}`, 'PATCH', { discussionPoints: points })
+          }
+        />
       </div>
     </div>
   );
@@ -1419,6 +1425,100 @@ function AttendeeForm({
       <button className="btn btn-secondary" type="button" onClick={() => setManual(false)}>
         Pick from list
       </button>
+    </div>
+  );
+}
+
+function TbmAnnouncement({
+  entries,
+  sodNames,
+  locked,
+  canRemove,
+  onAdd,
+  onSavePoints,
+}: {
+  entries: Entry[];
+  sodNames: string;
+  locked: boolean;
+  canRemove: (e: Entry) => boolean;
+  onAdd: (text: string) => Promise<unknown>;
+  onSavePoints: (e: Entry, points: string[]) => Promise<unknown>;
+}) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const points = entries.flatMap((e) => e.discussionPoints.map((p, i) => ({ e, i, p })));
+
+  async function add() {
+    const t = text.trim();
+    if (!t) return;
+    setBusy(true);
+    await onAdd(t);
+    setBusy(false);
+    setText('');
+  }
+
+  return (
+    <div className="node-block">
+      <table className="plan-table" style={{ marginBottom: 10 }}>
+        <tbody>
+          <tr>
+            <th style={{ width: 190 }}>Topic</th>
+            <td>
+              <strong>TBM</strong>
+            </td>
+          </tr>
+          <tr>
+            <th>Action / Responsibility</th>
+            <td>{sodNames || <span className="meta">No SOD assigned for this day</span>}</td>
+          </tr>
+          <tr>
+            <th>Discussion</th>
+            <td>
+              {points.length === 0 ? (
+                <span className="meta">No announcements yet.</span>
+              ) : (
+                <ul style={{ margin: 0 }}>
+                  {points.map(({ e, i, p }) => (
+                    <li key={`${e.id}-${i}`} style={{ marginBottom: 4 }}>
+                      {p}
+                      {!locked && canRemove(e) && (
+                        <button
+                          className="icon-btn"
+                          type="button"
+                          title="Remove this announcement"
+                          style={{ marginLeft: 8, width: 24, height: 24 }}
+                          onClick={() => onSavePoints(e, e.discussionPoints.filter((_, j) => j !== i))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      {!locked && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            style={{ flex: '1 1 260px' }}
+            placeholder="Add an announcement…"
+            value={text}
+            onChange={(ev) => setText(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter') {
+                ev.preventDefault();
+                add();
+              }
+            }}
+          />
+          <button className="btn btn-primary" type="button" disabled={busy || !text.trim()} onClick={add}>
+            {busy ? 'Adding…' : 'Add announcement'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, rate, quantity, unit, orgNodeId } = await req.json();
+  const { name, specification, remark, rate, quantity, unit, orgNodeId } = await req.json();
   if (!name) return NextResponse.json({ error: 'name is required' }, { status: 400 });
 
   const allowed = await canManageStoreProcurementMasterData({ id: (session.user as any).id });
@@ -55,6 +55,8 @@ export async function POST(req: Request) {
       rate: rate === '' || rate === null || rate === undefined ? null : Number(rate),
       quantity: quantity === '' || quantity === null || quantity === undefined ? null : Number(quantity),
       unit: unit || null,
+      specification: specification ? String(specification).trim() || null : null,
+      remark: remark ? String(remark).trim() || null : null,
       orgNodeId: orgNodeId || null,
       order: count,
     },

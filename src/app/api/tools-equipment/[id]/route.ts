@@ -21,6 +21,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['name', 'active', 'unit'] as const) if (body[key] !== undefined) data[key] = body[key];
   if (body.rate !== undefined) data.rate = body.rate === '' || body.rate === null ? null : Number(body.rate);
   if (body.quantity !== undefined) data.quantity = body.quantity === '' || body.quantity === null ? null : Number(body.quantity);
+  for (const key of ['specification', 'remark'] as const) {
+    if (body[key] !== undefined) data[key] = body[key] == null ? null : String(body[key]).trim() || null;
+  }
   if (body.orgNodeId !== undefined) data.orgNodeId = body.orgNodeId || null;
 
   const updated = await prisma.toolEquipment.update({

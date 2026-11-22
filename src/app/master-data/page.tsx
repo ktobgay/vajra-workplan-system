@@ -35,6 +35,8 @@ type DriverRow = {
 type ToolRow = {
   id: string;
   name: string;
+  specification: string | null;
+  remark: string | null;
   rate: number | null;
   quantity: number | null;
   unit: string | null;
@@ -1293,61 +1295,133 @@ function StoreUnitToolList({
   api: (url: string, method: string, body?: any) => Promise<any>;
 }) {
   const [name, setName] = useState('');
+  const [specification, setSpecification] = useState('');
   const [rate, setRate] = useState('');
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState('');
+  const [remark, setRemark] = useState('');
   const [search, setSearch] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string; problems?: string[] } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const amount = (r: ToolRow) => (r.rate != null && r.quantity != null ? r.rate * r.quantity : null);
+  const total = rows.reduce((n, r) => n + (amount(r) ?? 0), 0);
 
   const q = search.trim().toLowerCase();
-  const filteredRows = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+  const filteredRows = q
+    ? rows.filter((r) => `${r.name} ${r.specification ?? ''} ${r.remark ?? ''}`.toLowerCase().includes(q))
+    : rows;
+
+  async function importFile(file: File) {
+    setImporting(true);
+    setImportMsg(null);
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('orgNodeId', unitId);
+    const res = await fetch('/api/tools-equipment/import', { method: 'POST', body: fd });
+    const d = await res.json().catch(() => ({}));
+    setImporting(false);
+    if (fileRef.current) fileRef.current.value = '';
+    if (!res.ok) {
+      setImportMsg({ ok: false, text: d.error || 'Import failed.' });
+      return;
+    }
+    setImportMsg({
+      ok: true,
+      text: `Imported into ${unitName}: ${d.created} added, ${d.updated} updated.`,
+      problems: d.problems,
+    });
+    await api('/api/tools-equipment', 'GET'); // refresh the list
+  }
 
   return (
     <div className="card">
       {canAdd && (
-        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-          <input placeholder='e.g. "Concrete Mixer", "Welding Machine"' value={name} onChange={(e) => setName(e.target.value)} />
-          <input type="number" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 70 }} />
-          <input placeholder="Unit (nos, pcs...)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 110 }} />
-          <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 90 }} />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={async () => {
-              if (!name.trim()) return;
-              const r = await api('/api/tools-equipment', 'POST', {
-                name: name.trim(),
-                rate: rate === '' ? null : Number(rate),
-                quantity: quantity === '' ? null : Number(quantity),
-                unit: unit.trim() || null,
-                orgNodeId: unitId,
-              });
-              if (r) {
-                setName('');
-                setRate('');
-                setQuantity('');
-                setUnit('');
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
+        <>
+          <div className="bullet-input-row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+            <input placeholder="Item name" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: '1 1 180px' }} />
+            <input placeholder="Specification" value={specification} onChange={(e) => setSpecification(e.target.value)} style={{ flex: '1 1 160px' }} />
+            <input type="number" placeholder="Quantity" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 90 }} />
+            <input placeholder="Unit (nos, pcs…)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 120 }} />
+            <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
+            <input placeholder="Remark" value={remark} onChange={(e) => setRemark(e.target.value)} style={{ flex: '1 1 160px' }} />
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={async () => {
+                if (!name.trim()) return;
+                const r = await api('/api/tools-equipment', 'POST', {
+                  name: name.trim(),
+                  specification: specification.trim() || null,
+                  rate: rate === '' ? null : Number(rate),
+                  quantity: quantity === '' ? null : Number(quantity),
+                  unit: unit.trim() || null,
+                  remark: remark.trim() || null,
+                  orgNodeId: unitId,
+                });
+                if (r) {
+                  setName('');
+                  setSpecification('');
+                  setRate('');
+                  setQuantity('');
+                  setUnit('');
+                  setRemark('');
+                }
+              }}
+            >
+              Add
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importFile(f);
+              }}
+            />
+            <button className="btn btn-secondary" type="button" disabled={importing} onClick={() => fileRef.current?.click()}>
+              {importing ? 'Importing…' : `Import from Excel into ${unitName}`}
+            </button>
+            <a className="btn btn-secondary" href="/api/tools-equipment/import">
+              Download Excel template
+            </a>
+            <span className="meta">Columns: Item Name, Specification, Quantity, Unit, Rate, Amount, Remark</span>
+          </div>
+          {importMsg && (
+            <div className="meta" style={{ marginBottom: 12, color: importMsg.ok ? 'var(--color-primary-green)' : 'var(--danger)', fontWeight: 600 }}>
+              {importMsg.text}
+              {importMsg.problems && importMsg.problems.length > 0 && (
+                <ul style={{ margin: '4px 0 0', fontWeight: 400, color: 'var(--text-muted)' }}>
+                  {importMsg.problems.map((p, i) => (
+                    <li key={i}>{p}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </>
       )}
       <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
         <label>Search</label>
-        <input type="text" placeholder="Search by item name…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input type="text" placeholder="Search item, specification, remark…" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       <div className="table-scroll">
       <table className="plan-table">
         <thead>
           <tr>
             <th>Sl. No.</th>
-            <th>Material Description</th>
-            <th>Qty &amp; Unit</th>
+            <th>Item Name</th>
+            <th>Specification</th>
+            <th>Quantity</th>
+            <th>Unit</th>
             <th>Rate</th>
             <th>Amount</th>
+            <th>Remark</th>
             <th></th>
           </tr>
         </thead>
@@ -1358,17 +1432,27 @@ function StoreUnitToolList({
               <td>
                 <EditableText value={r.name} width={170} onCommit={(v) => v.trim() && api(`/api/tools-equipment/${r.id}`, 'PATCH', { name: v.trim() })} />
               </td>
-              <td style={{ display: 'flex', gap: 4 }}>
+              <td>
+                <EditableText
+                  value={r.specification || ''}
+                  placeholder="—"
+                  width={150}
+                  onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { specification: v.trim() || null })}
+                />
+              </td>
+              <td>
                 <EditableNumber
                   value={r.quantity}
-                  width={55}
+                  width={65}
                   placeholder="qty"
                   onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { quantity: v })}
                 />
+              </td>
+              <td>
                 <EditableText
                   value={r.unit || ''}
                   placeholder="unit"
-                  width={55}
+                  width={60}
                   onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { unit: v.trim() || null })}
                 />
               </td>
@@ -1376,6 +1460,14 @@ function StoreUnitToolList({
                 <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { rate: v })} />
               </td>
               <td>{amount(r) != null ? amount(r)!.toLocaleString() : '—'}</td>
+              <td>
+                <EditableText
+                  value={r.remark || ''}
+                  placeholder="—"
+                  width={150}
+                  onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { remark: v.trim() || null })}
+                />
+              </td>
               <td>
                 <RowActions
                   id={r.id}
@@ -1388,9 +1480,18 @@ function StoreUnitToolList({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={6} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? `None yet for ${unitName}.` : `No items match your search in ${unitName}.`}
               </td>
+            </tr>
+          )}
+          {rows.length > 0 && !q && (
+            <tr>
+              <td colSpan={6} style={{ textAlign: 'right', fontWeight: 700 }}>
+                Total
+              </td>
+              <td style={{ fontWeight: 700 }}>{total.toLocaleString()}</td>
+              <td colSpan={2}></td>
             </tr>
           )}
         </tbody>

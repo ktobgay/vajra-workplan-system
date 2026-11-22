@@ -622,8 +622,10 @@ model MaintenanceMaterialLine {
 }
 
 model ToolEquipment {
-  id        String   @id @default(cuid())
-  name      String
+  id            String   @id @default(cuid())
+  name          String // "Item Name"
+  specification String?
+  remark        String?
   rate      Float? // unit price
   quantity  Float? // how many the unit owns — "Amount" (= rate * quantity) is computed on read, not stored
   unit      String? // e.g. "nos", "pcs"

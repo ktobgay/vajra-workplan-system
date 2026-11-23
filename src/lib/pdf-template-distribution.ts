@@ -19,7 +19,7 @@ type DistributionForPdf = {
     outOfArea: boolean;
     drivers: { driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
-    tools: (ToolRequisitionQty & { tool: { name: string } })[];
+    tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
     workers: {
       onLeave: boolean;
       worker: DistWorker;
@@ -143,7 +143,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       const combinedTools = cluster.flatMap((g) => g.tools).filter((t) => issuedQuantity(t) !== 0);
       const toolsLabel =
         combinedTools.length > 0
-          ? bulletList(combinedTools.map((t) => `${t.tool.name} (${issuedQuantity(t) ?? t.quantityRequested})`))
+          ? bulletList(combinedTools.map((t) => `${t.tool.name}${t.tool.specification ? ' — ' + t.tool.specification : ''} (${issuedQuantity(t) ?? t.quantityRequested})`))
           : '--NA--';
       const siteLocation = cluster[0].siteLocation;
 

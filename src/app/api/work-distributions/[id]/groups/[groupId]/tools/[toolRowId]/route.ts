@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, isStoreProcurementHead, isStoreProcurementHeadStrict, getGroupOrgNodeId } from '@/lib/org';
-import { issuedQuantity } from '@/lib/toolRequisition';
+import { issuedQuantity, usedQuantity } from '@/lib/toolRequisition';
 import { getClaimedQuantities } from '@/lib/toolStock';
 
 function parseCount(v: unknown): number | null {
@@ -150,10 +150,24 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 });
   }
 
-  const updated = await prisma.workDistributionGroupTool.update({
-    where: { id: params.toolRowId },
-    data,
-    include: { tool: true },
-  });
+  // Check and balance: once the return is recorded, the used quantity comes
+  // off the item's stock in Master Data; undoing or changing the return puts
+  // the difference back.
+  const next = { ...row, ...data };
+  const shouldDeduct = next.returned ? usedQuantity(next) : 0;
+  const delta = shouldDeduct - row.stockDeducted;
+  if (delta !== 0) data.stockDeducted = shouldDeduct;
+
+  const tool = await prisma.toolEquipment.findUnique({ where: { id: row.toolId }, select: { quantity: true } });
+  const [updated] = await prisma.$transaction([
+    prisma.workDistributionGroupTool.update({
+      where: { id: params.toolRowId },
+      data,
+      include: { tool: true },
+    }),
+    ...(delta !== 0 && tool?.quantity != null
+      ? [prisma.toolEquipment.update({ where: { id: row.toolId }, data: { quantity: { decrement: delta } } })]
+      : []),
+  ]);
   return NextResponse.json(updated);
 }

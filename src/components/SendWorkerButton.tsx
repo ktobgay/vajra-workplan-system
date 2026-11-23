@@ -2,29 +2,27 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { REGULAR_DAY_HOURS, shareToHours } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 
-// Day-end "Send to…": the worker actually worked (all or part of the day) at
-// another site. The sending head enters the hours the worker worked at *their
-// own* site (the one thing they know); the rest of the day's hours go to the
-// chosen group. The daily wage stays 1 in total across sites; the receiving
-// group's head has to accept the move.
+// Day-end "Send to…": the worker spent part of the day at another site. The
+// hours at this site come from the Hours column; whatever is left of the
+// 8-hour day goes to the chosen group, whose head has to accept the move.
 //
 // The form opens as a small popover (portalled, fixed-position) so it neither
 // stretches the table row nor gets clipped by the table's scroll box.
 export default function SendWorkerButton({
-  share,
+  hoursHere,
+  hoursLeft,
   targets,
   onSend,
 }: {
-  share: number; // the part of the day this row still holds (0–1)
+  hoursHere: number; // this row's Hours column
+  hoursLeft: number; // what's left of the worker's 8-hour day across all sites
   targets: { id: string; label: string }[];
-  onSend: (toGroupId: string, share: number) => void;
+  onSend: (toGroupId: string) => void;
 }) {
-  const available = shareToHours(share);
   const [open, setOpen] = useState(false);
   const [toGroupId, setToGroupId] = useState('');
-  const [hoursHere, setHoursHere] = useState('0');
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -53,22 +51,11 @@ export default function SendWorkerButton({
     };
   }, [open]);
 
-  const here = Number(hoursHere);
-  const sent = available - here; // hours that go to the other site
-  const valid = !!toGroupId && hoursHere !== '' && here >= 0 && sent > 1e-9;
+  const canSend = hoursLeft > 1e-9;
 
   return (
     <>
-      <button
-        ref={btnRef}
-        className="icon-btn"
-        type="button"
-        title="Worked at another site — send to…"
-        onClick={() => {
-          setHoursHere('0');
-          setOpen((o) => !o);
-        }}
-      >
+      <button ref={btnRef} className="icon-btn" type="button" title="Worked at another site — send to…" onClick={() => setOpen((o) => !o)}>
         ↪
       </button>
       {open &&
@@ -76,49 +63,45 @@ export default function SendWorkerButton({
         createPortal(
           <div ref={popRef} className="send-popover" style={{ top: pos.top, left: pos.left }}>
             <div className="send-popover-title">Worked at another site</div>
-            <label className="meta">Site / group</label>
-            <select value={toGroupId} onChange={(e) => setToGroupId(e.target.value)} style={{ width: '100%' }}>
-              <option value="">Send to…</option>
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            <label className="meta" style={{ marginTop: 10 }}>
-              Hours worked here, at your site (of {available} h)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              max={available}
-              value={hoursHere}
-              onChange={(e) => setHoursHere(e.target.value)}
-              style={{ width: '100%' }}
-            />
-            <div className="meta" style={{ marginTop: 4 }}>
-              {valid || (toGroupId === '' && sent > 0)
-                ? `${shareToHours(sent / REGULAR_DAY_HOURS)} h will be sent to the other site.`
-                : here >= available
-                ? 'Worked the whole day here — nothing to send.'
-                : ''}
-            </div>
+            {canSend ? (
+              <>
+                <label className="meta">Site / group</label>
+                <select value={toGroupId} onChange={(e) => setToGroupId(e.target.value)} style={{ width: '100%' }}>
+                  <option value="">Send to…</option>
+                  {targets.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="meta" style={{ marginTop: 8 }}>
+                  {hoursHere} h here (Hours column) — the remaining <strong>{hoursLeft} h</strong> of the {REGULAR_DAY_HOURS} h day go to the
+                  other site.
+                </div>
+              </>
+            ) : (
+              <div className="meta">
+                This worker already has the full {REGULAR_DAY_HOURS} h. First set the <strong>Hours</strong> column to the hours they worked
+                here at your site — the rest of the day can then be sent.
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
-                Cancel
+                {canSend ? 'Cancel' : 'OK'}
               </button>
-              <button
-                className="btn btn-primary"
-                type="button"
-                disabled={!valid}
-                onClick={() => {
-                  onSend(toGroupId, sent / REGULAR_DAY_HOURS);
-                  setOpen(false);
-                }}
-              >
-                Send
-              </button>
+              {canSend && (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={!toGroupId}
+                  onClick={() => {
+                    onSend(toGroupId);
+                    setOpen(false);
+                  }}
+                >
+                  Send
+                </button>
+              )}
             </div>
           </div>,
           document.body

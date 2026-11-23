@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
+import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 
 /**
  * A worker dispatched here to fulfill another unit's Manpower Requisition
@@ -33,19 +34,10 @@ async function loadContext(distId: string, groupId: string, workerRowId: string)
   return { ok: true, groupOrgNodeId, row } as const;
 }
 
-/** Deletes an ad-hoc move row and hands its share back to the sender's row. */
-async function removeTransferRow(row: { id: string; workerId: string; share: number; transferFromGroupId: string | null }) {
-  const ops: any[] = [];
-  if (row.transferFromGroupId) {
-    const source = await prisma.workDistributionWorker.findUnique({
-      where: { groupId_workerId: { groupId: row.transferFromGroupId, workerId: row.workerId } },
-    });
-    if (source) {
-      ops.push(prisma.workDistributionWorker.update({ where: { id: source.id }, data: { share: Math.min(1, source.share + row.share) } }));
-    }
-  }
-  ops.push(prisma.workDistributionWorker.delete({ where: { id: row.id } }));
-  await prisma.$transaction(ops);
+/** Deletes an ad-hoc move row. The sender's own Hours are what they entered,
+ * so nothing is handed back — they can raise them again if needed. */
+async function removeTransferRow(row: { id: string }) {
+  await prisma.workDistributionWorker.delete({ where: { id: row.id } });
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string; groupId: string; workerRowId: string } }) {
@@ -92,7 +84,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     return NextResponse.json({ error: 'Wages and OT rates are changed in Master Data, not in Work Distribution.' }, { status: 400 });
   }
 
-  const payFieldsTouched = body.otHours !== undefined || body.halfDay !== undefined;
+  const payFieldsTouched = body.otHours !== undefined || body.halfDay !== undefined || body.hours !== undefined;
   if (payFieldsTouched) {
     const canEditPay = ctx.row.requisitionId ? isOriginHead : isGroupHead;
     if (!canEditPay) {
@@ -107,6 +99,33 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     }
     if (body.otHours !== undefined) data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
     if (body.halfDay !== undefined) data.halfDay = !!body.halfDay;
+    // Regular hours worked at this site: 8 h = the full daily wage. Across all
+    // of the worker's sites that day it can't go past 8 h.
+    if (body.hours !== undefined) {
+      const h = Number(body.hours);
+      if (body.hours === '' || !Number.isFinite(h) || h < 0) {
+        return NextResponse.json({ error: 'Hours must be 0 or more.' }, { status: 400 });
+      }
+      const others = await prisma.workDistributionWorker.findMany({
+        where: { workDistributionId: params.id, workerId: ctx.row.workerId, id: { not: ctx.row.id } },
+        select: { share: true, halfDay: true },
+      });
+      const otherHours = others.reduce((n, o) => n + o.share * (o.halfDay ? 0.5 : 1) * REGULAR_DAY_HOURS, 0);
+      const max = Math.max(0, REGULAR_DAY_HOURS - otherHours);
+      if (h > max + 1e-9) {
+        return NextResponse.json(
+          {
+            error:
+              otherHours > 0
+                ? `At most ${Math.round(max * 100) / 100} h here — this worker already has ${Math.round(otherHours * 100) / 100} h at another site (${REGULAR_DAY_HOURS} h a day in total).`
+                : `Regular hours can't be more than ${REGULAR_DAY_HOURS} — put the extra under OT Hrs.`,
+          },
+          { status: 400 }
+        );
+      }
+      data.share = Math.round((h / REGULAR_DAY_HOURS) * 10000) / 10000;
+      data.halfDay = false;
+    }
   }
 
   if (Object.keys(data).length === 0) {

@@ -10,7 +10,7 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
-import { REGULAR_DAY_HOURS, shareToHours, workerPay } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, rowHours, shareToHours, workerPay } from '@/lib/otWages';
 import SendWorkerButton from '@/components/SendWorkerButton';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
@@ -30,6 +30,8 @@ type WorkerRow = {
 type ToolOption = {
   id: string;
   name: string;
+  specification?: string | null;
+  unit?: string | null;
   quantity: number | null;
   checkedOutCount: number;
   orgNode: { id: string; name: string } | null;
@@ -110,6 +112,11 @@ type RosterView = 'plan' | 'dayEnd';
 
 function money(n: number) {
   return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** "Item name — specification", so same-name items with different specs can be told apart. */
+function itemLabel(t: { name: string; specification?: string | null }) {
+  return t.specification ? `${t.name} — ${t.specification}` : t.name;
 }
 
 function workerExpenseAmount(w: GroupWorker): number | null {
@@ -307,6 +314,13 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   // Continuous Sl.No numbering across the whole document — unaffected by the
   // same-Topic clustering below, each group keeps its own printed-roster
   // numbering exactly as before.
+  // Each worker's regular hours across every site today — what "Send to…"
+  // can still pass on is whatever is left of the 8-hour day.
+  const dayHoursByWorker = new Map<string, number>();
+  for (const g of dist.groups) {
+    for (const w of g.workers) dayHoursByWorker.set(w.worker.id, (dayHoursByWorker.get(w.worker.id) ?? 0) + rowHours(w));
+  }
+
   let runningSlNo = 0;
   const groupsWithSlNos = dist.groups.map((g) => {
     const start = runningSlNo + 1;
@@ -420,8 +434,8 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         </div>
         <span className="meta">
           {view === 'plan'
-            ? 'Who goes where, and the tools & equipment requested. Switch to Day-end entry after the work day to fill in wage, half day, OT and leave, and see what was issued and returned.'
-            : 'Hours, half day, OT and leave for the day, plus what Store & Procurement issued and got back — filled in after the work day.'}
+            ? 'Who goes where, and the materials requested. Switch to Day-end entry after the work day to fill in hours, OT and leave, and see what was issued and returned.'
+            : `Hours (${REGULAR_DAY_HOURS} h = full daily wage, e.g. 4 h for a half day), OT and leave for the day, plus what Store & Procurement issued and got back.`}
         </span>
       </div>
 
@@ -445,8 +459,9 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             hideSiteHeading={cluster.items.length > 1}
             workerAssignments={workerAssignments}
             transferTargets={dist.transferTargets.filter((t) => t.id !== group.id)}
-            onSendWorker={(rowId, toGroupId, share) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}/transfer`, 'POST', { toGroupId, share })
+            dayHoursByWorker={dayHoursByWorker}
+            onSendWorker={(rowId, toGroupId) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}/transfer`, 'POST', { toGroupId })
             }
             onAnswerTransfer={(rowId, answer) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { transfer: answer })
@@ -567,6 +582,7 @@ function GroupCard({
   hideSiteHeading,
   workerAssignments,
   transferTargets,
+  dayHoursByWorker,
   onSendWorker,
   onAnswerTransfer,
   toolOptions,
@@ -597,7 +613,8 @@ function GroupCard({
   hideSiteHeading?: boolean;
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   transferTargets: { id: string; label: string }[];
-  onSendWorker: (rowId: string, toGroupId: string, share: number) => void;
+  dayHoursByWorker: Map<string, number>;
+  onSendWorker: (rowId: string, toGroupId: string) => void;
   onAnswerTransfer: (rowId: string, answer: 'accept' | 'reject') => void;
   toolOptions: ToolOption[];
   drivers: DriverRow[];
@@ -608,7 +625,7 @@ function GroupCard({
   onAddWorker: (workerId: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
-  onUpdateWorkerExpense: (rowId: string, data: { otHours?: string; halfDay?: boolean }) => void;
+  onUpdateWorkerExpense: (rowId: string, data: { otHours?: string; hours?: string }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -690,8 +707,8 @@ function GroupCard({
             <th style={headerStyle}>Designation</th>
             {dayEnd && (
               <>
-                <th style={headerStyle} title={`Regular hours worked at this site — ${REGULAR_DAY_HOURS} hours is a full day's wage; a worker split across sites is paid by the hours at each`}>
-                  Hours
+                <th style={headerStyle} title={`Regular hours worked at this site — ${REGULAR_DAY_HOURS} h is the full daily wage; fewer hours are paid pro-rata (e.g. 4 h = half day)`}>
+                  Hours (of {REGULAR_DAY_HOURS})
                 </th>
                 <th style={headerStyle} title="Daily wage from Master Data">Wage</th>
                 <th style={headerStyle} title="Technicians only — per-hour rate for OT hours 1 to 5, from Master Data">
@@ -699,9 +716,6 @@ function GroupCard({
                 </th>
                 <th style={headerStyle} title="Technicians only — per-hour rate for OT hours after the 5th, from Master Data">
                   Odd OT / hr
-                </th>
-                <th style={headerStyle} title="Half day = only regular hours are halved; OT is unaffected">
-                  Half Day
                 </th>
                 <th style={headerStyle} title="OT hours worked today — hours 1 to 5 at the Normal OT rate, every hour after at the Odd OT rate">
                   OT Hrs
@@ -742,24 +756,29 @@ function GroupCard({
                 <td>{w.worker.designation}</td>
                 {dayEnd && (
                   <>
-                <td style={{ whiteSpace: 'nowrap' }}>{shareToHours(w.share)} h</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  {!locked && canEditPay && w.transferStatus !== 'PENDING' ? (
+                    <input
+                      type="number"
+                      min={0}
+                      max={REGULAR_DAY_HOURS}
+                      step={0.5}
+                      defaultValue={rowHours(w)}
+                      key={`${w.id}-h-${w.share}-${w.halfDay}`}
+                      onBlur={(e) => {
+                        if (e.target.value !== '' && Number(e.target.value) !== rowHours(w)) onUpdateWorkerExpense(w.id, { hours: e.target.value });
+                      }}
+                      title={`Regular hours at this site — ${REGULAR_DAY_HOURS} h = full daily wage`}
+                      style={{ width: 62 }}
+                    />
+                  ) : (
+                    `${rowHours(w)} h`
+                  )}
+                </td>
                 <td>{w.wage != null ? money(w.wage) : '—'}</td>
                 {(['otNormalWage', 'otOddWage'] as const).map((field) => (
                   <td key={field}>{w.worker.category !== 'TECHNICIAN' || w[field] == null ? '—' : money(w[field]!)}</td>
                 ))}
-                <td>
-                  {!locked && canEditPay ? (
-                    <input
-                      type="checkbox"
-                      checked={w.halfDay}
-                      onChange={(e) => onUpdateWorkerExpense(w.id, { halfDay: e.target.checked })}
-                    />
-                  ) : w.halfDay ? (
-                    'Half'
-                  ) : (
-                    'Full'
-                  )}
-                </td>
                 <td>
                   {!locked && canEditPay ? (
                     <input
@@ -791,8 +810,13 @@ function GroupCard({
                         </button>
                       </>
                     )}
-                    {dayEnd && w.transferStatus !== 'PENDING' && w.share > 0 && transferTargets.length > 0 && (
-                      <SendWorkerButton share={w.share} targets={transferTargets} onSend={(toGroupId, share) => onSendWorker(w.id, toGroupId, share)} />
+                    {dayEnd && w.transferStatus !== 'PENDING' && transferTargets.length > 0 && (
+                      <SendWorkerButton
+                        hoursHere={rowHours(w)}
+                        hoursLeft={Math.max(0, Math.round((REGULAR_DAY_HOURS - (dayHoursByWorker.get(w.worker.id) ?? 0)) * 100) / 100)}
+                        targets={transferTargets}
+                        onSend={(toGroupId) => onSendWorker(w.id, toGroupId)}
+                      />
                     )}
                     {dayEnd && (
                       <button className="icon-btn" title={w.onLeave ? 'Mark present' : 'Mark on leave'} onClick={() => onToggleLeave(w.id, !w.onLeave)}>
@@ -819,7 +843,7 @@ function GroupCard({
               </td>
               <td>{d.designation}</td>
               {dayEnd && (
-                <td colSpan={7} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
+                <td colSpan={6} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
                   Paid under Drivers/Operators
                 </td>
               )}
@@ -837,7 +861,7 @@ function GroupCard({
             <tr style={{ fontWeight: 700 }}>
               <td colSpan={2}>Manpower Expense</td>
               <td>{group.workers.filter((w) => !w.onLeave && w.share > 0 && w.transferStatus !== 'PENDING').length + group.plannedDrivers.length} working</td>
-              <td colSpan={6}></td>
+              <td colSpan={5}></td>
               <td>
                 {money(
                   group.workers
@@ -871,8 +895,8 @@ function GroupCard({
       <div style={{ marginTop: 14 }}>
         <div className="meta" style={{ marginBottom: 4 }}>
           {dayEnd
-            ? 'Tools & Equipment requisition (Materials Expense — only the used quantity is costed):'
-            : 'Tools & Equipment requested:'}
+            ? 'Materials:'
+            : 'Materials requested:'}
         </div>
         {group.tools.length === 0 && (locked || !canEdit) && <span className="meta">None added.</span>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -896,7 +920,7 @@ function GroupCard({
                 }}
               >
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  {t.tool.name}
+                  {itemLabel(t.tool)}
                   {!locked && canEdit && status === 'REQUESTED' ? (
                     <input
                       type="number"
@@ -1098,10 +1122,10 @@ function AddToolForm({
             setToolId(id);
             setQty('1');
           }}
-          getLabel={(o) => `${o.name}${o.quantity != null ? ` (${remaining(o)} of ${o.quantity} available)` : ''}`}
-          getSearchText={(o) => o.name}
-          placeholder="Search or select a tool/equipment…"
-          emptyText="No tool/equipment matches that search."
+          getLabel={(o) => `${itemLabel(o)}${o.quantity != null ? ` (${remaining(o)} of ${o.quantity}${o.unit ? ' ' + o.unit : ''} available)` : ''}`}
+          getSearchText={(o) => `${o.name} ${o.specification ?? ''}`}
+          placeholder="Search or select a material…"
+          emptyText="No material matches that search."
         />
       )}
       {selected && (

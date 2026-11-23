@@ -5,10 +5,10 @@ import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
 
 /**
- * Day-end ad-hoc move: the head of the group a worker was planned at sends
- * all (or a share) of that worker's day to another group, because that's where
- * they actually worked. The worker's daily wage stays 1 in total — the sender's
- * row gives up `share`, the receiving group's new row takes it. The new row is
+ * Day-end ad-hoc move: the worker spent part of the day at another site. The
+ * sending head sets the Hours column to the hours worked at their own site;
+ * whatever is left of the 8-hour day goes to the chosen group. The worker's
+ * daily wage stays 1 in total across every site. The new row is
  * PENDING (costs nothing) until the receiving group's head accepts it, unless
  * the sender is also that head (or Admin/Director), in which case it's accepted
  * straight away.
@@ -34,13 +34,21 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     return NextResponse.json({ error: 'This move is still waiting for the receiving head to accept it.' }, { status: 409 });
   }
 
-  const { toGroupId, share } = await req.json();
+  const { toGroupId } = await req.json();
   if (!toGroupId || toGroupId === params.groupId) {
     return NextResponse.json({ error: 'Pick a different group to send the worker to.' }, { status: 400 });
   }
-  const amount = share === undefined || share === null || share === '' ? row.share : Number(share);
-  if (!(amount > 0) || amount > row.share + 1e-9) {
-    return NextResponse.json({ error: `Share must be more than 0 and at most ${Number(row.share.toFixed(3))} of a day.` }, { status: 400 });
+  const allRows = await prisma.workDistributionWorker.findMany({
+    where: { workDistributionId: params.id, workerId: row.workerId },
+    select: { share: true, halfDay: true },
+  });
+  const used = allRows.reduce((n, r) => n + r.share * (r.halfDay ? 0.5 : 1), 0);
+  const amount = Math.round((1 - used) * 10000) / 10000;
+  if (!(amount > 0)) {
+    return NextResponse.json(
+      { error: "This worker's Hours already make up the full day — lower the Hours column to the hours worked at your site first." },
+      { status: 400 }
+    );
   }
 
   const toGroup = await prisma.workDistributionGroup.findUnique({ where: { id: toGroupId } });
@@ -59,9 +67,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
   const autoAccept = toOrgNodeId ? await canUserFillNode(user, toOrgNodeId) : false;
   const count = await prisma.workDistributionWorker.count({ where: { groupId: toGroupId } });
 
-  const [, created] = await prisma.$transaction([
-    prisma.workDistributionWorker.update({ where: { id: row.id }, data: { share: Math.max(0, row.share - amount) } }),
-    prisma.workDistributionWorker.create({
+  const created = await prisma.workDistributionWorker.create({
       data: {
         groupId: toGroupId,
         workDistributionId: params.id,
@@ -74,7 +80,6 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
         transferFromGroupId: params.groupId,
         transferStatus: autoAccept ? 'ACCEPTED' : 'PENDING',
       },
-    }),
-  ]);
+  });
   return NextResponse.json(created, { status: 201 });
 }

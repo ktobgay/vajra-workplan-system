@@ -854,6 +854,9 @@ model WorkDistributionGroupTool {
 
   returned         Boolean @default(false) // store head has recorded the return; frees the stock claim
   quantityReturned Int     @default(0)
+  // How much of ToolEquipment.quantity this line has taken off the store's
+  // stock — the used quantity once the return is recorded (0 before).
+  stockDeducted    Int     @default(0)
 
   // Daily Materials Expense — pre-filled from ToolEquipment.rate when
   // requested, editable per occasion (a rented/consumable item's rate can

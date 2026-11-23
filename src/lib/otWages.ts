@@ -50,6 +50,11 @@ export function workerPay(w: PayInput): number | null {
   return w.wage * (w.halfDay ? 0.5 : 1) * (w.share ?? 1) + normal * rate.normal + odd * rate.odd;
 }
 
+/** Regular hours this row pays for (a legacy half-day row counts half). */
+export function rowHours(w: { share: number; halfDay?: boolean }) {
+  return shareToHours(w.share * (w.halfDay ? 0.5 : 1));
+}
+
 /** Fraction of the day ↔ hours, rounded to the quarter hour for display. */
 export function shareToHours(share: number) {
   return Math.round(share * REGULAR_DAY_HOURS * 4) / 4;

@@ -6,7 +6,7 @@ import { issuedQuantity, requisitionStatus, usedQuantity, type ToolRequisitionQt
 
 type RequisitionRow = ToolRequisitionQty & {
   id: string;
-  tool: { id: string; name: string; quantity: number | null; unit: string | null };
+  tool: { id: string; name: string; specification?: string | null; quantity: number | null; unit: string | null };
   group: {
     id: string;
     siteLocation: string;
@@ -176,7 +176,10 @@ function RequisitionRowView({
       <td>{formatDate(row.group.workDistribution.distributionDate)}</td>
       <td>{row.group.orgNode.name}</td>
       <td>{row.group.siteLocation || <span className="meta">—</span>}</td>
-      <td>{row.tool.name}</td>
+      <td>
+        {row.tool.name}
+        {row.tool.specification && <div className="meta">{row.tool.specification}</div>}
+      </td>
       <td>
         {row.quantityRequested}
         {unit}
@@ -270,7 +273,7 @@ function RequisitionRowView({
 function WalkInIssue({ onDone }: { onDone: () => void }) {
   const [date, setDate] = useState(toLocalISODate(new Date()));
   const [groups, setGroups] = useState<{ id: string; label: string }[]>([]);
-  const [tools, setTools] = useState<{ id: string; name: string; unit: string | null }[]>([]);
+  const [tools, setTools] = useState<{ id: string; name: string; specification?: string | null; unit: string | null }[]>([]);
   const [groupId, setGroupId] = useState('');
   const [toolId, setToolId] = useState('');
   const [qty, setQty] = useState('1');
@@ -326,7 +329,7 @@ function WalkInIssue({ onDone }: { onDone: () => void }) {
           <option value="">Tool / equipment…</option>
           {tools.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.name}
+              {t.specification ? `${t.name} — ${t.specification}` : t.name}
             </option>
           ))}
         </select>

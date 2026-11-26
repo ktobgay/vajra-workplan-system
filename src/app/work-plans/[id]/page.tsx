@@ -810,7 +810,22 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
                 onChange={(e) => api(`/api/work-plans/${plan.id}`, 'PATCH', { endTime: e.target.value })}
               />
             </div>
-            <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>Venue: {plan.venue || '—'}</p>
+            <div className="field" style={{ marginBottom: 0, flex: '1 1 220px' }}>
+              <label>Venue</label>
+              <input
+                type="text"
+                placeholder="e.g. Site office"
+                defaultValue={plan.venue || ''}
+                key={`venue-${plan.venue ?? ''}`}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v !== (plan.venue || '')) api(`/api/work-plans/${plan.id}`, 'PATCH', { venue: v || null });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+              />
+            </div>
           </div>
         ) : (
           <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>

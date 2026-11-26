@@ -481,7 +481,11 @@ model Worker {
   // row keys off this directly.
   category       ManpowerCategory?
   dietPreference DietPreference?
-  onLongLeave    Boolean           @default(false) // long-term leave, set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  onLongLeave    Boolean           @default(false) // long-term leave "until further notice", set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  // Long leave for a set period — on leave from longLeaveFrom to longLeaveTo
+  // (inclusive; no To = open-ended). See src/lib/longLeave.ts.
+  longLeaveFrom  DateTime?
+  longLeaveTo    DateTime?
   dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
   // Technicians' own OT rates (see src/lib/otWages.ts): normal = the first 5h
   // block (5–10pm), odd = each further 2h block after 10pm. Blank → falls back

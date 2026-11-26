@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getAncestorIds } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
+import { isOnLongLeave } from '@/lib/longLeave';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -39,6 +40,15 @@ export async function GET(req: Request) {
   });
   // ?date=YYYY-MM-DD — flag anyone the SOD marked Absent/Leave in that day's roll call.
   const date = parseAttendanceDate(searchParams.get('date'));
+  // onLongLeave is what applies on that day (today without a date): the
+  // "until further notice" flag or a long-leave date range covering the day.
+  // onLongLeaveSet is the stored flag itself, for editing in Master Data.
+  const leaveDay = date ?? new Date();
+  const withLeave = <T extends { onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
+    ...r,
+    onLongLeaveSet: r.onLongLeave,
+    onLongLeave: isOnLongLeave(r, leaveDay),
+  });
   if (date) {
     const { workerIds } = await unavailableForDate(date);
     // Confirmed reservations for that day: a worker booked by this unit joins
@@ -60,7 +70,7 @@ export async function GET(req: Request) {
       rows.map((r) => {
         const res = byWorker.get(r.id);
         return {
-          ...r,
+          ...withLeave(r),
           unavailable: workerIds.has(r.id),
           reservedHere: !!res && !!orgNodeId && res.id === orgNodeId,
           reservedFor: res && (!orgNodeId || res.id !== orgNodeId) ? res.name : null,
@@ -68,7 +78,7 @@ export async function GET(req: Request) {
       })
     );
   }
-  return NextResponse.json(rows);
+  return NextResponse.json(rows.map(withLeave));
 }
 
 export async function POST(req: Request) {

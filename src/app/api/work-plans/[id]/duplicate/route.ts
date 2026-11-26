@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
-import { canOpenWorkPlan } from '@/lib/org';
+import { canOpenWorkPlan, resolveNodeHeadUserId } from '@/lib/org';
 
 /**
  * Most days the work is unfinished and simply carries into the next day
@@ -87,6 +87,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     });
   }
 
+  // "Filled by" on the copy is the unit's head (whoever originally filled it
+  // for an entry with no unit) — not whoever clicked Duplicate.
+  const headCache = new Map<string, string | null>();
+  const headOf = async (orgNodeId: string | null) => {
+    if (!orgNodeId) return null;
+    if (!headCache.has(orgNodeId)) headCache.set(orgNodeId, await resolveNodeHeadUserId(orgNodeId));
+    return headCache.get(orgNodeId)!;
+  };
+
   const entryIdMap = new Map<string, string>();
   for (const e of source.entries.filter((x) => !keep || keep.has(x.id))) {
     const newEntry = await prisma.sectionEntry.create({
@@ -100,7 +109,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         discussionPoints: e.discussionPoints,
         manpowerLines: e.manpowerLines,
         actionResponsible: e.actionResponsible,
-        createdByUserId: userId,
+        createdByUserId: (await headOf(e.orgNodeId)) ?? e.createdByUserId ?? userId,
         items: { create: e.items.map((it) => ({ order: it.order, text: it.text, manpowerLines: it.manpowerLines })) },
       },
     });
@@ -129,7 +138,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           drivers: { create: g.drivers.map((d, i) => ({ driverVehicleId: d.driverVehicleId, order: i })) },
           remarks: g.remarks,
           sourceEntryId: g.sourceEntryId ? entryIdMap.get(g.sourceEntryId) || null : null,
-          createdByUserId: userId,
+          createdByUserId: (await headOf(g.orgNodeId)) ?? g.createdByUserId ?? userId,
         },
       });
       // Ad-hoc moves belong to that one day — only the original plan carries over.

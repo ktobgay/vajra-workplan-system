@@ -129,7 +129,18 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
   let slNo = 0;
   const groupRowsHtml = groupClusters
     .map((cluster) => {
-      const allWorkers = cluster.flatMap((g) => g.workers.map((w) => ({ ...w, group: g })));
+      // Workers of the same designation print together (designations in the
+      // order they first appear, workers in their own order within each).
+      const listed = cluster.flatMap((g) => g.workers.map((w) => ({ ...w, group: g })));
+      const designationOrder = new Map<string, number>();
+      for (const w of listed) {
+        const k = (w.worker.designation || '').trim().toLowerCase();
+        if (!designationOrder.has(k)) designationOrder.set(k, designationOrder.size);
+      }
+      const allWorkers = listed
+        .map((w, i) => ({ w, i, k: designationOrder.get((w.worker.designation || '').trim().toLowerCase())! }))
+        .sort((a, b) => a.k - b.k || a.i - b.i)
+        .map((x) => x.w);
       const workerCount = allWorkers.length || 1;
       // driverLabel() already HTML-escapes its own output — join these
       // directly rather than through bulletList() (which would escape a

@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { isSodOnDate, getSodGroupForDate } from '@/lib/sod';
 import { parseAttendanceDate } from '@/lib/dailyAttendance';
+import { isOnLongLeave } from '@/lib/longLeave';
 
 const STATUSES = ['PRESENT', 'ABSENT', 'LEAVE'] as const;
 
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
     id: w.id,
     name: w.name,
     detail: w.designation,
-    longLeave: w.onLongLeave,
+    longLeave: isOnLongLeave(w, date),
     status: st(byWorker.get(w.id)),
   });
 

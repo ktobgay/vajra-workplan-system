@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { parseLeaveDate } from '@/lib/longLeave';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -23,6 +24,15 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
     if (body[key] !== undefined) data[key] = body[key];
   if (body.category !== undefined) data.category = body.category || null;
+  // Long leave for a period: From required, To optional (open-ended).
+  if (body.longLeaveFrom !== undefined || body.longLeaveTo !== undefined) {
+    const from = body.longLeaveFrom !== undefined ? parseLeaveDate(body.longLeaveFrom) : row.longLeaveFrom;
+    const to = body.longLeaveTo !== undefined ? parseLeaveDate(body.longLeaveTo) : row.longLeaveTo;
+    if (to && !from) return NextResponse.json({ error: 'Set the long leave start date first.' }, { status: 400 });
+    if (from && to && to < from) return NextResponse.json({ error: 'Long leave end date is before the start date.' }, { status: 400 });
+    data.longLeaveFrom = from;
+    data.longLeaveTo = from ? to : null;
+  }
   if (body.dailyWage !== undefined) {
     data.dailyWage = body.dailyWage === '' || body.dailyWage === null ? null : Number(body.dailyWage);
   }

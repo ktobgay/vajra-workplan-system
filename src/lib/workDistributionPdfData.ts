@@ -3,6 +3,7 @@ import { STANDING_ASSIGNMENT_GROUPS } from './standingWorkAssignments';
 import { plannedDriversByGroup } from './plannedDrivers';
 import { workDescriptionWithPurposes } from './requisitionPurpose';
 import { unavailableForDate } from './dailyAttendance';
+import { isOnLongLeave } from './longLeave';
 
 /** A Work Distribution shaped for the roster PDF, or null if it doesn't exist. */
 export async function getWorkDistributionForPdf(id: string) {
@@ -53,7 +54,9 @@ export async function getWorkDistributionForPdf(id: string) {
         : g.remarks,
       topicId: g.sourceEntry?.topicId ?? null,
       workers: [
-        ...g.workers.filter((w) => w.share > 0 && w.transferStatus !== 'PENDING'),
+        ...g.workers
+          .filter((w) => w.share > 0 && w.transferStatus !== 'PENDING')
+          .map((w) => ({ ...w, worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) } })),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,
           worker: { name: d.name, designation: d.designation, dietPreference: null, onLongLeave: false },
@@ -68,7 +71,7 @@ export async function getWorkDistributionForPdf(id: string) {
   // Anyone the SOD marked Absent/Leave that morning prints like long leave (red, last).
   const { workerIds: absentIds } = await unavailableForDate(new Date(dist.distributionDate.toISOString().slice(0, 10)));
   const allWorkers = (await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] })).map((w) =>
-    absentIds.has(w.id) ? { ...w, onLongLeave: true } : w
+    absentIds.has(w.id) ? { ...w, onLongLeave: true } : { ...w, onLongLeave: isOnLongLeave(w, dist.distributionDate) }
   );
 
   // Standing-duty workers (kitchen, drivers, VCSC-1 transfer, RV-JV project…)

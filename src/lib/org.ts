@@ -87,6 +87,20 @@ async function isHeadOfNode(userId: string, orgNodeId: string): Promise<boolean>
 }
 
 /**
+ * The user responsible for a unit: its first head, or — when it has none —
+ * the first head of the nearest ancestor that has one. Null if nobody heads it.
+ */
+export async function resolveNodeHeadUserId(orgNodeId: string): Promise<string | null> {
+  let current = await prisma.orgNode.findUnique({ where: { id: orgNodeId }, include: { heads: { orderBy: { id: 'asc' } } } });
+  while (current) {
+    if (current.heads.length > 0) return current.heads[0].userId;
+    if (!current.parentId) return null;
+    current = await prisma.orgNode.findUnique({ where: { id: current.parentId }, include: { heads: { orderBy: { id: 'asc' } } } });
+  }
+  return null;
+}
+
+/**
  * Can this user fill the Daily Work Distribution entry for orgNodeId?
  * True if: they are ADMIN/DIRECTOR, OR they are one of the heads of that
  * exact node, OR they are one of the heads of an ancestor node that has no

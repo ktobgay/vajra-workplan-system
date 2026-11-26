@@ -16,7 +16,10 @@ type WorkerRow = {
   designation: string;
   category: ManpowerCategory | null;
   dietPreference: 'VEG' | 'NON_VEG' | null;
-  onLongLeave: boolean;
+  onLongLeave: boolean; // on long leave today (flag or date range)
+  onLongLeaveSet?: boolean; // the "until further notice" flag itself
+  longLeaveFrom?: string | null;
+  longLeaveTo?: string | null;
   dailyWage: number | null;
   otNormalWage: number | null;
   otOddWage: number | null;
@@ -351,6 +354,79 @@ function EditableRow({ children, className, ...rest }: React.HTMLAttributes<HTML
         {children}
       </tr>
     </RowEditContext.Provider>
+  );
+}
+
+const fmtLeaveDay = (iso: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+
+// Long leave: No / Yes (until further notice) / For a period (From – To).
+// A period applies on its own — the worker shows as on leave only between
+// those dates, with no need to switch it on and off.
+function LongLeaveCell({ row, api }: { row: WorkerRow; api: (url: string, method: string, body?: any) => Promise<any> }) {
+  const rowEdit = useContext(RowEditContext);
+  const stored: 'no' | 'yes' | 'period' = row.longLeaveFrom ? 'period' : row.onLongLeaveSet ?? row.onLongLeave ? 'yes' : 'no';
+  const [mode, setMode] = useState(stored);
+  useEffect(() => setMode(stored), [stored]);
+  const from = row.longLeaveFrom?.slice(0, 10) ?? '';
+  const to = row.longLeaveTo?.slice(0, 10) ?? '';
+  const url = `/api/workers/${row.id}`;
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (!rowEdit?.editing) {
+    if (stored === 'no') return <span className="meta">No</span>;
+    if (stored === 'yes') return <span>Yes</span>;
+    const state = from > today ? 'upcoming' : to && to < today ? 'ended' : 'on leave';
+    return (
+      <span style={{ whiteSpace: 'nowrap' }}>
+        {fmtLeaveDay(from)} – {to ? fmtLeaveDay(to) : 'no end date'}
+        <span className="meta" style={{ display: 'block' }}>
+          {state}
+        </span>
+      </span>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 150 }}>
+      <select
+        value={mode}
+        onChange={(e) => {
+          const m = e.target.value as typeof mode;
+          setMode(m);
+          if (m === 'no') api(url, 'PATCH', { onLongLeave: false, longLeaveFrom: null, longLeaveTo: null });
+          if (m === 'yes') api(url, 'PATCH', { onLongLeave: true, longLeaveFrom: null, longLeaveTo: null });
+        }}
+      >
+        <option value="no">No</option>
+        <option value="yes">Yes (until further notice)</option>
+        <option value="period">For a period…</option>
+      </select>
+      {mode === 'period' && (
+        <>
+          <label className="meta" style={{ margin: 0 }}>
+            From
+            <input
+              type="date"
+              defaultValue={from}
+              key={`f-${from}`}
+              onChange={(e) => e.target.value && api(url, 'PATCH', { onLongLeave: false, longLeaveFrom: e.target.value })}
+            />
+          </label>
+          <label className="meta" style={{ margin: 0 }}>
+            To (blank = no end date)
+            <input
+              type="date"
+              defaultValue={to}
+              key={`t-${to}`}
+              min={from || undefined}
+              disabled={!from}
+              onChange={(e) => api(url, 'PATCH', { longLeaveTo: e.target.value || null })}
+            />
+          </label>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -1033,14 +1109,7 @@ function WorkerTab({
                 </td>
               ))}
               <td>
-                <select
-                  value={r.onLongLeave ? 'yes' : 'no'}
-                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { onLongLeave: e.target.value === 'yes' })}
-                  style={{ width: 75 }}
-                >
-                  <option value="no">No</option>
-                  <option value="yes">Yes</option>
-                </select>
+                <LongLeaveCell row={r} api={api} />
               </td>
               <td>
                 <RowActions

@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { unavailableForDate } from '@/lib/dailyAttendance';
 import { dayFromISO, myNodeIds, ownerNodesByDesignation } from '@/lib/workerOwnership';
+import { isOnLongLeave } from '@/lib/longLeave';
 
 /**
  * GET ?date=YYYY-MM-DD — the workers under me (by their unit, from Master
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
   if (!date) return NextResponse.json({ error: 'date (YYYY-MM-DD) is required' }, { status: 400 });
 
   const [workers, owners, mine, unavailable, assignedRows, reservations, nodes] = await Promise.all([
-    prisma.worker.findMany({ where: { active: true }, orderBy: { order: 'asc' }, select: { id: true, name: true, designation: true, onLongLeave: true } }),
+    prisma.worker.findMany({ where: { active: true }, orderBy: { order: 'asc' }, select: { id: true, name: true, designation: true, onLongLeave: true, longLeaveFrom: true, longLeaveTo: true } }),
     ownerNodesByDesignation(),
     myNodeIds(userId, role),
     unavailableForDate(date),
@@ -59,7 +60,7 @@ export async function GET(req: Request) {
     g.total++;
     groups.set(key, g);
 
-    if (w.onLongLeave || unavailable.workerIds.has(w.id) || onLeaveToday.has(w.id)) {
+    if (isOnLongLeave(w, date) || unavailable.workerIds.has(w.id) || onLeaveToday.has(w.id)) {
       away++;
       continue;
     }

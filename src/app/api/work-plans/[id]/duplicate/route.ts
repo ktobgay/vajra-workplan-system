@@ -57,9 +57,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     data: {
       projectName: source.projectName,
       meetingDate: resolvedDate,
-      startTime: source.startTime,
-      endTime: source.endTime,
-      venue: source.venue,
+      // Start/End Time and Venue are that day's meeting details — left blank
+      // on the copy for Admin/Director to fill in fresh.
     },
   });
 

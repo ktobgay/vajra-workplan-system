@@ -518,6 +518,8 @@ model DriverVehicle {
   // Worker no longer carries its own isDriver flag (removed: this list was
   // the intended single source of truth for drivers/operators all along).
   dailyWage          Float?
+  otNormalWage       Float? // per hour, OT hours 1–5 (day-end, when named as labour in a group)
+  otOddWage          Float? // per hour, OT hours after the 5th
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)
@@ -526,6 +528,7 @@ model DriverVehicle {
 
   distributionGroups WorkDistributionGroup[]
   groupDrivers       WorkDistributionGroupDriver[]
+  dayEntries         WorkDistributionDriverDay[]
   engagementRecords  VehicleEngagementRecord[]
   maintenanceRecords MaintenanceRecord[]
   requisitions       ManpowerRequisition[]
@@ -778,6 +781,7 @@ model WorkDistributionGroup {
 
   workers WorkDistributionWorker[]
   tools   WorkDistributionGroupTool[]
+  driverDays WorkDistributionDriverDay[]
 
   @@map("work_distribution_groups")
 }
@@ -936,6 +940,23 @@ model WorkDistributionGroupDriver {
 
   @@unique([groupId, driverVehicleId])
   @@map("work_distribution_group_drivers")
+}
+
+// Day-end Regular Hours / OT Hrs for a driver named as labour in a group's
+// Work Plan entry (see src/lib/plannedDrivers.ts). No row = 8 h, no OT.
+model WorkDistributionDriverDay {
+  id                 String                @id @default(cuid())
+  workDistributionId String
+  groupId            String
+  group              WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  driverVehicleId    String
+  driverVehicle      DriverVehicle         @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
+  hours              Float                 @default(8)
+  otHours            Float?
+
+  @@unique([groupId, driverVehicleId])
+  @@index([workDistributionId])
+  @@map("work_distribution_driver_days")
 }
 
 // A head books a worker for a coming day. Booking one of your own unit's

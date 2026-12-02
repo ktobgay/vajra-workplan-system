@@ -32,6 +32,8 @@ type DriverRow = {
   vehicleNumberPlate: string | null;
   rate: number | null;
   dailyWage: number | null;
+  otNormalWage?: number | null;
+  otOddWage?: number | null;
   active: boolean;
 };
 
@@ -1225,7 +1227,9 @@ function DriverTab({
             <th>Vehicle</th>
             <th>Number Plate</th>
             <th title="Fixed hire rate — pre-fills onto Vehicle Engagement records">Rate</th>
-            <th title="This driver/operator's own salary — feeds the Daily Work Report's Drivers/Operators PIU row">Daily Wage</th>
+            <th title="This driver/operator's own salary — costed in a Work Distribution group when named as labour there, otherwise in the Daily Work Report's Drivers/Operators PIU row">Daily Wage</th>
+            <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
+            <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
             <th></th>
           </tr>
         </thead>
@@ -1262,6 +1266,11 @@ function DriverTab({
               <td>
                 <EditableNumber value={r.dailyWage} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { dailyWage: v })} />
               </td>
+              {(['otNormalWage', 'otOddWage'] as const).map((field) => (
+                <td key={field}>
+                  <EditableNumber value={r[field] ?? null} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { [field]: v })} />
+                </td>
+              ))}
               <td>
                 <RowActions
                   id={r.id}
@@ -1274,7 +1283,7 @@ function DriverTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={7} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
               </td>
             </tr>

@@ -2,6 +2,7 @@ import { prisma } from './prisma';
 import { workerPay } from './otWages';
 import { getOrgTree } from './org';
 import { toolCost, type ToolRequisitionQty } from './toolRequisition';
+import { driverAsPayRow, plannedDriversByGroup } from './plannedDrivers';
 
 // ---------------------------------------------------------------------------
 // Weekly Expense Statement / Dashboard — aggregates the Daily Manpower &
@@ -81,16 +82,31 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true, share: true, transferStatus: true } },
+          workers: {
+            select: {
+              onLeave: true,
+              wage: true,
+              otNormalWage: true,
+              otOddWage: true,
+              otHours: true,
+              halfDay: true,
+              share: true,
+              transferStatus: true,
+              worker: { select: { name: true } },
+            },
+          },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
-            select: { topic: true, discussionPoints: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
+            select: { topic: true, discussionPoints: true, manpowerLines: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
           },
         },
       },
     },
   });
-  return dists.flatMap((d) => d.groups) as any;
+  const groups = dists.flatMap((d) => d.groups);
+  // Drivers named as labour in a group's Work Plan entry are costed there too.
+  const planned = await plannedDriversByGroup(groups);
+  return groups.map((g) => ({ ...g, workers: [...g.workers, ...(planned.get(g.id) ?? []).map(driverAsPayRow)] })) as any;
 }
 
 /** Ids of the given nodes and everything beneath them. */

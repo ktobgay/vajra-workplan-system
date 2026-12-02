@@ -85,7 +85,16 @@ type Group = {
   driverRequests: { id: string; driverVehicleId: string | null; manpowerLabel: string }[];
   // Drivers Mechanical named as labour in the Work Plan — filled in from the
   // plan automatically (not Workers, not editable here, no wage/OT).
-  plannedDrivers: { id: string; name: string; designation: string }[];
+  plannedDrivers: {
+    id: string;
+    name: string;
+    designation: string;
+    hours: number;
+    otHours: number | null;
+    wage: number | null;
+    otNormalWage: number | null;
+    otOddWage: number | null;
+  }[];
 };
 
 type Dist = {
@@ -117,6 +126,11 @@ function money(n: number) {
 /** "Item name — specification", so same-name items with different specs can be told apart. */
 function itemLabel(t: { name: string; specification?: string | null }) {
   return t.specification ? `${t.name} — ${t.specification}` : t.name;
+}
+
+/** A driver named as labour, in the shape the worker pay rule takes. */
+function driverPayInput(d: { hours: number; otHours: number | null; wage: number | null; otNormalWage: number | null; otOddWage: number | null }) {
+  return { wage: d.wage, otNormalWage: d.otNormalWage, otOddWage: d.otOddWage, otHours: d.otHours, halfDay: false, share: d.hours / REGULAR_DAY_HOURS };
 }
 
 function workerExpenseAmount(w: GroupWorker): number | null {
@@ -480,6 +494,9 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             onUpdateWorkerExpense={(rowId, data) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', data)
             }
+            onUpdateDriverDay={(driverVehicleId, data) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/drivers/${driverVehicleId}/day`, 'PATCH', data)
+            }
             onAddTool={(toolId, quantityRequested) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityRequested })
             }
@@ -595,6 +612,7 @@ function GroupCard({
   onToggleLeave,
   onRemoveWorker,
   onUpdateWorkerExpense,
+  onUpdateDriverDay,
   onAddTool,
   onRemoveTool,
   onUpdateToolQuantity,
@@ -626,6 +644,7 @@ function GroupCard({
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
   onUpdateWorkerExpense: (rowId: string, data: { otHours?: string; hours?: string }) => void;
+  onUpdateDriverDay: (driverVehicleId: string, data: { otHours?: string; hours?: string }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -708,7 +727,7 @@ function GroupCard({
             {dayEnd && (
               <>
                 <th style={headerStyle} title={`Regular hours worked at this site — ${REGULAR_DAY_HOURS} h is the full daily wage; fewer hours are paid pro-rata (e.g. 4 h = half day)`}>
-                  Hours (of {REGULAR_DAY_HOURS})
+                  Regular Hours
                 </th>
                 <th style={headerStyle} title="Daily wage from Master Data">Wage</th>
                 <th style={headerStyle} title="Technicians only — per-hour rate for OT hours 1 to 5, from Master Data">
@@ -843,9 +862,48 @@ function GroupCard({
               </td>
               <td>{d.designation}</td>
               {dayEnd && (
-                <td colSpan={6} className="meta" title="Drivers are paid under the Daily Work Report's PIU Drivers/Operators row">
-                  Paid under Drivers/Operators
-                </td>
+                <>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {!locked && canEdit ? (
+                      <input
+                        type="number"
+                        min={0}
+                        max={REGULAR_DAY_HOURS}
+                        step={0.5}
+                        defaultValue={d.hours}
+                        key={`${d.id}-h-${d.hours}`}
+                        onBlur={(e) => {
+                          if (e.target.value !== '' && Number(e.target.value) !== d.hours) onUpdateDriverDay(d.id, { hours: e.target.value });
+                        }}
+                        title={`Regular hours — ${REGULAR_DAY_HOURS} h = full daily wage`}
+                        style={{ width: 62 }}
+                      />
+                    ) : (
+                      `${d.hours} h`
+                    )}
+                  </td>
+                  <td>{d.wage != null ? money(d.wage) : '—'}</td>
+                  <td>{d.otNormalWage != null ? money(d.otNormalWage) : '—'}</td>
+                  <td>{d.otOddWage != null ? money(d.otOddWage) : '—'}</td>
+                  <td>
+                    {!locked && canEdit ? (
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        defaultValue={d.otHours ?? ''}
+                        key={`${d.id}-ot-${d.otHours}`}
+                        onBlur={(e) => {
+                          if (e.target.value !== String(d.otHours ?? '')) onUpdateDriverDay(d.id, { otHours: e.target.value });
+                        }}
+                        style={{ width: 65 }}
+                      />
+                    ) : (
+                      d.otHours ?? 0
+                    )}
+                  </td>
+                  <td>{(() => { const a = workerPay(driverPayInput(d)); return a != null ? money(a) : '—'; })()}</td>
+                </>
               )}
               {!locked && canEdit && <td></td>}
             </tr>
@@ -866,7 +924,8 @@ function GroupCard({
                 {money(
                   group.workers
                     .filter((w) => !w.onLeave)
-                    .reduce((sum, w) => sum + (workerExpenseAmount(w) ?? 0), 0)
+                    .reduce((sum, w) => sum + (workerExpenseAmount(w) ?? 0), 0) +
+                    group.plannedDrivers.reduce((sum, d) => sum + (workerPay(driverPayInput(d)) ?? 0), 0)
                 )}
               </td>
               {!locked && canEdit && <td></td>}

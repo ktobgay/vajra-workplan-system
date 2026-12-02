@@ -7,6 +7,7 @@ import { currentSite, prisma } from '@/lib/prisma';
 import { siteLogoTone } from '@/lib/sites';
 import { buildDailyWorkReportHtml } from '@/lib/pdf-template-daily-report';
 import { launchPdfBrowser } from '@/lib/pdfBrowser';
+import { driverAsPayRow, plannedDriversByGroup } from '@/lib/plannedDrivers';
 
 // Section B row order matches the original template's fixed layout.
 // Director/Engineers/Admin-Finance-CSS-Store are User-only (office/PIU
@@ -43,6 +44,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               topic: true,
               linkedTopic: { select: { name: true } },
               discussionPoints: true,
+              manpowerLines: true,
               orgNode: { select: { name: true } },
             },
           },
@@ -80,6 +82,11 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     } as any;
   }
 
+  // Drivers named as labour in a group are costed in that group (their
+  // day-end hours/OT) — and so left out of the PIU Drivers/Operators row.
+  const plannedDrivers = await plannedDriversByGroup(dist.groups as any);
+  const driversCostedInGroups = new Set(Array.from(plannedDrivers.values()).flatMap((l) => l.map((d) => d.id)));
+
   // Site location & remarks always reflect the current Agenda 2 entry.
   dist.groups = dist.groups.map((g) => {
     const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
@@ -87,6 +94,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       ...g,
       siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
       remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
+      workers: [...g.workers, ...(plannedDrivers.get(g.id) ?? []).map(driverAsPayRow)],
     };
   }) as any;
 
@@ -108,7 +116,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // Section B (PIU Expenditure).
   const piuUsers = await prisma.user.findMany({ where: { active: true, piuRole: { not: null } } });
   const technicianWorkers = await prisma.worker.findMany({ where: { active: true, category: 'TECHNICIAN' } });
-  const driverOperatorList = await prisma.driverVehicle.findMany({ where: { active: true } });
+  const driverOperatorList = (await prisma.driverVehicle.findMany({ where: { active: true } })).filter((d) => !driversCostedInGroups.has(d.id));
   const driverOperatorUsers = piuUsers.filter((u) => u.piuRole === 'DRIVER_OPERATOR');
 
   const missingPiuSalaryNames: string[] = [];

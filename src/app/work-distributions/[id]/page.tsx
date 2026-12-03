@@ -10,7 +10,7 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
-import { REGULAR_DAY_HOURS, rowHours, shareToHours, workerPay } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, ojtRatePer5h, rowHours, shareToHours, workerPay } from '@/lib/otWages';
 import SendWorkerButton from '@/components/SendWorkerButton';
 import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
@@ -49,7 +49,7 @@ type GroupWorker = {
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
-  worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | null };
+  worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | 'OJT' | null };
   // Ad-hoc day-end move: this row's fraction of the worker's single daily wage,
   // where it came from, and whether the receiving head has accepted it yet.
   share: number;
@@ -793,9 +793,15 @@ function GroupCard({
                   )}
                 </td>
                 <td>{w.wage != null ? money(w.wage) : '—'}</td>
-                {(['otNormalWage', 'otOddWage'] as const).map((field) => (
-                  <td key={field}>{w.worker.category !== 'TECHNICIAN' || w[field] == null ? '—' : money(w[field]!)}</td>
-                ))}
+                {w.worker.category === 'OJT' ? (
+                  <td colSpan={2} title="OJT: one OT rate for 5 OT hours, pro-rata for other hours">
+                    {w.otNormalWage != null ? `${money(ojtRatePer5h(w.otNormalWage)!)} per 5 h` : '—'}
+                  </td>
+                ) : (
+                  (['otNormalWage', 'otOddWage'] as const).map((field) => (
+                    <td key={field}>{w.worker.category !== 'TECHNICIAN' || w[field] == null ? '—' : money(w[field]!)}</td>
+                  ))
+                )}
                 <td>
                   {!locked && canEditPay ? (
                     <input

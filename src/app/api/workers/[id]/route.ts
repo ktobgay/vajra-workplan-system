@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { parseLeaveDate } from '@/lib/longLeave';
+import { ojtRatesFrom5h } from '@/lib/otWages';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -17,8 +18,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
 
   const body = await req.json();
-  if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW') {
-    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
+  if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW' && body.category !== 'OJT') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, or null' }, { status: 400 });
   }
   const data: Record<string, any> = {};
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
@@ -39,6 +40,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   for (const key of ['otNormalWage', 'otOddWage'] as const) {
     if (body[key] !== undefined) data[key] = body[key] === '' || body[key] === null ? null : Number(body[key]);
+  }
+  // OJT: one OT rate for 5 OT hours, kept as a per-hour rate.
+  if (body.otRatePer5h !== undefined) {
+    Object.assign(data, ojtRatesFrom5h(body.otRatePer5h === '' || body.otRatePer5h === null ? null : Number(body.otRatePer5h)));
+  }
+  // Moving into or out of OJT changes what the OT rates mean — clear them so
+  // they're entered again for the new category.
+  if (data.category !== undefined && data.category !== row.category && (data.category === 'OJT' || row.category === 'OJT')) {
+    data.otNormalWage = null;
+    data.otOddWage = null;
   }
 
   const updated = await prisma.worker.update({ where: { id: params.id }, data });

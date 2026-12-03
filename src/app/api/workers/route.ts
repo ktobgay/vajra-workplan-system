@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { getAncestorIds } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 import { isOnLongLeave } from '@/lib/longLeave';
+import { ojtRatesFrom5h } from '@/lib/otWages';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -85,12 +86,13 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, category } = await req.json();
+  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category } = await req.json();
   const num = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
-  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW') {
-    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, or null' }, { status: 400 });
+  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW' && category !== 'OJT') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, or null' }, { status: 400 });
   }
+  const ojt = category === 'OJT' ? ojtRatesFrom5h(num(otRatePer5h)) : null;
 
   const role = (session.user as any).role;
   if (role !== 'ADMIN' && role !== 'DIRECTOR') {
@@ -106,8 +108,8 @@ export async function POST(req: Request) {
       category: category || null,
       dietPreference: dietPreference === 'VEG' || dietPreference === 'NON_VEG' ? dietPreference : null,
       dailyWage: num(dailyWage),
-      otNormalWage: num(otNormalWage),
-      otOddWage: num(otOddWage),
+      otNormalWage: ojt ? ojt.otNormalWage : num(otNormalWage),
+      otOddWage: ojt ? ojt.otOddWage : num(otOddWage),
       order: count,
     },
   });

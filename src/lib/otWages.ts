@@ -4,6 +4,21 @@ export const REGULAR_DAY_HOURS = 8;
 /** Overtime hours 1–5 are "normal" OT; every hour after the 5th is "odd" OT. */
 export const NORMAL_OT_HOURS = 5;
 
+/**
+ * OJT trainees get one OT rate for 5 OT hours, pro-rata for any other number
+ * of hours. Stored as the same per-hour rate for normal and odd OT hours, so
+ * the usual pay rule (workerPay) gives otHours × rate ÷ 5.
+ */
+export function ojtRatesFrom5h(ratePer5h: number | null) {
+  const perHour = ratePer5h == null ? null : Math.round((ratePer5h / NORMAL_OT_HOURS) * 10000) / 10000;
+  return { otNormalWage: perHour, otOddWage: perHour };
+}
+
+/** The OJT "OT rate for 5 hours" from its stored per-hour rate. */
+export function ojtRatePer5h(perHour: number | null | undefined) {
+  return perHour == null ? null : Math.round(perHour * NORMAL_OT_HOURS * 100) / 100;
+}
+
 export function otHoursSplit(hours: number | null | undefined): { normal: number; odd: number } {
   const h = Math.max(0, hours ?? 0);
   return { normal: Math.min(h, NORMAL_OT_HOURS), odd: Math.max(0, h - NORMAL_OT_HOURS) };

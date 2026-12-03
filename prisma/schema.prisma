@@ -388,6 +388,7 @@ model Topic {
 enum ManpowerCategory {
   TECHNICIAN
   MSW
+  OJT // on-the-job trainee: one OT rate for every 5 OT hours (stored per hour — see src/lib/otWages.ts ojtRatesFrom5h)
 }
 
 model ManpowerType {

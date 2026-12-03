@@ -3,8 +3,9 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
+import { ojtRatePer5h } from '@/lib/otWages';
 
-type ManpowerCategory = 'TECHNICIAN' | 'MSW';
+type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT';
 type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
 type FlatOrgNode = { id: string; name: string; type: string; depth: number };
 type ProjectRow = { id: string; name: string; active: boolean };
@@ -918,7 +919,7 @@ function WorkerTab({
   const filteredRows = rows
     .filter((r) => {
       if (categoryFilter === 'NONE' && r.category !== null) return false;
-      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW') {
+      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT') {
         if (r.category !== categoryFilter) return false;
       }
       if (!search.trim()) return true;
@@ -955,6 +956,7 @@ function WorkerTab({
             <option value="">Category: —</option>
             <option value="TECHNICIAN">Technician</option>
             <option value="MSW">MSW</option>
+            <option value="OJT">OJT</option>
           </select>
           <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
             <option value="">Diet: not specified</option>
@@ -986,6 +988,16 @@ function WorkerTab({
               />
             </>
           )}
+          {category === 'OJT' && (
+            <input
+              type="number"
+              placeholder="OT rate for 5 hrs"
+              value={otNormalWage}
+              onChange={(e) => setOtNormalWage(e.target.value)}
+              title="OJT: one OT rate for 5 OT hours (pro-rata for other hours)"
+              style={{ width: 130 }}
+            />
+          )}
           <button
             className="btn btn-primary"
             type="button"
@@ -1002,6 +1014,7 @@ function WorkerTab({
                 dailyWage: dailyWage === '' ? null : Number(dailyWage),
                 otNormalWage: isTech && otNormalWage !== '' ? Number(otNormalWage) : null,
                 otOddWage: isTech && otOddWage !== '' ? Number(otOddWage) : null,
+                ...(category === 'OJT' ? { otRatePer5h: otNormalWage === '' ? null : Number(otNormalWage) } : {}),
               });
               if (r) {
                 setName('');
@@ -1031,6 +1044,7 @@ function WorkerTab({
             <option value="">All categories</option>
             <option value="TECHNICIAN">Technicians only</option>
             <option value="MSW">MSW only</option>
+            <option value="OJT">OJT only</option>
             <option value="NONE">Uncategorized only</option>
           </select>
         </div>
@@ -1081,6 +1095,7 @@ function WorkerTab({
                   <option value="">—</option>
                   <option value="TECHNICIAN">Technician</option>
                   <option value="MSW">MSW</option>
+                  <option value="OJT">OJT</option>
                 </select>
               </td>
               <td>
@@ -1097,15 +1112,27 @@ function WorkerTab({
               <td>
                 <EditableNumber value={r.dailyWage} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { dailyWage: v })} />
               </td>
-              {(['otNormalWage', 'otOddWage'] as const).map((field) => (
-                <td key={field}>
-                  {r.category === 'TECHNICIAN' ? (
-                    <EditableNumber value={r[field]} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { [field]: v })} />
-                  ) : (
-                    '—'
-                  )}
+              {r.category === 'OJT' ? (
+                <td colSpan={2} title="OJT: one OT rate for 5 OT hours (pro-rata for other hours)">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <EditableNumber
+                      value={ojtRatePer5h(r.otNormalWage)}
+                      onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { otRatePer5h: v })}
+                    />
+                    <span className="meta">per 5 h</span>
+                  </span>
                 </td>
-              ))}
+              ) : (
+                (['otNormalWage', 'otOddWage'] as const).map((field) => (
+                  <td key={field}>
+                    {r.category === 'TECHNICIAN' ? (
+                      <EditableNumber value={r[field]} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { [field]: v })} />
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                ))
+              )}
               <td>
                 <LongLeaveCell row={r} api={api} />
               </td>

@@ -10,6 +10,7 @@ type Data = {
   sods: string[];
   management: Person[];
   msw: Person[];
+  ojt: Person[];
   technicians: Person[];
   otherWorkers: Person[];
   drivers: Person[];
@@ -22,10 +23,11 @@ const OPTIONS: { value: Status; label: string; color: string }[] = [
   { value: 'LEAVE', label: 'Leave', color: '#c77d0a' },
 ];
 
-const SECTIONS: { key: 'management' | 'technicians' | 'msw' | 'drivers' | 'otherWorkers'; title: string; kind: Kind }[] = [
+const SECTIONS: { key: 'management' | 'technicians' | 'msw' | 'ojt' | 'drivers' | 'otherWorkers'; title: string; kind: Kind }[] = [
   { key: 'management', title: 'Management', kind: 'USER' },
   { key: 'technicians', title: 'Technicians', kind: 'WORKER' },
   { key: 'msw', title: 'MSW', kind: 'WORKER' },
+  { key: 'ojt', title: 'OJT', kind: 'WORKER' },
   { key: 'drivers', title: 'Drivers & Operators', kind: 'DRIVER' },
   { key: 'otherWorkers', title: 'Other Workers', kind: 'WORKER' },
 ];

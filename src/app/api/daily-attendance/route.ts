@@ -45,6 +45,7 @@ export async function GET(req: Request) {
     management: users.map((u) => ({ id: u.id, name: u.name, detail: u.designation, longLeave: false, status: st(byUser.get(u.id)) })),
     technicians: workers.filter((w) => w.category === 'TECHNICIAN').map(workerRow),
     msw: workers.filter((w) => w.category === 'MSW').map(workerRow),
+    ojt: workers.filter((w) => w.category === 'OJT').map(workerRow),
     otherWorkers: workers.filter((w) => !w.category).map(workerRow),
     drivers: drivers.map((d) => ({
       id: d.id,

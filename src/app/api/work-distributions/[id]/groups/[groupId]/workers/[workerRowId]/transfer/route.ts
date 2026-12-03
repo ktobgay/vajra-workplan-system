@@ -34,7 +34,14 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     return NextResponse.json({ error: 'This move is still waiting for the receiving head to accept it.' }, { status: 409 });
   }
 
-  const { toGroupId } = await req.json();
+  const body = await req.json();
+  const { toGroupId } = body;
+  // OT at the other site: optional OT hours the sender already knows (the
+  // receiving head can enter or correct them too).
+  const otHours = body.otHours === undefined || body.otHours === null || body.otHours === '' ? null : Number(body.otHours);
+  if (otHours != null && (!Number.isFinite(otHours) || otHours < 0)) {
+    return NextResponse.json({ error: 'OT hours must be 0 or more.' }, { status: 400 });
+  }
   if (!toGroupId || toGroupId === params.groupId) {
     return NextResponse.json({ error: 'Pick a different group to send the worker to.' }, { status: 400 });
   }
@@ -43,13 +50,9 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     select: { share: true, halfDay: true },
   });
   const used = allRows.reduce((n, r) => n + r.share * (r.halfDay ? 0.5 : 1), 0);
-  const amount = Math.round((1 - used) * 10000) / 10000;
-  if (!(amount > 0)) {
-    return NextResponse.json(
-      { error: "This worker's Hours already make up the full day — lower the Hours column to the hours worked at your site first." },
-      { status: 400 }
-    );
-  }
+  // The rest of the 8-hour day goes there; nothing left (or "OT only") means
+  // the worker did only overtime at that site — a line with 0 regular hours.
+  const amount = body.otOnly ? 0 : Math.max(0, Math.round((1 - used) * 10000) / 10000);
 
   const toGroup = await prisma.workDistributionGroup.findUnique({ where: { id: toGroupId } });
   if (!toGroup || toGroup.workDistributionId !== params.id) {
@@ -77,6 +80,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
         otNormalWage: row.otNormalWage,
         otOddWage: row.otOddWage,
         share: amount,
+        otHours,
         transferFromGroupId: params.groupId,
         transferStatus: autoAccept ? 'ACCEPTED' : 'PENDING',
       },

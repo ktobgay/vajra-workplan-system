@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 
-// Day-end "Send to…": the worker spent part of the day at another site. The
-// hours at this site come from the Hours column; whatever is left of the
-// 8-hour day goes to the chosen group, whose head has to accept the move.
+// Day-end "Send to…": the worker spent part of the day, or only their
+// overtime, at another site. The hours at this site come from the Regular
+// Hours column; whatever is left of the 8-hour day goes to the chosen group
+// (nothing left, or "OT only" = a line with 0 regular hours for the OT done
+// there). The receiving group's head has to accept the move.
 //
 // The form opens as a small popover (portalled, fixed-position) so it neither
 // stretches the table row nor gets clipped by the table's scroll box.
@@ -19,10 +21,12 @@ export default function SendWorkerButton({
   hoursHere: number; // this row's Hours column
   hoursLeft: number; // what's left of the worker's 8-hour day across all sites
   targets: { id: string; label: string }[];
-  onSend: (toGroupId: string) => void;
+  onSend: (toGroupId: string, opts: { otOnly: boolean; otHours: string }) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [toGroupId, setToGroupId] = useState('');
+  const [otOnly, setOtOnly] = useState(false);
+  const [otHours, setOtHours] = useState('');
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -51,11 +55,22 @@ export default function SendWorkerButton({
     };
   }, [open]);
 
-  const canSend = hoursLeft > 1e-9;
+  const hasRegularLeft = hoursLeft > 1e-9;
+  const sendingOtOnly = !hasRegularLeft || otOnly;
 
   return (
     <>
-      <button ref={btnRef} className="icon-btn" type="button" title="Worked at another site — send to…" onClick={() => setOpen((o) => !o)}>
+      <button
+        ref={btnRef}
+        className="icon-btn"
+        type="button"
+        title="Worked (or did OT) at another site — send to…"
+        onClick={() => {
+          setOtOnly(false);
+          setOtHours('');
+          setOpen((o) => !o);
+        }}
+      >
         ↪
       </button>
       {open &&
@@ -63,45 +78,52 @@ export default function SendWorkerButton({
         createPortal(
           <div ref={popRef} className="send-popover" style={{ top: pos.top, left: pos.left }}>
             <div className="send-popover-title">Worked at another site</div>
-            {canSend ? (
-              <>
-                <label className="meta">Site / group</label>
-                <select value={toGroupId} onChange={(e) => setToGroupId(e.target.value)} style={{ width: '100%' }}>
-                  <option value="">Send to…</option>
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-                <div className="meta" style={{ marginTop: 8 }}>
-                  {hoursHere} h here (Hours column) — the remaining <strong>{hoursLeft} h</strong> of the {REGULAR_DAY_HOURS} h day go to the
-                  other site.
-                </div>
-              </>
-            ) : (
-              <div className="meta">
-                This worker already has the full {REGULAR_DAY_HOURS} h. First set the <strong>Hours</strong> column to the hours they worked
-                here at your site — the rest of the day can then be sent.
-              </div>
+            <label className="meta">Site / group</label>
+            <select value={toGroupId} onChange={(e) => setToGroupId(e.target.value)} style={{ width: '100%' }}>
+              <option value="">Send to…</option>
+              {targets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            {hasRegularLeft && (
+              <label className="meta" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={otOnly} onChange={(e) => setOtOnly(e.target.checked)} />
+                Only OT there (no regular hours)
+              </label>
             )}
+            <div className="meta" style={{ marginTop: 8 }}>
+              {sendingOtOnly ? (
+                <>
+                  {hoursHere} h regular here — only the <strong>overtime</strong> done at the other site is sent (0 regular hours there).
+                </>
+              ) : (
+                <>
+                  {hoursHere} h here (Regular Hours) — the remaining <strong>{hoursLeft} h</strong> of the {REGULAR_DAY_HOURS} h day go to the
+                  other site.
+                </>
+              )}
+            </div>
+            <label className="meta" style={{ marginTop: 10 }}>
+              OT hours at that site {sendingOtOnly ? '' : '(if any)'} — optional, their head can enter it too
+            </label>
+            <input type="number" min={0} step={0.5} value={otHours} onChange={(e) => setOtHours(e.target.value)} style={{ width: '100%' }} />
             <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
-                {canSend ? 'Cancel' : 'OK'}
+                Cancel
               </button>
-              {canSend && (
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  disabled={!toGroupId}
-                  onClick={() => {
-                    onSend(toGroupId);
-                    setOpen(false);
-                  }}
-                >
-                  Send
-                </button>
-              )}
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={!toGroupId || (otHours !== '' && Number(otHours) < 0)}
+                onClick={() => {
+                  onSend(toGroupId, { otOnly: sendingOtOnly, otHours });
+                  setOpen(false);
+                }}
+              >
+                Send
+              </button>
             </div>
           </div>,
           document.body

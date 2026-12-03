@@ -36,7 +36,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
         include: {
           orgNode: { select: { name: true } },
           workers: {
-            where: { onLeave: false, share: { gt: 0 }, OR: [{ transferStatus: null }, { transferStatus: 'ACCEPTED' }] },
+            where: {
+              onLeave: false,
+              AND: [
+                { OR: [{ share: { gt: 0 } }, { otHours: { gt: 0 } }] }, // an OT-only line at another site still costs
+                { OR: [{ transferStatus: null }, { transferStatus: 'ACCEPTED' }] },
+              ],
+            },
             include: { worker: true },
           },
           sourceEntry: {

@@ -480,8 +480,8 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             workerAssignments={workerAssignments}
             transferTargets={dist.transferTargets.filter((t) => t.id !== group.id)}
             dayHoursByWorker={dayHoursByWorker}
-            onSendWorker={(rowId, toGroupId) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}/transfer`, 'POST', { toGroupId })
+            onSendWorker={(rowId, toGroupId, opts) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}/transfer`, 'POST', { toGroupId, ...opts })
             }
             onAnswerTransfer={(rowId, answer) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { transfer: answer })
@@ -628,7 +628,7 @@ function GroupCard({
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   transferTargets: { id: string; label: string }[];
   dayHoursByWorker: Map<string, number>;
-  onSendWorker: (rowId: string, toGroupId: string) => void;
+  onSendWorker: (rowId: string, toGroupId: string, opts: { otOnly: boolean; otHours: string }) => void;
   onAnswerTransfer: (rowId: string, answer: 'accept' | 'reject') => void;
   toolOptions: ToolOption[];
   drivers: DriverRow[];
@@ -760,7 +760,7 @@ function GroupCard({
                   )}
                   {w.sentTo.map((s, k) => (
                     <div key={k} className="meta">
-                      {shareToHours(s.share)} h sent to {s.label}
+                      {s.share > 0 ? `${shareToHours(s.share)} h sent to ${s.label}` : `OT sent to ${s.label}`}
                       {s.status === 'PENDING' && ' (awaiting acceptance)'}
                     </div>
                   ))}
@@ -838,7 +838,7 @@ function GroupCard({
                         hoursHere={rowHours(w)}
                         hoursLeft={Math.max(0, Math.round((REGULAR_DAY_HOURS - (dayHoursByWorker.get(w.worker.id) ?? 0)) * 100) / 100)}
                         targets={transferTargets}
-                        onSend={(toGroupId) => onSendWorker(w.id, toGroupId)}
+                        onSend={(toGroupId, opts) => onSendWorker(w.id, toGroupId, opts)}
                       />
                     )}
                     {dayEnd && (

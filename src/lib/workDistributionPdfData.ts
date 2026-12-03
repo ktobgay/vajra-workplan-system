@@ -55,7 +55,7 @@ export async function getWorkDistributionForPdf(id: string) {
       topicId: g.sourceEntry?.topicId ?? null,
       workers: [
         ...g.workers
-          .filter((w) => w.share > 0 && w.transferStatus !== 'PENDING')
+          .filter((w) => (w.share > 0 || (w.otHours ?? 0) > 0) && w.transferStatus !== 'PENDING')
           .map((w) => ({ ...w, worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) } })),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,

@@ -120,11 +120,6 @@ export default function DashboardPage() {
       <div className="top-actions">
         <div>
           <h1>Expense Dashboard{scoped ? ` — ${scopeNames}` : ''}</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: 13.5, margin: 0 }}>
-            {scoped
-              ? `Manpower & materials expense for ${scopeNames} and everything under it, pulled live from Work Distribution.`
-              : 'Company-wide manpower & materials expense, pulled live from Work Distribution.'}
-          </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button className="icon-btn" type="button" onClick={() => setWeekMonday(addDays(weekMonday, -7))} title="Previous week">
@@ -161,12 +156,10 @@ export default function DashboardPage() {
           <div className="dashboard-grid">
             <div className="card chart-card" style={{ flex: '2 1 520px' }}>
               <h3>Total Expense Trend</h3>
-              <p className="meta">Last 8 weeks{scoped ? '' : ', company-wide'}.</p>
               <TrendChart weeks={data.trend} />
             </div>
             <div className="card chart-card" style={{ flex: '1 1 320px' }}>
               <h3>Labour vs Material</h3>
-              <p className="meta">Split of this week's total expense.</p>
               <SplitBar lc={data.companyTotals.lc} mc={data.companyTotals.mc} />
             </div>
           </div>
@@ -175,7 +168,6 @@ export default function DashboardPage() {
             {showSpendChart && (
               <div className="card chart-card" style={{ flex: '1 1 480px' }}>
                 <h3>{scoped ? 'Spend by Section / Unit' : 'Spend by Division / Section'}</h3>
-                <p className="meta">Each bar includes everything under it this week.</p>
                 {divisionRows.length === 0 ? (
                   <p className="meta">No expense recorded this week.</p>
                 ) : (
@@ -190,7 +182,6 @@ export default function DashboardPage() {
             )}
             <div className="card chart-card" style={{ flex: '1 1 480px' }}>
               <h3>Top Spending Sites/Work Items</h3>
-              <p className="meta">Highest-cost site + work description combinations this week.</p>
               {data.topSites.length === 0 ? (
                 <p className="meta">No expense recorded this week.</p>
               ) : (
@@ -208,10 +199,6 @@ export default function DashboardPage() {
           </div>
 
           <h2 style={{ marginTop: 28 }}>Weekly Expense Statement</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-            Every {scoped ? 'section and unit under you' : 'division, section and unit'} with recorded expense this week —
-            work description, site location, and week-wise labour + material cost, pulled live from Work Distribution.
-          </p>
           {data.tree.length === 0 ? (
             <p style={{ color: 'var(--text-muted)' }}>No expense recorded {scoped ? `for ${scopeNames}` : 'for any unit'} this week.</p>
           ) : (

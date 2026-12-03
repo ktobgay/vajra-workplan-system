@@ -296,7 +296,7 @@ export async function getGroupOrgNodeId(groupId: string): Promise<string | null>
  * out of getNodesUserCanFill so getRequisitionActionableNodeIds (below) can
  * reuse it for Admin too, without inheriting the "every node" bypass.
  */
-async function getHeadedNodesOnly(userId: string): Promise<OrgNode[]> {
+export async function getHeadedNodesOnly(userId: string): Promise<OrgNode[]> {
   const headedNodes = await prisma.orgNode.findMany({ where: { heads: { some: { userId } } } });
   const result: OrgNode[] = [...headedNodes];
 

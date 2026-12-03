@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import PdfButtons from '@/components/PdfButtons';
+import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { formatTime12h, toLocalISODate } from '@/lib/format';
@@ -277,7 +278,7 @@ function WorkItemsEditor({
             </button>
           </div>
           <div className="meta" style={{ margin: '6px 0 4px' }}>
-            Action / Responsibility — Manpower Required for this work item
+            Manpower Required
           </div>
           <ManpowerPicker options={options} values={it.manpowerLines} takenLabels={allLines} onChange={(v) => update(i, { manpowerLines: v })} />
         </div>
@@ -571,6 +572,9 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [dupSelected, setDupSelected] = useState<Set<string>>(new Set());
   const [attendeeSearch, setAttendeeSearch] = useState('');
   const [canOpenPlan, setCanOpenPlan] = useState(false);
+  const [ownNodes, setOwnNodes] = useState<OrgNode[]>([]);
+  const [scope, setScope] = useState<Scope>('mine');
+  const [site, setSite] = useState('all');
 
   const userId = (session?.user as any)?.id;
   const role = (session?.user as any)?.role;
@@ -590,6 +594,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   useEffect(() => {
     load();
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
+    fetch('/api/org/my-nodes?own=1').then((r) => r.json()).then((d) => setOwnNodes(Array.isArray(d) ? d : []));
     fetch('/api/users').then((r) => r.json()).then((d) => setUsers(Array.isArray(d) ? d : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
     fetch('/api/org/can-open-work-plan').then((r) => r.json()).then((d) => setCanOpenPlan(!!d?.allowed));
@@ -644,7 +649,17 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   if (!plan) return <p>Loading…</p>;
 
   const driversEntries = plan.entries.filter((e) => e.section === 'DRIVERS_OPERATORS');
-  const distributionEntries = plan.entries.filter((e) => e.section === 'WORK_DISTRIBUTION');
+  const allDistributionEntries = plan.entries.filter((e) => e.section === 'WORK_DISTRIBUTION');
+  // Admin/Director who also head a section start on their own section's
+  // Agenda 2 rows; "Everyone" shows all of them.
+  const showScope = isAdminOrDirector && ownNodes.length > 0;
+  const ownNodeIds = new Set(ownNodes.map((n) => n.id));
+  const scopedEntries =
+    showScope && scope === 'mine' ? allDistributionEntries.filter((e) => e.orgNode && ownNodeIds.has(e.orgNode.id)) : allDistributionEntries;
+  const entrySiteKey = (e: Entry) => siteKeyOf(e.topicId, e.topic);
+  const siteOptions = buildSiteOptions(scopedEntries, entrySiteKey, (e) => e.topic || '');
+  const activeSite = siteOptions.some((o) => o.key === site) ? site : 'all';
+  const distributionEntries = activeSite === 'all' ? scopedEntries : scopedEntries.filter((e) => entrySiteKey(e) === activeSite);
   const otherEntries = plan.entries.filter((e) => e.section === 'OTHER_DISCUSSION');
   const announcementEntries = plan.entries.filter((e) => e.section === 'ANNOUNCEMENT');
 
@@ -718,10 +733,6 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
       {canOpenPlan && showDuplicateDate && (
         <div className="card dup-panel">
           <h3>Duplicate to another date</h3>
-          <p className="meta" style={{ marginTop: 0 }}>
-            Pick the new date and tick the entries to carry over. Each ticked Agenda 2 entry brings its Work Distribution
-            group (workers, drivers, tools) with it.
-          </p>
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>New date</label>
@@ -835,7 +846,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
         <div style={{ marginTop: 10 }}>
           <div className="meta" style={{ marginBottom: 4 }}>
-            Minutes prepared by (SOD) — auto-assigned from the SOD rotation, editable below:
+            Minutes prepared by (SOD)
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {plan.sods.length === 0 && <span className="meta">— none assigned —</span>}
@@ -939,6 +950,13 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
       {/* Agenda 2 */}
       <div className="section-heading">Agenda 2: Daily Work Distribution</div>
+      <SiteScopeBar
+        sites={siteOptions}
+        selected={activeSite}
+        onSelect={setSite}
+        scope={showScope ? scope : undefined}
+        onScopeChange={showScope ? setScope : undefined}
+      />
       <div className="card">
         <EntryList
           entries={distributionEntries}
@@ -1260,7 +1278,7 @@ function EntryEditForm({
       )}
       {isAgenda2 ? (
         <div className="field">
-          <label>Discussion (work items) — each with its own Manpower Required</label>
+          <label>Discussion (work items)</label>
           <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} items={items} onChange={setItems} />
         </div>
       ) : (
@@ -1751,7 +1769,7 @@ function WorkDistributionForm({
         </div>
       )}
       <div className="field">
-        <label>Discussion (work items) — each with its own Manpower Required</label>
+        <label>Discussion (work items)</label>
         {nodeId && <WorkItemsEditor orgNodeId={nodeId} items={items} onChange={setItems} />}
       </div>
       <StagedRequisitionPicker

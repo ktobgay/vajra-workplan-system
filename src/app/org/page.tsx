@@ -144,12 +144,6 @@ export default function OrgPage() {
   return (
     <div>
       <h1>Org Chart & Heads</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        Assign who fills Agenda 2 (Daily Work Distribution) for each unit/section — a node can have
-        more than one head. If a unit has no head, its section head fills it instead automatically —
-        and if the section also has no head, it falls back to the division head. Click the arrow to
-        expand a division into its sections/units.
-      </p>
       {tree.map((n) => renderNode(n, 0))}
     </div>
   );

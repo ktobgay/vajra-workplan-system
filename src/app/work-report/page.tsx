@@ -32,10 +32,6 @@ export default function WorkReportListPage() {
           <h1>Work Report</h1>
         </div>
       </div>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        Daily Work Report export, General &amp; Administrative Costs, Inventory Expense, and Capital Expenditure —
-        one per day, paired with that day's Work Distribution roster.
-      </p>
 
       {loading && <p>Loading…</p>}
       {!loading && rows.length === 0 && (

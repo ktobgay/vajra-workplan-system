@@ -210,10 +210,6 @@ export default function MasterDataPage() {
   return (
     <div>
       <h1>Master Data</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        These company-wide lists power the dropdowns in Work Plan and Work Distribution.
-        Only Admin/Director can manage them.
-      </p>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter((t) => {
@@ -1641,12 +1637,6 @@ function SodTab() {
     <div>
       <div className="card">
         <h3>Rotation Anchor</h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-          Pick any Monday. On that Monday, the "Monday" group below is on duty. Every following week (or month, per Rotate) the whole
-          roster shifts forward one day — Monday's group moves to Tuesday, ..., Saturday's group wraps back to
-          Monday. Sunday always uses whichever group is on duty that week's Monday. Once this is set, the SOD(s)
-          for each new Work Plan are assigned automatically — nothing to update by hand.
-        </p>
         <form onSubmit={saveAnchor} style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Anchor Monday</label>

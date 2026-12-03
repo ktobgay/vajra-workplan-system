@@ -83,11 +83,6 @@ export default function ToolRequisitionsPage() {
   return (
     <div>
       <h1>Tool Requisitions</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        Every Tools &amp; Equipment requisition raised from Work Distribution. Issue what you actually hand over (it can
-        be less than requested), then record how many came back unused — only the used quantity (issued − returned) is
-        charged as Materials Expense.
-      </p>
 
       {error && (
         <div className="card" style={{ borderColor: '#b03434', color: '#b03434' }}>

@@ -188,15 +188,6 @@ export default function UsersPage() {
   return (
     <div className="wide-page">
       <h1>Users</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        Create a login for each employee here. Once created, go to{' '}
-        <a href="/org" style={{ textDecoration: 'underline' }}>
-          Org Chart &amp; Heads
-        </a>{' '}
-        to make them head of their unit/section/division — that's what lets them fill in their own
-        Daily Work Distribution row and Work Distribution groups instead of Admin doing it for
-        everyone.
-      </p>
 
       <div className="card">
         <h3>Add an employee login</h3>

@@ -139,12 +139,6 @@ export default function ManpowerRequisitionsPage() {
   return (
     <div>
       <h1>Manpower Requisitions</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        A unit head can ask another unit for workers directly from their own Agenda 2 entry on a Work Plan —
-        e.g. Civil requisitions 3 Welders from Electrical. Fulfilling a requisition dispatches named workers straight
-        onto the requesting unit's Work Distribution roster for that day. A driver &amp; vehicle requested from
-        Mechanical is fulfilled by assigning it as that group's Driver &amp; Vehicle.
-      </p>
 
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
         {availableDates.size > 1 && (

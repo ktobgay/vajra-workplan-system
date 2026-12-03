@@ -12,6 +12,8 @@ import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle'
 import { toLocalISODate } from '@/lib/format';
 import { REGULAR_DAY_HOURS, rowHours, shareToHours, workerPay } from '@/lib/otWages';
 import SendWorkerButton from '@/components/SendWorkerButton';
+import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
+import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
 const DistDateContext = createContext('');
@@ -34,15 +36,6 @@ type ToolOption = {
   unit?: string | null;
   quantity: number | null;
   checkedOutCount: number;
-  orgNode: { id: string; name: string } | null;
-};
-
-type PlanEntry = {
-  id: string;
-  section: string;
-  topic: string | null;
-  discussionPoints: string[];
-  manpowerLines: string[];
   orgNode: { id: string; name: string } | null;
 };
 
@@ -239,7 +232,9 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   const { data: session } = useSession();
   const [dist, setDist] = useState<Dist | null>(null);
   const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
-  const [planEntries, setPlanEntries] = useState<PlanEntry[]>([]);
+  const [ownNodes, setOwnNodes] = useState<OrgNode[]>([]);
+  const [scope, setScope] = useState<Scope>('mine');
+  const [site, setSite] = useState('all');
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [toolOptions, setToolOptions] = useState<ToolOption[]>([]);
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
@@ -271,6 +266,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
     load();
     loadToolOptions();
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
+    fetch('/api/org/my-nodes?own=1').then((r) => r.json()).then((d) => setOwnNodes(Array.isArray(d) ? d : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
   }, [load, loadToolOptions]);
 
@@ -279,13 +275,6 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
     if (!distDateForDrivers) return;
     fetch(`/api/drivers?activeOnly=1&date=${distDateForDrivers}`).then((r) => r.json()).then((d) => setDrivers(Array.isArray(d) ? d : []));
   }, [distDateForDrivers]);
-
-  useEffect(() => {
-    if (!dist?.workPlan?.id) return;
-    fetch(`/api/work-plans/${dist.workPlan.id}`)
-      .then((r) => r.json())
-      .then((plan) => setPlanEntries(Array.isArray(plan?.entries) ? plan.entries : []));
-  }, [dist?.workPlan?.id]);
 
   async function api(url: string, method: string, body?: any) {
     setError('');
@@ -306,10 +295,21 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   if (!dist) return <p>Loading…</p>;
 
   const myNodeIds = new Set(myNodes.map((n) => n.id));
-  const usedEntryIds = new Set(dist.groups.map((g) => g.sourceEntry?.id).filter(Boolean));
-  const availableEntries = planEntries.filter(
-    (e) => e.section === 'WORK_DISTRIBUTION' && e.orgNode && myNodeIds.has(e.orgNode.id) && !usedEntryIds.has(e.id)
-  );
+  // Admin/Director who also head a section (e.g. HR & Admin) start on their
+  // own section's groups; "Everyone" shows the whole roster.
+  const showScope = isAdminOrDirector && ownNodes.length > 0;
+  const ownNodeIds = new Set(ownNodes.map((n) => n.id));
+  const scopedGroups: Group[] =
+    showScope && scope === 'mine'
+      ? groupsVisibleToHead(
+          dist.groups.map((g) => ({ ...g, orgNodeId: g.orgNode.id })),
+          ownNodeIds
+        )
+      : dist.groups;
+  const groupSiteKey = (g: Group) => siteKeyOf(g.sourceEntry?.topicId, g.siteLocation);
+  const siteOptions = buildSiteOptions(scopedGroups, groupSiteKey, (g) => g.siteLocation);
+  const activeSite = siteOptions.some((o) => o.key === site) ? site : 'all';
+  const visibleGroups = activeSite === 'all' ? scopedGroups : scopedGroups.filter((g) => groupSiteKey(g) === activeSite);
   // A worker can only be dispatched to one group per day — a duplicated
   // Work Plan carries yesterday's assignments over verbatim, so a worker who
   // has since actually moved to a different site still shows up "taken" on
@@ -336,7 +336,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   }
 
   let runningSlNo = 0;
-  const groupsWithSlNos = dist.groups.map((g) => {
+  const groupsWithSlNos = visibleGroups.map((g) => {
     const start = runningSlNo + 1;
     runningSlNo += Math.max(g.workers.length + g.plannedDrivers.length, 1);
     return { group: g, start };
@@ -446,16 +446,22 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             </button>
           ))}
         </div>
-        <span className="meta">
-          {view === 'plan'
-            ? 'Who goes where, and the materials requested. Switch to Day-end entry after the work day to fill in hours, OT and leave, and see what was issued and returned.'
-            : `Hours (${REGULAR_DAY_HOURS} h = full daily wage, e.g. 4 h for a half day), OT and leave for the day, plus what Store & Procurement issued and got back.`}
-        </span>
       </div>
+
+      <SiteScopeBar
+        sites={siteOptions}
+        selected={activeSite}
+        onSelect={setSite}
+        scope={showScope ? scope : undefined}
+        onScopeChange={showScope ? setScope : undefined}
+        countLabel={['group', 'groups']}
+      />
 
       <UnassignedWorkers date={dist.distributionDate.slice(0, 10)} refreshKey={dist} />
 
-      {groupsWithSlNos.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No groups yet.</p>}
+      {groupsWithSlNos.length === 0 && (
+        <p style={{ color: 'var(--text-muted)' }}>No groups yet — they appear here as Agenda 2 is filled in the Work Plan.</p>
+      )}
 
       {clusters.map((cluster) => {
         const cards = cluster.items.map(({ group, start }) => (
@@ -520,14 +526,6 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         );
       })}
 
-      {!locked && (
-        <AddGroupForm
-          entries={availableEntries}
-          drivers={drivers}
-          driverOwnerNodeId={dist.driverOwnerNodeId}
-          onAdd={(v) => api(`/api/work-distributions/${dist.id}/groups`, 'POST', v)}
-        />
-      )}
       {!locked && myNodes.length === 0 && (
         <p className="locked-note">
           You are not assigned as head of any unit/section. Ask Admin to assign you under "Org Chart & Heads" if
@@ -535,8 +533,6 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         </p>
       )}
 
-      <div className="card">
-      </div>
     </div>
     </DistDateContext.Provider>
   );
@@ -693,9 +689,11 @@ function GroupCard({
             >
               {group.outOfArea ? '🏠' : '🚌'}
             </button>
-            <button className="icon-btn" onClick={onDeleteGroup} title="Delete this group">
-              ×
-            </button>
+            {!group.sourceEntry && (
+              <button className="icon-btn" onClick={onDeleteGroup} title="Delete this group">
+                ×
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1334,129 +1332,3 @@ function AddWorkerForm({
   );
 }
 
-function AddGroupForm({
-  entries,
-  drivers,
-  driverOwnerNodeId,
-  onAdd,
-}: {
-  entries: PlanEntry[];
-  drivers: DriverRow[];
-  driverOwnerNodeId: string | null;
-  onAdd: (v: any) => void;
-}) {
-  const [entryId, setEntryId] = useState('');
-  const [driverVehicleIds, setDriverVehicleIds] = useState<string[]>([]);
-  const [outOfArea, setOutOfArea] = useState(false);
-
-  useEffect(() => {
-    if (entryId && !entries.find((e) => e.id === entryId)) setEntryId('');
-  }, [entries, entryId]);
-
-  const selected = entries.find((e) => e.id === entryId) || null;
-
-  return (
-    <div className="card">
-      <h3>Add a group from my Agenda 2 entries</h3>
-      {entries.length === 0 ? (
-        <p className="locked-note">
-          No Agenda 2 entries available to pull from yet — go to the paired Work Plan and fill in your
-          unit/section's Agenda 2 row first, then come back here to dispatch workers for it.
-        </p>
-      ) : (
-        <>
-          <div className="field">
-            <label>Work Plan Agenda 2 Entry</label>
-            <select value={entryId} onChange={(e) => setEntryId(e.target.value)}>
-              <option value="">— Select an entry —</option>
-              {entries.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.topic ? `${e.topic} — ` : ''}{e.orgNode?.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {selected && (
-            <div className="node-block" style={{ background: 'var(--bg-page)' }}>
-              <div className="meta">Site Location (from Work Plan)</div>
-              <strong>{selected.topic || <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(blank)</span>}</strong>
-              {selected.discussionPoints.length > 0 && (
-                <>
-                  <div className="meta" style={{ marginTop: 8 }}>
-                    Remarks (from Work Plan Discussion)
-                  </div>
-                  <ul>
-                    {selected.discussionPoints.map((d, i) => (
-                      <li key={i}>{d}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {selected.manpowerLines.length > 0 && (
-                <>
-                  <div className="meta" style={{ marginTop: 8 }}>
-                    Manpower Required
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {selected.manpowerLines.map((m, i) => (
-                      <span key={i} className="tag tag-draft">
-                        {m}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="field">
-            <label>Driver Name &amp; Vehicle</label>
-            {driverVehicleIds.map((id) => {
-              const d = drivers.find((x) => x.id === id);
-              return (
-                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  {d ? driverVehicleLabel(d) : id}
-                  <button type="button" className="icon-btn" title="Remove" onClick={() => setDriverVehicleIds((ids) => ids.filter((x) => x !== id))}>
-                    ×
-                  </button>
-                </div>
-              );
-            })}
-            <select
-              value=""
-              onChange={(e) => e.target.value && setDriverVehicleIds((ids) => [...ids, e.target.value])}
-              disabled={!selected}
-            >
-              <option value="">{driverVehicleIds.length > 0 ? '+ Add another' : '--NA--'}</option>
-              {drivers.filter((d) => !d.unavailable && !driverVehicleIds.includes(d.id)).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {driverVehicleLabel(d)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '4px 0 10px' }}>
-            <input type="checkbox" checked={outOfArea} onChange={(e) => setOutOfArea(e.target.checked)} />
-            Out of area (workers provided meals/lodging)
-          </label>
-
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={!entryId}
-            onClick={() => {
-              onAdd({ sourceEntryId: entryId, driverVehicleIds, outOfArea });
-              setEntryId('');
-              setDriverVehicleIds([]);
-              setOutOfArea(false);
-            }}
-          >
-            Add group
-          </button>
-        </>
-      )}
-    </div>
-  );
-}

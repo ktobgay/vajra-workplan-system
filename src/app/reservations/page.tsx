@@ -118,10 +118,6 @@ export default function ReservationsPage() {
       <div className="top-actions">
         <div>
           <h1>Worker Reservations</h1>
-          <p className="meta" style={{ margin: 0 }}>
-            Book workers for coming days. Your own unit&apos;s workers are booked straight away; another unit&apos;s workers need
-            their head to accept.
-          </p>
         </div>
       </div>
 

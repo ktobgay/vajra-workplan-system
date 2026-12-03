@@ -86,10 +86,6 @@ export default function AttendancePage() {
   return (
     <div>
       <h1>Attendance</h1>
-      <p style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-        Every Work Plan's Attendees list doubles as that day's attendance register — this is a read-only,
-        company-wide view of it. Mark attendance from the Work Plan itself.
-      </p>
 
       {plans.length === 0 ? (
         <div className="card">

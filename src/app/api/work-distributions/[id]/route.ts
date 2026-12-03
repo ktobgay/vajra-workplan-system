@@ -5,10 +5,13 @@ import { prisma } from '@/lib/prisma';
 import { getDriverOwnerNode, getNodesUserCanFill } from '@/lib/org';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 import { plannedDriversByGroup } from '@/lib/plannedDrivers';
+import { ensureGroupsForPlanEntries } from '@/lib/distributionGroupSync';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  await ensureGroupsForPlanEntries(params.id);
 
   const row = await prisma.workDistribution.findUnique({
     where: { id: params.id },

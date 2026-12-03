@@ -67,7 +67,6 @@ export default function BrandingPage() {
 
       <div className="card">
         <h3>Site Label (shown on the Daily Work Report)</h3>
-        <p className="meta">e.g. "Vajra Construction &amp; Service Center - 2" — printed as the second header line and folded into the form code.</p>
         <input
           value={brand.dailyReportSiteLabel}
           onChange={(e) => setBrand({ ...brand, dailyReportSiteLabel: e.target.value })}

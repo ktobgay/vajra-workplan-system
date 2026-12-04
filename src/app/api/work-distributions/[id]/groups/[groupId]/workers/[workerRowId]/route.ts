@@ -73,7 +73,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   }
 
   if (body.onLeave !== undefined) {
-    if (!isGroupHead) {
+    // A worker dispatched here on a requisition can also be marked on leave by
+    // their own (dispatching) unit's head.
+    if (!isGroupHead && !isOriginHead) {
       return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
     }
     data.onLeave = !!body.onLeave;
@@ -149,13 +151,16 @@ export async function DELETE(req: Request, { params }: { params: { id: string; g
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
   const isGroupHead = await canUserFillNode({ id: userId, systemRole: role }, ctx.groupOrgNodeId);
+  // The dispatching unit's head may take back a worker they sent on a requisition.
+  const originOrgNodeId = ctx.row.requisition?.targetOrgNodeId;
+  const isOriginHead = originOrgNodeId ? await canUserFillNode({ id: userId, systemRole: role }, originOrgNodeId) : false;
   // The sender may also cancel a move they made.
   let isSenderHead = false;
   if (ctx.row.transferFromGroupId) {
     const senderNodeId = await getGroupOrgNodeId(ctx.row.transferFromGroupId);
     isSenderHead = senderNodeId ? await canUserFillNode({ id: userId, systemRole: role }, senderNodeId) : false;
   }
-  if (!isGroupHead && !isSenderHead) {
+  if (!isGroupHead && !isSenderHead && !isOriginHead) {
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 

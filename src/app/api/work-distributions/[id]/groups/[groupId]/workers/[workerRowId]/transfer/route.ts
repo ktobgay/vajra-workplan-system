@@ -24,12 +24,17 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
   const user = { id: (session.user as any).id, systemRole: (session.user as any).role };
   const fromOrgNodeId = await getGroupOrgNodeId(params.groupId);
   if (!fromOrgNodeId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (!(await canUserFillNode(user, fromOrgNodeId))) {
+  const row = await prisma.workDistributionWorker.findUnique({
+    where: { id: params.workerRowId },
+    include: { requisition: { select: { targetOrgNodeId: true } } },
+  });
+  if (!row || row.groupId !== params.groupId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  // The group's head — or, for a worker dispatched here on a requisition, the
+  // head of the worker's own (dispatching) unit.
+  const isOriginHead = row.requisition ? await canUserFillNode(user, row.requisition.targetOrgNodeId) : false;
+  if (!isOriginHead && !(await canUserFillNode(user, fromOrgNodeId))) {
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
-
-  const row = await prisma.workDistributionWorker.findUnique({ where: { id: params.workerRowId } });
-  if (!row || row.groupId !== params.groupId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (row.transferStatus === 'PENDING') {
     return NextResponse.json({ error: 'This move is still waiting for the receiving head to accept it.' }, { status: 409 });
   }

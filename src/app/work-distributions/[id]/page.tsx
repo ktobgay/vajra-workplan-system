@@ -647,6 +647,10 @@ function GroupCard({
   onUpdateToolRate: (rowId: string, rate: string) => void;
 }) {
   const headerStyle = color ? { background: color, color: readableTextColor(color) } : undefined;
+  // Row actions (send, leave, remove): the group's own head for every row;
+  // the dispatching unit's head too, for a worker they sent on a requisition.
+  const canActOnRow = (w: GroupWorker) => canEdit || (!!w.requisitionId && canEditPayFor(w));
+  const showActions = !locked && (canEdit || group.workers.some(canActOnRow));
 
   return (
     <div className="node-block" style={color ? { borderLeftColor: color } : undefined}>
@@ -740,7 +744,7 @@ function GroupCard({
                 <th style={headerStyle}>Amount</th>
               </>
             )}
-            {!locked && canEdit && <th style={headerStyle}></th>}
+            {showActions && <th style={headerStyle}></th>}
           </tr>
         </thead>
         <tbody>
@@ -820,10 +824,11 @@ function GroupCard({
                 <td>{amount != null ? money(amount) : '—'}</td>
                   </>
                 )}
-                {!locked && canEdit && (
+                {showActions && (
                   <td>
+                    {canActOnRow(w) && (
                     <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {w.transferStatus === 'PENDING' && (
+                    {canEdit && w.transferStatus === 'PENDING' && (
                       <>
                         <button className="btn btn-primary" type="button" onClick={() => onAnswerTransfer(w.id, 'accept')}>
                           Accept
@@ -846,10 +851,15 @@ function GroupCard({
                         {w.onLeave ? '✓' : '⏸'}
                       </button>
                     )}
-                    <button className="icon-btn" title="Remove" onClick={() => onRemoveWorker(w.id)}>
+                    <button
+                      className="icon-btn"
+                      title={canEdit ? 'Remove' : 'Take back (remove from this site)'}
+                      onClick={() => onRemoveWorker(w.id)}
+                    >
                       ×
                     </button>
                     </span>
+                    )}
                   </td>
                 )}
               </tr>
@@ -909,7 +919,7 @@ function GroupCard({
                   <td>{(() => { const a = workerPay(driverPayInput(d)); return a != null ? money(a) : '—'; })()}</td>
                 </>
               )}
-              {!locked && canEdit && <td></td>}
+              {showActions && <td></td>}
             </tr>
           ))}
           {group.workers.length === 0 && group.plannedDrivers.length === 0 && (
@@ -932,7 +942,7 @@ function GroupCard({
                     group.plannedDrivers.reduce((sum, d) => sum + (workerPay(driverPayInput(d)) ?? 0), 0)
                 )}
               </td>
-              {!locked && canEdit && <td></td>}
+              {showActions && <td></td>}
             </tr>
           )}
         </tbody>

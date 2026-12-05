@@ -2,62 +2,74 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isSodOnDate, getSodGroupForDate } from '@/lib/sod';
-import { parseAttendanceDate } from '@/lib/dailyAttendance';
-import { isOnLongLeave } from '@/lib/longLeave';
+import { getSodGroupForDate } from '@/lib/sod';
+import {
+  DAILY_STATUSES,
+  attendanceRoster,
+  attendanceRows,
+  isAway,
+  parseAttendanceDate,
+  subjectKey,
+  type AttendanceKind,
+} from '@/lib/dailyAttendance';
 
-const STATUSES = ['PRESENT', 'ABSENT', 'LEAVE'] as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The day's roster by section, each person's status (null = blank) with who marked it, and the change history. */
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const userId = (session.user as any).id as string;
 
-  const date = parseAttendanceDate(new URL(req.url).searchParams.get('date'));
+  const dateStr = new URL(req.url).searchParams.get('date');
+  const date = parseAttendanceDate(dateStr);
   if (!date) return NextResponse.json({ error: 'date (YYYY-MM-DD) is required' }, { status: 400 });
 
-  const [rows, workers, drivers, users, group, canMark] = await Promise.all([
-    prisma.dailyAttendance.findMany({ where: { date } }),
-    prisma.worker.findMany({ where: { active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
-    prisma.driverVehicle.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
-    prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' } }),
+  const [sections, rows, group, logs] = await Promise.all([
+    attendanceRoster(date),
+    attendanceRows(date, new Date(date.getTime() + DAY_MS)),
     getSodGroupForDate(date),
-    isSodOnDate(userId, date),
+    prisma.dailyAttendanceLog.findMany({
+      where: { date },
+      orderBy: { changedAt: 'desc' },
+      take: 300,
+      include: { changedBy: { select: { name: true } } },
+    }),
   ]);
 
-  const byWorker = new Map(rows.filter((r) => r.workerId).map((r) => [r.workerId!, r.status]));
-  const byDriver = new Map(rows.filter((r) => r.driverVehicleId).map((r) => [r.driverVehicleId!, r.status]));
-  const byUser = new Map(rows.filter((r) => r.userId).map((r) => [r.userId!, r.status]));
-  const st = (s?: string) => (s === 'ABSENT' || s === 'LEAVE' ? s : 'PRESENT');
-
-  const workerRow = (w: (typeof workers)[number]) => ({
-    id: w.id,
-    name: w.name,
-    detail: w.designation,
-    longLeave: isOnLongLeave(w, date),
-    status: st(byWorker.get(w.id)),
-  });
-
   return NextResponse.json({
-    date: new URL(req.url).searchParams.get('date'),
-    canMark,
+    date: dateStr,
+    canMark: true, // anyone signed in — every change is logged below
     sods: group?.members.map((m) => m.user.name) ?? [],
-    management: users.map((u) => ({ id: u.id, name: u.name, detail: u.designation, longLeave: false, status: st(byUser.get(u.id)) })),
-    technicians: workers.filter((w) => w.category === 'TECHNICIAN').map(workerRow),
-    msw: workers.filter((w) => w.category === 'MSW').map(workerRow),
-    ojt: workers.filter((w) => w.category === 'OJT').map(workerRow),
-    otherWorkers: workers.filter((w) => !w.category).map(workerRow),
-    drivers: drivers.map((d) => ({
-      id: d.id,
-      name: d.driverName,
-      detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · ') || null,
-      longLeave: false,
-      status: st(byDriver.get(d.id)),
+    sections: sections.map((s) => ({
+      ...s,
+      people: s.people.map((p) => {
+        const row = rows.get(subjectKey(p.kind, p.id))?.get(dateStr!);
+        return {
+          ...p,
+          status: row?.status ?? null,
+          markedBy: row?.markedBy.name ?? null,
+          markedAt: row?.updatedAt ?? null,
+        };
+      }),
+    })),
+    history: logs.map((l) => ({
+      id: l.id,
+      kind: l.kind,
+      name: l.subjectName,
+      from: l.fromStatus,
+      to: l.toStatus,
+      by: l.changedBy.name,
+      at: l.changedAt,
     })),
   });
 }
 
-/** Body: { date, entries: [{ kind: 'WORKER'|'DRIVER'|'USER', id, status }] } — only that day's SOD may save. */
+/**
+ * Body: { date, entries: [{ kind: 'WORKER'|'DRIVER'|'USER', id, status }] }.
+ * Any signed-in user may save; status null/'' clears it back to blank.
+ * Leave / Tour also marks the worker on leave in that day's draft Work
+ * Distribution (Present / LP takes them off leave again).
+ */
 export async function PUT(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -66,35 +78,87 @@ export async function PUT(req: Request) {
   const body = await req.json();
   const date = parseAttendanceDate(body.date);
   if (!date || !Array.isArray(body.entries)) return NextResponse.json({ error: 'date and entries are required' }, { status: 400 });
-  if (!(await isSodOnDate(userId, date))) {
-    return NextResponse.json({ error: 'Only that day’s Supervisor on Duty can take attendance.' }, { status: 403 });
+
+  type Entry = { kind: AttendanceKind; id: string; field: 'workerId' | 'driverVehicleId' | 'userId'; status: string | null };
+  const entries: Entry[] = [];
+  for (const e of body.entries) {
+    const field = e?.kind === 'WORKER' ? 'workerId' : e?.kind === 'DRIVER' ? 'driverVehicleId' : e?.kind === 'USER' ? 'userId' : null;
+    if (!field || !e?.id) continue;
+    const status = e.status === null || e.status === '' ? null : e.status;
+    if (status !== null && !(DAILY_STATUSES as readonly string[]).includes(status)) continue;
+    entries.push({ kind: e.kind, id: String(e.id), field, status });
+  }
+  if (entries.length === 0) return NextResponse.json({ ok: true });
+
+  // Current state + names, for the audit log.
+  const ids = (k: AttendanceKind) => entries.filter((e) => e.kind === k).map((e) => e.id);
+  const [existing, users, workers, drivers] = await Promise.all([
+    prisma.dailyAttendance.findMany({
+      where: {
+        date,
+        OR: [{ userId: { in: ids('USER') } }, { workerId: { in: ids('WORKER') } }, { driverVehicleId: { in: ids('DRIVER') } }],
+      },
+    }),
+    prisma.user.findMany({ where: { id: { in: ids('USER') } }, select: { id: true, name: true } }),
+    prisma.worker.findMany({ where: { id: { in: ids('WORKER') } }, select: { id: true, name: true } }),
+    prisma.driverVehicle.findMany({ where: { id: { in: ids('DRIVER') } }, select: { id: true, driverName: true } }),
+  ]);
+  const names = new Map<string, string>([
+    ...users.map((u) => [subjectKey('USER', u.id), u.name] as [string, string]),
+    ...workers.map((w) => [subjectKey('WORKER', w.id), w.name] as [string, string]),
+    ...drivers.map((d) => [subjectKey('DRIVER', d.id), d.driverName] as [string, string]),
+  ]);
+  const current = new Map<string, string>();
+  for (const r of existing) {
+    const key = r.workerId ? subjectKey('WORKER', r.workerId) : r.driverVehicleId ? subjectKey('DRIVER', r.driverVehicleId) : subjectKey('USER', r.userId!);
+    current.set(key, r.status);
   }
 
   const ops: any[] = [];
-  const userStatuses: { id: string; status: (typeof STATUSES)[number] }[] = [];
-  for (const e of body.entries) {
-    if (!STATUSES.includes(e?.status) || !e?.id) continue;
-    const field = e.kind === 'WORKER' ? 'workerId' : e.kind === 'DRIVER' ? 'driverVehicleId' : e.kind === 'USER' ? 'userId' : null;
-    if (!field) continue;
+  for (const e of entries) {
+    const key = subjectKey(e.kind, e.id);
+    if (!names.has(key)) continue;
+    const from = current.get(key) ?? null;
+    if (from === e.status) continue; // no change — nothing to save or log
+    const where = { [`date_${e.field}`]: { date, [e.field]: e.id } } as any;
+    if (e.status === null) {
+      ops.push(prisma.dailyAttendance.delete({ where }));
+    } else {
+      ops.push(
+        prisma.dailyAttendance.upsert({
+          where,
+          create: { date, status: e.status as any, [e.field]: e.id, markedById: userId },
+          update: { status: e.status as any, markedById: userId },
+        })
+      );
+    }
     ops.push(
-      prisma.dailyAttendance.upsert({
-        where: { [`date_${field}`]: { date, [field]: e.id } } as any,
-        create: { date, status: e.status, [field]: e.id, markedById: userId },
-        update: { status: e.status, markedById: userId },
+      prisma.dailyAttendanceLog.create({
+        data: { date, kind: e.kind, subjectId: e.id, subjectName: names.get(key)!, fromStatus: from, toStatus: e.status, changedById: userId },
       })
     );
-    if (field === 'userId') userStatuses.push({ id: e.id, status: e.status });
+
+    // Management also sits on that day's Work Plan attendee list — keep the
+    // draft plans in step (the attendee list has no LP: it counts as Present).
+    if (e.kind === 'USER' && e.status) {
+      ops.push(
+        prisma.attendee.updateMany({
+          where: { userId: e.id, workPlan: { meetingDate: date, status: 'DRAFT' } },
+          data: { status: (e.status === 'LATE_PRESENT' ? 'PRESENT' : e.status) as any },
+        })
+      );
+    }
+    // Work Distribution: Leave / Tour → on leave; Present / LP → back on duty.
+    // Blank leaves whatever the head set there.
+    if (e.kind === 'WORKER' && e.status) {
+      ops.push(
+        prisma.workDistributionWorker.updateMany({
+          where: { workerId: e.id, workDistribution: { distributionDate: { gte: date, lt: new Date(date.getTime() + DAY_MS) }, status: 'DRAFT' } },
+          data: { onLeave: isAway(e.status) },
+        })
+      );
+    }
   }
-  // Management is also on that day's Work Plan attendee list — keep the two in step
-  // while the plan is still a draft.
-  for (const u of userStatuses) {
-    ops.push(
-      prisma.attendee.updateMany({
-        where: { userId: u.id, workPlan: { meetingDate: date, status: 'DRAFT' } },
-        data: { status: u.status },
-      })
-    );
-  }
-  await prisma.$transaction(ops);
+  if (ops.length) await prisma.$transaction(ops);
   return NextResponse.json({ ok: true });
 }

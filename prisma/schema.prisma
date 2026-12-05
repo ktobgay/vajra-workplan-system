@@ -73,6 +73,7 @@ model User {
   attendeeOf            Attendee[]        @relation("AttendeeUser")
   dailyAttendance       DailyAttendance[] @relation("DailyAttendanceUser")
   dailyAttendanceMarked DailyAttendance[] @relation("DailyAttendanceMarkedBy")
+  dailyAttendanceLogs   DailyAttendanceLog[] @relation("DailyAttendanceLogBy")
 
   compiledDistributions           WorkDistribution[]           @relation("DistributionCompiledBy")
   createdDistGroups               WorkDistributionGroup[]      @relation("DistGroupCreatedBy")
@@ -926,6 +927,24 @@ model DailyAttendance {
   @@unique([date, driverVehicleId])
   @@unique([date, userId])
   @@map("daily_attendance")
+}
+
+// Audit trail for Daily Attendance — anyone can mark, so every change is kept:
+// who changed whose status, from what to what (null = blank), and when.
+model DailyAttendanceLog {
+  id          String   @id @default(cuid())
+  date        DateTime // the attendance day (UTC midnight)
+  kind        String // USER | WORKER | DRIVER
+  subjectId   String
+  subjectName String
+  fromStatus  String?
+  toStatus    String?
+  changedById String
+  changedBy   User     @relation("DailyAttendanceLogBy", fields: [changedById], references: [id])
+  changedAt   DateTime @default(now())
+
+  @@index([date])
+  @@map("daily_attendance_log")
 }
 
 // A Work Distribution group's Driver(s) & Vehicle(s) — a group can hold several

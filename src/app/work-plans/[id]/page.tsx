@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import PdfButtons from '@/components/PdfButtons';
 import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import { useRouter } from 'next/navigation';
@@ -736,7 +737,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>New date</label>
-              <input type="date" value={duplicateDate} onChange={(e) => setDuplicateDate(e.target.value)} />
+              <DateField value={duplicateDate} onChange={setDuplicateDate} />
             </div>
             <button className="btn btn-secondary" type="button" onClick={() => setDupSelected(new Set(plan.entries.map((e) => e.id)))}>
               Select all

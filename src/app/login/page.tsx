@@ -68,7 +68,7 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-backdrop" aria-hidden="true" />
       <div className="login-card">
-        <img src={siteBranding(site || DEFAULT_SITE).logo} alt="Vajra" className="login-mark" />
+        <img src={siteBranding(site || DEFAULT_SITE).logo.replace(/\.png$/, '-light.png')} alt="Vajra" className="login-mark" />
         <h1 className="login-title">{APP_NAME}</h1>
         <form onSubmit={handleSubmit}>
           {sites.length > 1 && (

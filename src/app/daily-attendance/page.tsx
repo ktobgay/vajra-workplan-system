@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toLocalISODate } from '@/lib/format';
+import { DateField, MonthField } from '@/components/DateField';
 
 type Status = 'PRESENT' | 'LEAVE' | 'LATE_PRESENT' | 'ON_TOUR' | 'ABSENT';
 type Kind = 'WORKER' | 'DRIVER' | 'USER';
@@ -40,6 +41,7 @@ export default function DailyAttendancePage() {
   const [saved, setSaved] = useState(false);
   const [search, setSearch] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  const [openSection, setOpenSection] = useState<string>('management');
   const [exportType, setExportType] = useState<'daily' | 'monthly'>('daily');
   const [exportMonth, setExportMonth] = useState(toLocalISODate(new Date()).slice(0, 7));
 
@@ -121,7 +123,7 @@ export default function DailyAttendancePage() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ width: 'auto' }} />
+          <DateField value={date} onChange={(v) => v && setDate(v)} />
           <input type="text" placeholder="Search name…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
           <button className="btn btn-primary" type="button" disabled={!dirty || saving} onClick={save}>
             {saving ? 'Saving…' : saved && !dirty ? 'Saved ✓' : dirty ? `Save attendance (${dirty})` : 'Save attendance'}
@@ -146,7 +148,7 @@ export default function DailyAttendancePage() {
             <option value="monthly">Monthly</option>
           </select>
           {exportType === 'monthly' && (
-            <input type="month" value={exportMonth} onChange={(e) => e.target.value && setExportMonth(e.target.value)} style={{ width: 'auto' }} />
+            <MonthField value={exportMonth} onChange={(v) => v && setExportMonth(v)} />
           )}
           <a className="btn" href={exportUrl('xlsx')} title={dirty ? 'Save first — unsaved changes are not in the export' : undefined}>
             Excel
@@ -157,8 +159,42 @@ export default function DailyAttendancePage() {
         </div>
       </div>
 
+      {/* Category cards — pick one to mark it; a search shows matches from every category */}
+      <div className="att-cards">
+        {data.sections.map((sec) => {
+          const n = sec.people.length;
+          const marked = sec.people.filter((p) => statusOf(p)).length;
+          const c = (st: Status) => sec.people.filter((p) => statusOf(p) === st).length;
+          const pending = sec.people.filter((p) => edits[keyOf(p)] !== undefined).length;
+          const active = !q && openSection === sec.key;
+          return (
+            <button key={sec.key} type="button" className={`att-card${active ? ' active' : ''}`} onClick={() => { setSearch(''); setOpenSection(sec.key); }}>
+              <div className="att-card-top">
+                <span className="att-card-title">{sec.title}</span>
+                <span className="att-card-count">{n}</span>
+              </div>
+              <div className="att-card-bar">
+                <span style={{ width: `${n ? (marked / n) * 100 : 0}%` }} />
+              </div>
+              <div className="att-card-stats">
+                {OPTIONS.map((o) => (
+                  <span key={o.value} style={{ color: o.fg, background: o.bg }} title={o.value === 'LATE_PRESENT' ? 'Late Present' : o.label}>
+                    {o.label === 'Present' ? 'P' : o.label === 'Leave' ? 'L' : o.label === 'Tour' ? 'T' : 'LP'} {c(o.value)}
+                  </span>
+                ))}
+              </div>
+              <div className="att-card-foot">
+                {marked === n && n > 0 ? 'All marked' : `${n - marked} not marked`}
+                {pending > 0 && <strong> · {pending} unsaved</strong>}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
       {data.sections.map((sec) => {
         const people = sec.people;
+        if (!q && sec.key !== openSection) return null;
         const shown = q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people;
         if (q && shown.length === 0) return null;
         const count = (s: Status | null) => people.filter((p) => statusOf(p) === s).length;
@@ -200,10 +236,7 @@ export default function DailyAttendancePage() {
                       return (
                         <tr key={p.id} style={changed ? { background: '#fffbea' } : undefined}>
                           <td>{i + 1}</td>
-                          <td>
-                            {p.name}
-                            {p.longLeave && <span className="meta"> · long leave</span>}
-                          </td>
+                          <td>{p.name}</td>
                           <td>{p.detail}</td>
                           <td>
                             <select

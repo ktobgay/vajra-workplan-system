@@ -2,7 +2,7 @@ import { prisma } from './prisma';
 import { STANDING_ASSIGNMENT_GROUPS } from './standingWorkAssignments';
 import { plannedDriversByGroup } from './plannedDrivers';
 import { workDescriptionWithPurposes } from './requisitionPurpose';
-import { unavailableForDate } from './dailyAttendance';
+import { AWAY_STATUSES } from './dailyAttendance';
 import { isOnLongLeave } from './longLeave';
 
 /** A Work Distribution shaped for the roster PDF, or null if it doesn't exist. */
@@ -55,7 +55,8 @@ export async function getWorkDistributionForPdf(id: string) {
       topicId: g.sourceEntry?.topicId ?? null,
       workers: [
         ...g.workers
-          .filter((w) => (w.share > 0 || (w.otHours ?? 0) > 0) && w.transferStatus !== 'PENDING')
+          // On leave → listed in the separate "On Leave" table instead.
+          .filter((w) => (w.share > 0 || (w.otHours ?? 0) > 0) && w.transferStatus !== 'PENDING' && !w.onLeave)
           .map((w) => ({ ...w, worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) } })),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,
@@ -68,11 +69,29 @@ export async function getWorkDistributionForPdf(id: string) {
   // Every worker in Master Data should show up on the roster even if they
   // weren't dispatched to a group today — trailing "Not yet assigned" rows.
   const assignedWorkerIds = new Set(dist.groups.flatMap((g) => g.workers.filter((w) => w.share > 0).map((w) => w.workerId)));
-  // Anyone the SOD marked Absent/Leave that morning prints like long leave (red, last).
-  const { workerIds: absentIds } = await unavailableForDate(new Date(dist.distributionDate.toISOString().slice(0, 10)));
-  const allWorkers = (await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] })).map((w) =>
-    absentIds.has(w.id) ? { ...w, onLongLeave: true } : { ...w, onLongLeave: isOnLongLeave(w, dist.distributionDate) }
-  );
+  // Away that day per Daily Attendance (Leave / Tour), or on long leave in
+  // Master Data — these print in the separate "On Leave" table.
+  const day = new Date(dist.distributionDate.toISOString().slice(0, 10));
+  const awayRows = await prisma.dailyAttendance.findMany({
+    where: { date: day, workerId: { not: null }, status: { in: AWAY_STATUSES as any } },
+    select: { workerId: true, status: true },
+  });
+  const awayStatus = new Map(awayRows.map((r) => [r.workerId!, r.status as string]));
+  const fmtDay = (d: Date) => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d);
+  const leaveReason = (w: { id: string; onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }) => {
+    const st = awayStatus.get(w.id);
+    if (st === 'ON_TOUR') return 'Tour';
+    if (st) return 'Leave';
+    if (isOnLongLeave(w, dist.distributionDate)) {
+      if (w.onLongLeave || !w.longLeaveFrom) return 'Long leave';
+      return `Long leave (${fmtDay(w.longLeaveFrom)} – ${w.longLeaveTo ? fmtDay(w.longLeaveTo) : 'open'})`;
+    }
+    return null;
+  };
+  const allWorkers = (await prisma.worker.findMany({ where: { active: true }, orderBy: [{ orgNodeId: 'asc' }, { order: 'asc' }] })).map((w) => {
+    const reason = leaveReason(w);
+    return { ...w, onLongLeave: !!reason, leaveReason: reason };
+  });
 
   // Standing-duty workers (kitchen, drivers, VCSC-1 transfer, RV-JV project…)
   // get their own fixed block instead of showing up as generic "Not yet
@@ -88,15 +107,36 @@ export async function getWorkDistributionForPdf(id: string) {
   }));
   const standingWorkerIds = new Set(standingAssignments.flatMap((sa) => sa.workers.map((w) => w.id)));
 
-  // Every unassigned worker, split into two trailing blocks: regular
-  // workers, then everyone on long-term leave always last.
+  // Not dispatched anywhere today (and not on a standing duty).
   const baseUnassigned = allWorkers.filter((w) => !assignedWorkerIds.has(w.id) && !standingWorkerIds.has(w.id));
+
+  // On Leave table: unassigned workers who are away, plus anyone a head
+  // marked on leave inside a group (with the site they were meant for).
+  const byId = new Map(allWorkers.map((w) => [w.id, w]));
+  const leaveInGroups = dist.groups.flatMap((g) =>
+    g.workers
+      .filter((w) => w.onLeave && w.transferStatus !== 'PENDING')
+      .map((w) => {
+        const live = byId.get(w.workerId);
+        return {
+          ...w.worker,
+          onLongLeave: true,
+          leaveReason: live?.leaveReason ?? 'Leave',
+          site: groups.find((x) => x.id === g.id)?.siteLocation ?? '',
+        };
+      })
+  );
+  const leaveSeen = new Set<string>();
+  const leaveWorkers = [
+    ...baseUnassigned.filter((w) => w.onLongLeave).map((w) => ({ ...w, site: '' })),
+    ...leaveInGroups,
+  ].filter((w) => (leaveSeen.has(w.id) ? false : (leaveSeen.add(w.id), true)));
 
   return {
     ...dist,
     groups,
     unassignedWorkers: baseUnassigned.filter((w) => !w.onLongLeave),
-    unassignedLongLeaveWorkers: baseUnassigned.filter((w) => w.onLongLeave),
+    leaveWorkers,
     standingAssignments,
   };
 }

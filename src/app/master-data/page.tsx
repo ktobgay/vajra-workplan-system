@@ -1,11 +1,12 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { ojtRatePer5h } from '@/lib/otWages';
 
-type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT';
+type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN';
 type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
 type FlatOrgNode = { id: string; name: string; type: string; depth: number };
 type ProjectRow = { id: string; name: string; active: boolean };
@@ -405,22 +406,17 @@ function LongLeaveCell({ row, api }: { row: WorkerRow; api: (url: string, method
         <>
           <label className="meta" style={{ margin: 0 }}>
             From
-            <input
-              type="date"
-              defaultValue={from}
-              key={`f-${from}`}
-              onChange={(e) => e.target.value && api(url, 'PATCH', { onLongLeave: false, longLeaveFrom: e.target.value })}
-            />
+            <DateField value={from} onChange={(v) => v && api(url, 'PATCH', { onLongLeave: false, longLeaveFrom: v })} />
           </label>
           <label className="meta" style={{ margin: 0 }}>
             To (blank = no end date)
-            <input
-              type="date"
-              defaultValue={to}
-              key={`t-${to}`}
+            <DateField
+              value={to}
               min={from || undefined}
               disabled={!from}
-              onChange={(e) => api(url, 'PATCH', { longLeaveTo: e.target.value || null })}
+              clearable
+              placeholder="No end date"
+              onChange={(v) => api(url, 'PATCH', { longLeaveTo: v || null })}
             />
           </label>
         </>
@@ -508,13 +504,22 @@ function MultiNodeSelect({
           .join(', ');
 
   return (
-    <div style={{ width: 240 }}>
+    <div style={{ minWidth: 240, maxWidth: 380 }}>
       <button
         ref={btnRef}
         type="button"
         data-editable
         className="btn btn-secondary"
-        style={{ width: '100%', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        style={{
+          width: '100%',
+          height: 'auto',
+          minHeight: 40,
+          justifyContent: 'flex-start',
+          textAlign: 'left',
+          whiteSpace: 'normal',
+          lineHeight: 1.35,
+          padding: '8px 12px',
+        }}
         title={summary}
         onClick={toggleOpen}
       >
@@ -919,7 +924,7 @@ function WorkerTab({
   const filteredRows = rows
     .filter((r) => {
       if (categoryFilter === 'NONE' && r.category !== null) return false;
-      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT') {
+      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT' || categoryFilter === 'FOREIGN') {
         if (r.category !== categoryFilter) return false;
       }
       if (!search.trim()) return true;
@@ -957,6 +962,7 @@ function WorkerTab({
             <option value="TECHNICIAN">Technician</option>
             <option value="MSW">MSW</option>
             <option value="OJT">OJT</option>
+            <option value="FOREIGN">Foreign Worker</option>
           </select>
           <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
             <option value="">Diet: not specified</option>
@@ -1032,6 +1038,7 @@ function WorkerTab({
       )}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+          <label>Search</label>
           <input
             type="text"
             placeholder="Search by name, designation, or national…"
@@ -1039,12 +1046,14 @@ function WorkerTab({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="field" style={{ maxWidth: 200, marginBottom: 0 }}>
+        <div className="field" style={{ maxWidth: 220, marginBottom: 0 }}>
+          <label>Category</label>
           <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value as any)}>
             <option value="">All categories</option>
             <option value="TECHNICIAN">Technicians only</option>
             <option value="MSW">MSW only</option>
             <option value="OJT">OJT only</option>
+            <option value="FOREIGN">Foreign workers only</option>
             <option value="NONE">Uncategorized only</option>
           </select>
         </div>
@@ -1096,6 +1105,7 @@ function WorkerTab({
                   <option value="TECHNICIAN">Technician</option>
                   <option value="MSW">MSW</option>
                   <option value="OJT">OJT</option>
+                  <option value="FOREIGN">Foreign</option>
                 </select>
               </td>
               <td>
@@ -1667,7 +1677,7 @@ function SodTab() {
         <form onSubmit={saveAnchor} style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Anchor Monday</label>
-            <input type="date" value={anchorMonday} onChange={(e) => setAnchorMonday(e.target.value)} required />
+            <DateField value={anchorMonday} onChange={setAnchorMonday} />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Rotate</label>

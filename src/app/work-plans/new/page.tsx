@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { toLocalISODate } from '@/lib/format';
@@ -89,7 +90,7 @@ export default function NewWorkPlanPage() {
           </div>
           <div className="field">
             <label>Work Date (the day this plan covers)</label>
-            <input type="date" value={form.meetingDate} onChange={(e) => setForm({ ...form, meetingDate: e.target.value })} required />
+            <DateField value={form.meetingDate} onChange={(v) => v && setForm({ ...form, meetingDate: v })} />
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
             <div className="field" style={{ flex: 1 }}>

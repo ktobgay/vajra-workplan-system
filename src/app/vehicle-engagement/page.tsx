@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { useSession } from 'next-auth/react';
 import { Combobox } from '@/components/Combobox';
 import { toLocalISODate } from '@/lib/format';
@@ -255,16 +256,13 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
                   return (
                     <tr key={r.id}>
                       <td>
-                        <input
-                          type="date"
-                          defaultValue={r.date.slice(0, 10)}
-                          key={`${r.id}-date-${r.date}`}
-                          onBlur={async (e) => {
-                            if (!e.target.value) return;
-                            await api(`/api/vehicle-engagement/${r.id}`, 'PATCH', { date: e.target.value });
+                        <DateField
+                          value={r.date.slice(0, 10)}
+                          onChange={async (v) => {
+                            if (!v || v === r.date.slice(0, 10)) return;
+                            await api(`/api/vehicle-engagement/${r.id}`, 'PATCH', { date: v });
                             load();
                           }}
-                          style={{ width: 130 }}
                         />
                       </td>
                       <td>
@@ -294,7 +292,6 @@ function EngagementTab({ month, vehicles, api }: { month: Date; vehicles: Vehicl
                             await api(`/api/vehicle-engagement/${r.id}`, 'PATCH', { site: e.target.value });
                             load();
                           }}
-                          style={{ width: 130 }}
                         />
                       </td>
                       <td>
@@ -419,7 +416,7 @@ function AddEngagementForm({
         ))}
       </datalist>
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} title="Date" style={{ width: 140 }} />
+        <DateField value={date} onChange={setDate} title="Date" />
         <Combobox
           sections={[{ label: '', options: vehicles }]}
           value={driverVehicleId}
@@ -520,7 +517,7 @@ function AddMaintenanceForm({
     <div className="card">
       <h3>Add Maintenance Record</h3>
       <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} title="Date" style={{ width: 140 }} />
+        <DateField value={date} onChange={setDate} title="Date" />
         <Combobox
           sections={[{ label: '', options: vehicles }]}
           value={driverVehicleId}
@@ -603,13 +600,11 @@ function MaintenanceRecordCard({
     <div className="node-block">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="date"
-            defaultValue={record.date.slice(0, 10)}
-            key={`${record.id}-date-${record.date}`}
-            onBlur={async (e) => {
-              if (!e.target.value) return;
-              await api(`/api/maintenance/${record.id}`, 'PATCH', { date: e.target.value });
+          <DateField
+            value={record.date.slice(0, 10)}
+            onChange={async (v) => {
+              if (!v || v === record.date.slice(0, 10)) return;
+              await api(`/api/maintenance/${record.id}`, 'PATCH', { date: v });
               onChange();
             }}
           />

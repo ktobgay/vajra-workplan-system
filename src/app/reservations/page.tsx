@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { CalendarClock, Check, X } from 'lucide-react';
 import { toLocalISODate } from '@/lib/format';
 import UnassignedWorkers from '@/components/UnassignedWorkers';
@@ -174,19 +175,18 @@ export default function ReservationsPage() {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>From</label>
-              <input
-                type="date"
+              <DateField
                 min={today}
                 value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
-                  if (!to || to < e.target.value) setTo(e.target.value);
+                onChange={(v) => {
+                  setFrom(v);
+                  if (!to || to < v) setTo(v);
                 }}
               />
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label>To</label>
-              <input type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} />
+              <DateField min={from} value={to} onChange={setTo} />
             </div>
             <div className="field" style={{ marginBottom: 0, flex: '1 1 240px' }}>
               <label>For my unit</label>

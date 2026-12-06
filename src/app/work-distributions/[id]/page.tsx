@@ -49,7 +49,7 @@ type GroupWorker = {
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
-  worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | 'OJT' | null };
+  worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN' | null };
   // Ad-hoc day-end move: this row's fraction of the worker's single daily wage,
   // where it came from, and whether the receiving head has accepted it yet.
   share: number;

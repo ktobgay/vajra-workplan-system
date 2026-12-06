@@ -54,13 +54,21 @@ function fmtISO(d: Date) {
   return toLocalISODate(d);
 }
 function fmtShort(iso: string) {
+  // 'YYYY-MM' (monthly trend points) → "Jan 26"; 'YYYY-MM-DD' → "5 Jan"
+  if (iso.length === 7) return new Intl.DateTimeFormat('en-GB', { month: 'short', year: '2-digit' }).format(new Date(iso + '-01T00:00:00'));
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(iso + 'T00:00:00'));
 }
+
+type Period = 'week' | 'month' | 'year';
+const PERIOD_WORD: Record<Period, string> = { week: 'this week', month: 'this month', year: 'this year' };
 
 export default function DashboardPage() {
   const { data: session } = useSession();
 
+  const [period, setPeriod] = useState<Period>('week');
   const [weekMonday, setWeekMonday] = useState<Date>(() => mondayOf(new Date()));
+  const [monthAnchor, setMonthAnchor] = useState<Date>(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [year, setYear] = useState<number>(() => new Date().getFullYear());
   const [data, setData] = useState<WeeklyExpenseResponse | null>(null);
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [error, setError] = useState('');
@@ -77,7 +85,14 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!session?.user) return;
     setError('');
-    fetch(`/api/reports/weekly-expense?weekStart=${fmtISO(weekMonday)}`)
+    const q =
+      period === 'week'
+        ? `period=week&weekStart=${fmtISO(weekMonday)}`
+        : period === 'month'
+          ? `period=month&month=${fmtISO(monthAnchor).slice(0, 7)}`
+          : `period=year&year=${year}`;
+    setData(null);
+    fetch(`/api/reports/weekly-expense?${q}`)
       .then(async (r) => {
         if (!r.ok) {
           const d = await r.json().catch(() => ({}));
@@ -87,11 +102,29 @@ export default function DashboardPage() {
       })
       .then(setData)
       .catch((e) => setError(e.message));
-  }, [weekMonday, session?.user]);
+  }, [period, weekMonday, monthAnchor, year, session?.user]);
 
   if (!session?.user) return null;
 
   const weekSunday = addDays(weekMonday, 6);
+  const word = PERIOD_WORD[period];
+  const step = (dir: number) => {
+    if (period === 'week') setWeekMonday(addDays(weekMonday, 7 * dir));
+    else if (period === 'month') setMonthAnchor(new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + dir, 1));
+    else setYear(year + dir);
+  };
+  const goNow = () => {
+    const t = new Date();
+    if (period === 'week') setWeekMonday(mondayOf(t));
+    else if (period === 'month') setMonthAnchor(new Date(t.getFullYear(), t.getMonth(), 1));
+    else setYear(t.getFullYear());
+  };
+  const rangeLabel =
+    period === 'week'
+      ? `${fmtShort(fmtISO(weekMonday))} – ${fmtShort(fmtISO(weekSunday))}, ${weekSunday.getFullYear()}`
+      : period === 'month'
+        ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(monthAnchor)
+        : String(year);
   const scoped = !!data?.scope;
   const scopeNames = data?.scope?.map((n) => n.name).join(', ') ?? '';
 
@@ -121,18 +154,23 @@ export default function DashboardPage() {
         <div>
           <h1>Expense Dashboard{scoped ? ` — ${scopeNames}` : ''}</h1>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button className="icon-btn" type="button" onClick={() => setWeekMonday(addDays(weekMonday, -7))} title="Previous week">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="seg-toggle" role="tablist">
+            {(['week', 'month', 'year'] as Period[]).map((p) => (
+              <button key={p} type="button" className={period === p ? 'active' : ''} onClick={() => setPeriod(p)}>
+                {p === 'week' ? 'Weekly' : p === 'month' ? 'Monthly' : 'Yearly'}
+              </button>
+            ))}
+          </div>
+          <button className="icon-btn" type="button" onClick={() => step(-1)} title={`Previous ${period}`}>
             ‹
           </button>
-          <strong style={{ whiteSpace: 'nowrap' }}>
-            {fmtShort(fmtISO(weekMonday))} – {fmtShort(fmtISO(weekSunday))}, {weekSunday.getFullYear()}
-          </strong>
-          <button className="icon-btn" type="button" onClick={() => setWeekMonday(addDays(weekMonday, 7))} title="Next week">
+          <strong style={{ whiteSpace: 'nowrap', minWidth: 120, textAlign: 'center' }}>{rangeLabel}</strong>
+          <button className="icon-btn" type="button" onClick={() => step(1)} title={`Next ${period}`}>
             ›
           </button>
-          <button className="btn btn-secondary" type="button" onClick={() => setWeekMonday(mondayOf(new Date()))}>
-            This week
+          <button className="btn btn-secondary" type="button" onClick={goNow}>
+            {word.replace('this', 'This')}
           </button>
         </div>
       </div>
@@ -148,14 +186,14 @@ export default function DashboardPage() {
       {data && (
         <>
           <div className="stat-tile-row">
-            <StatTile label="Total Expense (this week)" value={data.companyTotals.total} color="var(--color-primary-brown)" />
+            <StatTile label={`Total Expense (${word})`} value={data.companyTotals.total} color="var(--color-primary-brown)" />
             <StatTile label="Labour Cost" value={data.companyTotals.lc} color={LC_COLOR} />
             <StatTile label="Material Cost" value={data.companyTotals.mc} color={MC_COLOR} />
           </div>
 
           <div className="dashboard-grid">
             <div className="card chart-card" style={{ flex: '2 1 520px' }}>
-              <h3>Total Expense Trend</h3>
+              <h3>Total Expense Trend {period === 'week' ? '(last 8 weeks)' : period === 'month' ? '(last 12 months)' : `(${year}, by month)`}</h3>
               <TrendChart weeks={data.trend} />
             </div>
             <div className="card chart-card" style={{ flex: '1 1 320px' }}>
@@ -169,7 +207,7 @@ export default function DashboardPage() {
               <div className="card chart-card" style={{ flex: '1 1 480px' }}>
                 <h3>{scoped ? 'Spend by Section / Unit' : 'Spend by Division / Section'}</h3>
                 {divisionRows.length === 0 ? (
-                  <p className="meta">No expense recorded this week.</p>
+                  <p className="meta">No expense recorded {word}.</p>
                 ) : (
                   <HBarChart
                     items={divisionRows.map((n) => ({
@@ -183,7 +221,7 @@ export default function DashboardPage() {
             <div className="card chart-card" style={{ flex: '1 1 480px' }}>
               <h3>Top Spending Sites/Work Items</h3>
               {data.topSites.length === 0 ? (
-                <p className="meta">No expense recorded this week.</p>
+                <p className="meta">No expense recorded {word}.</p>
               ) : (
                 <HBarChart
                   items={data.topSites.map((s, i) => ({
@@ -198,11 +236,11 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <h2 style={{ marginTop: 28 }}>Weekly Expense Statement</h2>
+          <h2 style={{ marginTop: 28 }}>{period === 'week' ? 'Weekly' : period === 'month' ? 'Monthly' : 'Yearly'} Expense Statement</h2>
           {data.tree.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No expense recorded {scoped ? `for ${scopeNames}` : 'for any unit'} this week.</p>
+            <p style={{ color: 'var(--text-muted)' }}>No expense recorded {scoped ? `for ${scopeNames}` : 'for any unit'} {word}.</p>
           ) : (
-            data.tree.map((node) => <ExpenseNodeBlock key={node.id} node={node} depth={0} colorMap={colorMap} />)
+            data.tree.map((node) => <ExpenseNodeBlock key={node.id} node={node} depth={0} colorMap={colorMap} word={word} />)
           )}
         </>
       )}
@@ -364,7 +402,9 @@ function TrendChart({ weeks }: { weeks: TrendWeek[] }) {
           }}
         >
           <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            Week of {fmtShort(points[hovered].weekStart)}
+            {points[hovered].weekStart.length === 7
+              ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(new Date(points[hovered].weekStart + '-01T00:00:00'))
+              : `Week of ${fmtShort(points[hovered].weekStart)}`}
           </div>
           <div>Labour: Nu. {money(points[hovered].lc)}</div>
           <div>Material: Nu. {money(points[hovered].mc)}</div>
@@ -375,7 +415,7 @@ function TrendChart({ weeks }: { weeks: TrendWeek[] }) {
   );
 }
 
-function ExpenseNodeBlock({ node, depth, colorMap }: { node: ExpenseNode; depth: number; colorMap: Record<string, string> }) {
+function ExpenseNodeBlock({ node, depth, colorMap, word }: { node: ExpenseNode; depth: number; colorMap: Record<string, string>; word: string }) {
   const [open, setOpen] = useState(true);
   const color = colorMap[node.id];
   const hasOwn = node.ownRows.length > 0;
@@ -424,7 +464,7 @@ function ExpenseNodeBlock({ node, depth, colorMap }: { node: ExpenseNode; depth:
                     </tr>
                   ))}
                   <tr style={{ fontWeight: 700 }}>
-                    <td colSpan={2}>Total Expense Amount (this unit, this week)</td>
+                    <td colSpan={2}>Total Expense Amount (this unit, {word})</td>
                     <td>{money(node.ownTotal.lc)}</td>
                     <td>{money(node.ownTotal.mc)}</td>
                     <td>{money(node.ownTotal.total)}</td>
@@ -435,7 +475,7 @@ function ExpenseNodeBlock({ node, depth, colorMap }: { node: ExpenseNode; depth:
           )}
 
           {node.children.map((child) => (
-            <ExpenseNodeBlock key={child.id} node={child} depth={depth + 1} colorMap={colorMap} />
+            <ExpenseNodeBlock key={child.id} node={child} depth={depth + 1} colorMap={colorMap} word={word} />
           ))}
         </>
       )}

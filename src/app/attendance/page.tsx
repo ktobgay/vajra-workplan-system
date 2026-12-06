@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { useSession } from 'next-auth/react';
 import { CalendarDatePicker } from '@/components/CalendarDatePicker';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
@@ -15,6 +16,13 @@ const STATUS_LABELS: Record<AttendeeStatus, string> = {
   LEAVE: 'Leave',
   ON_TOUR: 'On Tour',
 };
+
+// A Work Plan is made the day before the work it covers; its attendee list
+// records the meeting day's attendance — the plan dated D+1 is attendance for D.
+function attendanceDay(meetingDate: string) {
+  const d = new Date(`${meetingDate.slice(0, 10)}T00:00:00Z`);
+  return new Date(d.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 function formatDate(d: string) {
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', weekday: 'long' }).format(new Date(d));
@@ -61,9 +69,9 @@ export default function AttendancePage() {
     );
   }
 
-  const availableDates = new Set(plans.map((p) => p.meetingDate.slice(0, 10)));
-  const effectiveDate = dateFilter || plans[0]?.meetingDate.slice(0, 10) || '';
-  const plan = plans.find((p) => p.meetingDate.slice(0, 10) === effectiveDate) || null;
+  const availableDates = new Set(plans.map((p) => attendanceDay(p.meetingDate)));
+  const effectiveDate = dateFilter || (plans[0] ? attendanceDay(plans[0].meetingDate) : '');
+  const plan = plans.find((p) => attendanceDay(p.meetingDate) === effectiveDate) || null;
 
   const rows = plan
     ? plan.attendees.filter((a) => {
@@ -104,20 +112,20 @@ export default function AttendancePage() {
             </div>
             <div className="field" style={{ maxWidth: 200 }}>
               <label>Export month</label>
-              <input type="month" value={effectiveMonth} onChange={(e) => setExportMonth(e.target.value)} />
+              <MonthField value={effectiveMonth} onChange={setExportMonth} />
             </div>
-            <a
-              className="btn btn-secondary"
-              href={`/api/attendance/export?month=${effectiveMonth}`}
-              style={{ marginBottom: 1 }}
-            >
-              Export monthly attendance (CSV)
+            <a className="btn btn-secondary" href={`/api/attendance/export?month=${effectiveMonth}&format=xlsx`} style={{ marginBottom: 1 }}>
+              Export Excel
+            </a>
+            <a className="btn btn-secondary" href={`/api/attendance/export?month=${effectiveMonth}&format=pdf`} style={{ marginBottom: 1 }}>
+              Export PDF
             </a>
           </div>
 
           {plan && (
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{formatDate(plan.meetingDate)}</h3>
+              <h3 style={{ marginTop: 0, marginBottom: 2 }}>{formatDate(`${effectiveDate}T00:00:00`)}</h3>
+              <div className="meta" style={{ marginBottom: 10 }}>From the Work Plan of {formatDate(plan.meetingDate)}</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 <span className="tag tag-published">Present: {counts.PRESENT || 0}</span>
                 <span className="tag tag-draft">Absent: {counts.ABSENT || 0}</span>

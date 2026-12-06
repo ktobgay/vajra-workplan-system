@@ -44,7 +44,7 @@ export async function unavailableForDate(date: Date) {
 // The roster: who is listed, in which section, in what order.
 // ---------------------------------------------------------------------------
 export type AttendanceKind = 'USER' | 'WORKER' | 'DRIVER';
-export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'ojt' | 'otherWorkers';
+export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'foreign' | 'ojt' | 'otherWorkers';
 export type RosterPerson = { kind: AttendanceKind; id: string; name: string; detail: string; longLeave: boolean };
 export type RosterSection = { key: SectionKey; title: string; kind: AttendanceKind; people: RosterPerson[] };
 
@@ -54,6 +54,7 @@ const SECTION_TITLES: Record<SectionKey, string> = {
   drivers: 'Drivers / Operators',
   mswGeneral: 'MSW General',
   msw: 'MSW',
+  foreign: 'Foreign Workers',
   ojt: 'OJT',
   otherWorkers: 'Other Workers',
 };
@@ -85,6 +86,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     drivers: [],
     mswGeneral: [],
     msw: [],
+    foreign: [],
     ojt: [],
     otherWorkers: [],
   };
@@ -92,7 +94,8 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
   for (const w of workers) {
     const person: RosterPerson = { kind: 'WORKER', id: w.id, name: w.name, detail: w.designation || '', longLeave: isOnLongLeave(w, day) };
     // "MSW General" = workers whose designation is MSW itself.
-    if (w.designation.trim().toLowerCase() === 'msw') buckets.mswGeneral.push(person);
+    if (w.category === 'FOREIGN') buckets.foreign.push(person);
+    else if (w.designation.trim().toLowerCase() === 'msw') buckets.mswGeneral.push(person);
     else if (w.category === 'TECHNICIAN') buckets.technicians.push(person);
     else if (w.category === 'MSW') buckets.msw.push(person);
     else if (w.category === 'OJT') buckets.ojt.push(person);
@@ -108,9 +111,9 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     });
   }
 
-  const keys: SectionKey[] = ['management', 'technicians', 'drivers', 'mswGeneral', 'msw', 'ojt', 'otherWorkers'];
+  const keys: SectionKey[] = ['management', 'technicians', 'drivers', 'mswGeneral', 'msw', 'foreign', 'ojt', 'otherWorkers'];
   return keys
-    .filter((k) => buckets[k].length > 0 || !['ojt', 'otherWorkers'].includes(k))
+    .filter((k) => buckets[k].length > 0 || !['foreign', 'ojt', 'otherWorkers'].includes(k))
     .map((k) => ({
       key: k,
       title: SECTION_TITLES[k],

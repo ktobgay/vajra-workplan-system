@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { DateField, MonthField } from '@/components/DateField';
 import { toLocalISODate } from '@/lib/format';
 import { issuedQuantity, requisitionStatus, usedQuantity, type ToolRequisitionQty, type ToolRequisitionStatus } from '@/lib/toolRequisition';
 
@@ -311,7 +312,7 @@ function WalkInIssue({ onDone }: { onDone: () => void }) {
     <div className="card" style={{ marginBottom: 12 }}>
       <h3 style={{ marginTop: 0 }}>Issue without a requisition</h3>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ width: 'auto' }} />
+        <DateField value={date} onChange={(v) => v && setDate(v)} />
         <select value={groupId} onChange={(e) => setGroupId(e.target.value)} style={{ maxWidth: 320 }}>
           <option value="">{groups.length ? 'Site / unit…' : 'No groups on this date'}</option>
           {groups.map((g) => (

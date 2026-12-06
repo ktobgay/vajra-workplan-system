@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const WEEKDAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
@@ -107,20 +108,20 @@ export function CalendarDatePicker({
     : placeholder;
 
   return (
-    <div style={{ position: 'relative' }} ref={ref}>
-      <button type="button" className="btn btn-secondary calendar-trigger" onClick={() => setOpen((o) => !o)}>
-        <span className="cal-icon">📅</span>
-        {triggerLabel}
+    <div className="date-field" ref={ref}>
+      <button type="button" className={`date-field-trigger${value ? '' : ' empty'}`} onClick={() => setOpen((o) => !o)}>
+        <CalendarDays size={16} strokeWidth={2} className="date-field-icon" />
+        <span>{triggerLabel}</span>
       </button>
       {open && (
         <div className="calendar-popover">
           <div className="calendar-header">
             <button type="button" className="calendar-nav-btn" title="Previous month" onClick={() => goMonth(-1)}>
-              ‹
+              <ChevronLeft size={15} />
             </button>
             <strong>{monthLabel}</strong>
             <button type="button" className="calendar-nav-btn" title="Next month" onClick={() => goMonth(1)}>
-              ›
+              <ChevronRight size={15} />
             </button>
           </div>
           <div className="calendar-weekdays">

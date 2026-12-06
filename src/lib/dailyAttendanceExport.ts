@@ -29,7 +29,16 @@ export type AttendanceExport = {
   fileLabel: string; // 2026-12-05 / 2026-12
   dates: Date[]; // UTC midnights covered
   sections: ExportSection[];
+  /** Statuses shown as legend / total columns (default P, LP, L, T). */
+  codes?: DailyStatus[];
+  /** Sub-heading; default "Daily Attendance" / "Monthly Attendance". */
+  heading?: string;
 };
+
+export const DEFAULT_CODES: DailyStatus[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR'];
+const longName = (s: DailyStatus) => (s === 'LATE_PRESENT' ? 'Late Present' : STATUS_LABEL[s]);
+const shortName = (s: DailyStatus) => (s === 'PRESENT' || s === 'LATE_PRESENT' ? STATUS_CODE[s] : STATUS_LABEL[s]);
+const headingOf = (x: { type: string; heading?: string }) => x.heading ?? `${x.type === 'monthly' ? 'Monthly' : 'Daily'} Attendance`;
 
 export async function buildAttendanceExport(type: 'daily' | 'monthly', start: Date): Promise<AttendanceExport> {
   const dates: Date[] = [];
@@ -128,7 +137,8 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
   });
 
   const nDays = x.dates.length;
-  const totalsCols = monthly ? ['P', 'LP', 'L', 'T', 'Days'] : [];
+  const codes = x.codes ?? DEFAULT_CODES;
+  const totalsCols = monthly ? [...codes.map((s) => STATUS_CODE[s]), 'Days'] : [];
   const colCount = monthly ? 3 + nDays + totalsCols.length : 6;
 
   if (monthly) {
@@ -150,7 +160,7 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
   title.getCell(1).font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
   title.getCell(1).fill = fill(FOREST);
   title.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
-  const sub = ws.addRow([`${monthly ? 'Monthly' : 'Daily'} Attendance — ${x.title}`]);
+  const sub = ws.addRow([`${headingOf(x)} — ${x.title}`]);
   ws.mergeCells(sub.number, 1, sub.number, colCount);
   sub.height = 20;
   sub.getCell(1).font = { bold: true, size: 12, color: { argb: 'FF' + FOREST } };
@@ -162,9 +172,9 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
   let c = 1;
   legend.getCell(c++).value = 'Legend:';
   legend.getCell(1).font = { bold: true, size: 9 };
-  for (const s of ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR'] as DailyStatus[]) {
+  for (const s of codes) {
     const cell = legend.getCell(monthly ? c + 1 : c);
-    cell.value = monthly ? `${STATUS_CODE[s]} = ${STATUS_LABEL[s] === 'LP' ? 'Late Present' : STATUS_LABEL[s]}` : `${STATUS_LABEL[s] === 'LP' ? 'LP (Late Present)' : STATUS_LABEL[s]}`;
+    cell.value = monthly ? `${STATUS_CODE[s]} = ${longName(s)}` : s === 'LATE_PRESENT' ? 'LP (Late Present)' : longName(s);
     cell.font = { bold: true, size: 9, color: { argb: 'FF' + COLORS[s].fg } };
     cell.fill = fill(COLORS[s].bg);
     cell.alignment = { horizontal: 'center' };
@@ -178,9 +188,10 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
   const all = x.sections.flatMap((s) => s.people);
   const tot = counts(all);
   const summary = ws.addRow([]);
+  const parts = (c: Record<string, number>) => codes.map((s) => `${c[s]} ${shortName(s)}`).join(' · ');
   summary.getCell(1).value = monthly
-    ? `${all.length} people · ${tot.PRESENT} P · ${tot.LATE_PRESENT} LP · ${tot.LEAVE} Leave · ${tot.ON_TOUR} Tour (person-days)`
-    : `${all.length} people · ${tot.PRESENT} Present · ${tot.LATE_PRESENT} LP · ${tot.LEAVE} Leave · ${tot.ON_TOUR} Tour · ${tot.BLANK} not marked`;
+    ? `${all.length} people · ${parts(tot)} (person-days)`
+    : `${all.length} people · ${parts(tot)} · ${tot.BLANK} not marked`;
   ws.mergeCells(summary.number, 1, summary.number, colCount);
   summary.getCell(1).font = { italic: true, size: 10, color: { argb: 'FF555E57' } };
   ws.addRow([]);
@@ -210,13 +221,10 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
         const pc = counts([p]);
         const row = ws.addRow([
           idx + 1,
-          p.name + (p.longLeave ? ' (long leave)' : ''),
+          p.name,
           p.detail,
           ...p.days.map((d) => code(d.status)),
-          pc.PRESENT,
-          pc.LATE_PRESENT,
-          pc.LEAVE,
-          pc.ON_TOUR,
+          ...codes.map((s) => pc[s]),
           pc.PRESENT + pc.LATE_PRESENT,
         ]);
         row.eachCell({ includeEmpty: true }, (cell, i) => {
@@ -237,7 +245,7 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
         });
       } else {
         const d = p.days[0];
-        const row = ws.addRow([idx + 1, p.name + (p.longLeave ? ' (long leave)' : ''), p.detail, label(d.status), d.by ?? '', fmtTime(d.at)]);
+        const row = ws.addRow([idx + 1, p.name, p.detail, label(d.status), d.by ?? '', fmtTime(d.at)]);
         row.eachCell({ includeEmpty: true }, (cell, i) => {
           cell.border = thin;
           cell.font = { size: 10 };
@@ -254,9 +262,7 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
     });
 
     const foot = ws.addRow([
-      monthly
-        ? `Total — ${sc.PRESENT} P · ${sc.LATE_PRESENT} LP · ${sc.LEAVE} L · ${sc.ON_TOUR} T`
-        : `Total — ${sc.PRESENT} Present · ${sc.LATE_PRESENT} LP · ${sc.LEAVE} Leave · ${sc.ON_TOUR} Tour · ${sc.BLANK} not marked`,
+      monthly ? `Total — ${parts(sc)}` : `Total — ${parts(sc)} · ${sc.BLANK} not marked`,
     ]);
     ws.mergeCells(foot.number, 1, foot.number, colCount);
     foot.getCell(1).font = { bold: true, size: 9, color: { argb: 'FF' + FOREST } };
@@ -278,6 +284,7 @@ const hex = (s: string) => '#' + s;
 
 export function attendanceHtml(x: AttendanceExport, companyName: string, logoDataUri: string | null): string {
   const monthly = x.type === 'monthly';
+  const codes = x.codes ?? DEFAULT_CODES;
   const all = x.sections.flatMap((s) => s.people);
   const tot = counts(all);
   const chip = (s: string, text: string, n: number) =>
@@ -285,17 +292,14 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
 
   const chips = [
     `<div class="chip total"><b>${all.length}</b><span>People</span></div>`,
-    chip('PRESENT', monthly ? 'Present days' : 'Present', tot.PRESENT),
-    chip('LATE_PRESENT', monthly ? 'LP days' : 'Late Present', tot.LATE_PRESENT),
-    chip('LEAVE', monthly ? 'Leave days' : 'Leave', tot.LEAVE),
-    chip('ON_TOUR', monthly ? 'Tour days' : 'Tour', tot.ON_TOUR),
+    ...codes.map((s) => chip(s, monthly ? `${s === 'LATE_PRESENT' ? 'LP' : STATUS_LABEL[s]} days` : longName(s), tot[s])),
     ...(monthly ? [] : [chip('BLANK', 'Not marked', tot.BLANK)]),
   ].join('');
 
   const sectionsHtml = x.sections
     .map((sec) => {
       const sc = counts(sec.people);
-      const secSummary = `${sc.PRESENT} P · ${sc.LATE_PRESENT} LP · ${sc.LEAVE} L · ${sc.ON_TOUR} T${monthly ? '' : ` · ${sc.BLANK} not marked`}`;
+      const secSummary = `${codes.map((s) => `${sc[s]} ${STATUS_CODE[s]}`).join(' · ')}${monthly ? '' : ` · ${sc.BLANK} not marked`}`;
       let table: string;
       if (monthly) {
         const head = x.dates
@@ -311,20 +315,20 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
                 return `<td class="day mark" style="background:${hex(col.bg)};color:${hex(col.fg)}">${code(d.status)}</td>`;
               })
               .join('');
-            return `<tr><td class="c">${i + 1}</td><td class="name">${esc(p.name)}${p.longLeave ? ' <em>long leave</em>' : ''}</td><td class="det">${esc(
-              p.detail
-            )}</td>${cells}<td class="t">${pc.PRESENT}</td><td class="t">${pc.LATE_PRESENT}</td><td class="t">${pc.LEAVE}</td><td class="t">${pc.ON_TOUR}</td><td class="t days">${
+            return `<tr><td class="c">${i + 1}</td><td class="name">${esc(p.name)}</td><td class="det">${esc(p.detail)}</td>${cells}${codes
+              .map((s) => `<td class="t">${pc[s]}</td>`)
+              .join('')}<td class="t days">${
               pc.PRESENT + pc.LATE_PRESENT
             }</td></tr>`;
           })
           .join('');
-        table = `<table class="grid"><thead><tr><th class="c">Sl</th><th class="name">Name</th><th class="det">${sec.detailLabel}</th>${head}<th class="t">P</th><th class="t">LP</th><th class="t">L</th><th class="t">T</th><th class="t days">Days</th></tr></thead><tbody>${body}</tbody></table>`;
+        table = `<table class="grid"><thead><tr><th class="c">Sl</th><th class="name">Name</th><th class="det">${sec.detailLabel}</th>${head}${codes.map((s) => `<th class="t">${STATUS_CODE[s]}</th>`).join('')}<th class="t days">Days</th></tr></thead><tbody>${body}</tbody></table>`;
       } else {
         const body = sec.people
           .map((p, i) => {
             const d = p.days[0];
             const col = colorOf(d.status);
-            return `<tr><td class="c">${i + 1}</td><td>${esc(p.name)}${p.longLeave ? ' <em>long leave</em>' : ''}</td><td>${esc(
+            return `<tr><td class="c">${i + 1}</td><td>${esc(p.name)}</td><td>${esc(
               p.detail
             )}</td><td class="c"><span class="pill" style="background:${hex(col.bg)};color:${hex(col.fg)}">${label(d.status)}</span></td><td class="muted">${esc(
               d.by ?? ''
@@ -337,13 +341,8 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
     })
     .join('');
 
-  const legend = (['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR'] as DailyStatus[])
-    .map(
-      (s) =>
-        `<span class="lg"><i style="background:${hex(COLORS[s].bg)};color:${hex(COLORS[s].fg)}">${STATUS_CODE[s]}</i>${
-          s === 'LATE_PRESENT' ? 'Late Present' : STATUS_LABEL[s]
-        }</span>`
-    )
+  const legend = codes
+    .map((s) => `<span class="lg"><i style="background:${hex(COLORS[s].bg)};color:${hex(COLORS[s].fg)}">${STATUS_CODE[s]}</i>${longName(s)}</span>`)
     .join('');
 
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -391,11 +390,9 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
   .grid .days { background: #eef6ee; color: ${hex(FOREST)}; }
   footer { margin-top: 10px; font-size: 7pt; color: #8a918c; display: flex; justify-content: space-between; }
   </style></head><body>
-  <header>${logoDataUri ? `<img src="${logoDataUri}" />` : ''}<div><div class="co">${esc(companyName)}</div><div class="ti">${
-    monthly ? 'Monthly' : 'Daily'
-  } Attendance — <b>${esc(x.title)}</b></div></div></header>
+  <header>${logoDataUri ? `<img src="${logoDataUri}" />` : ''}<div><div class="co">${esc(companyName)}</div><div class="ti">${esc(headingOf(x))} — <b>${esc(x.title)}</b></div></div></header>
   <div class="chips">${chips}</div>
-  <div class="legend">${legend}${monthly ? '<span class="lg">Days = Present + LP</span>' : ''}</div>
+  <div class="legend">${legend}${monthly ? `<span class="lg">Days = ${codes.includes('LATE_PRESENT') ? 'Present + LP' : 'Present'}</span>` : ''}</div>
   ${sectionsHtml}
   <footer><span>Generated ${fmtTime(new Date())}</span><span>${esc(companyName)}</span></footer>
   </body></html>`;

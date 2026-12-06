@@ -251,3 +251,25 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
     sourceEntry: { orgNodeId: string | null } | null;
   })[];
 }
+
+/**
+ * (lc,mc,total) per bucket — any list of [start, end] ranges (inclusive),
+ * e.g. the 12 months of a year for the yearly dashboard. Company-wide, or
+ * only groups belonging to `scopeIds`.
+ */
+export async function getExpenseTrendBuckets(buckets: { label: string; start: Date; end: Date }[], scopeIds?: Set<string>) {
+  if (buckets.length === 0) return [];
+  const groups = (await fetchGroupsInRangeWithDate(buckets[0].start, buckets[buckets.length - 1].end)).filter(
+    (g) => !scopeIds || scopeIds.has(g.sourceEntry?.orgNodeId || g.orgNodeId)
+  );
+  return buckets.map((b) => {
+    let lc = 0;
+    let mc = 0;
+    for (const g of groups) {
+      if (g.distributionDate < b.start || g.distributionDate > b.end) continue;
+      lc += groupLc(g);
+      mc += groupMc(g);
+    }
+    return { weekStart: b.label, lc, mc, total: lc + mc };
+  });
+}

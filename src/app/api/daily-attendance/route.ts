@@ -138,12 +138,13 @@ export async function PUT(req: Request) {
       })
     );
 
-    // Management also sits on that day's Work Plan attendee list — keep the
-    // draft plans in step (the attendee list has no LP: it counts as Present).
+    // Management also sits on a Work Plan attendee list. A plan is made the
+    // day before the work it covers, so today's attendance is on the plan
+    // dated tomorrow — keep that draft in step (no LP there: counts as Present).
     if (e.kind === 'USER' && e.status) {
       ops.push(
         prisma.attendee.updateMany({
-          where: { userId: e.id, workPlan: { meetingDate: date, status: 'DRAFT' } },
+          where: { userId: e.id, workPlan: { meetingDate: new Date(date.getTime() + DAY_MS), status: 'DRAFT' } },
           data: { status: (e.status === 'LATE_PRESENT' ? 'PRESENT' : e.status) as any },
         })
       );

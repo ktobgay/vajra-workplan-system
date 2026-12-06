@@ -30,9 +30,9 @@ type DistributionForPdf = {
   // long-leave workers, which get their own block below instead of mixing
   // into this one.
   unassignedWorkers: DistWorker[];
-  // Every unassigned worker on long-term leave — always the
-  // very last block on the roster.
-  unassignedLongLeaveWorkers: DistWorker[];
+  // Everyone away today (Leave / Tour per Daily Attendance, long leave, or
+  // marked on leave in a group) — printed as their own table.
+  leaveWorkers: (DistWorker & { leaveReason: string | null; site: string })[];
   // Recurring standing-duty workers (see standingWorkAssignments.ts) —
   // already resolved against Master Data and filtered down to whoever
   // isn't dispatched to a real group today, by the caller.
@@ -236,39 +236,49 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
     })
     .join('');
 
-  // Unassigned workers aren't dispatched to any group, so they're never
-  // "out of area" — same as any other non-out-of-area group, they absorb the
-  // Diet column into Designation instead of getting a Diet cell. Shared by
-  // all three trailing blocks below.
-  const unassignedDesignationColspan = anyOutOfArea ? 2 : 1;
+  const rowsHtml = groupRowsHtml + standingRowsHtml;
 
-  // The plain "Not yet assigned" treatment — used for both the regular
-  // unassigned pool and the long-leave pool, as two separate blocks (with
-  // the driver/operator block sandwiched between them), so each keeps its
-  // own accurate rowspan count.
-  function notYetAssignedBlock(workers: DistWorker[]) {
-    if (workers.length === 0) return '';
-    const count = workers.length;
-    return workers
-      .map((w, i) => {
-        slNo += 1;
-        const red = w.onLongLeave;
-        const groupCells =
-          i === 0
-            ? `<td rowspan="${count}">--NA--</td>
-               <td rowspan="${count}">Not yet assigned</td>
-               <td rowspan="${count}"></td>
-               <td rowspan="${count}"></td>`
-            : '';
-        return `<tr><td>${slNo}</td>${workerCells(w, red, unassignedDesignationColspan)}${groupCells}</tr>`;
-      })
-      .join('');
+  // Same designation together (designations in the order they first appear).
+  function byDesignation<T extends { designation: string }>(list: T[]): T[] {
+    const order = new Map<string, number>();
+    for (const w of list) {
+      const k = (w.designation || '').trim().toLowerCase();
+      if (!order.has(k)) order.set(k, order.size);
+    }
+    return list
+      .map((w, i) => ({ w, i, k: order.get((w.designation || '').trim().toLowerCase())! }))
+      .sort((a, b) => a.k - b.k || a.i - b.i)
+      .map((x) => x.w);
   }
 
-  const unassignedRowsHtml = notYetAssignedBlock(dist.unassignedWorkers);
-  const unassignedLongLeaveRowsHtml = notYetAssignedBlock(dist.unassignedLongLeaveWorkers);
+  const unassigned = byDesignation(dist.unassignedWorkers);
+  const unassignedHtml =
+    unassigned.length === 0
+      ? ''
+      : `<h2 class="sub">Workers Not Assigned <span>(${unassigned.length})</span></h2>
+  <table class="roster side">
+    <thead><tr><th style="width:50px">Sl.No</th><th>Name</th><th>Designation</th></tr></thead>
+    <tbody>${unassigned
+      .map((w, i) => `<tr><td>${i + 1}</td><td>${esc(w.name)}</td><td>${esc(w.designation)}</td></tr>`)
+      .join('')}</tbody>
+  </table>`;
 
-  const rowsHtml = groupRowsHtml + standingRowsHtml + unassignedRowsHtml + unassignedLongLeaveRowsHtml;
+  const onLeave = byDesignation(dist.leaveWorkers);
+  const leaveHtml =
+    onLeave.length === 0
+      ? ''
+      : `<h2 class="sub leave">Workers on Leave <span>(${onLeave.length})</span></h2>
+  <table class="roster side">
+    <thead><tr><th style="width:50px">Sl.No</th><th>Name</th><th>Designation</th><th>Leave</th><th>Was assigned to</th></tr></thead>
+    <tbody>${onLeave
+      .map(
+        (w, i) =>
+          `<tr><td>${i + 1}</td><td class="red">${esc(w.name)}</td><td>${esc(w.designation)}</td><td>${esc(w.leaveReason ?? 'Leave')}</td><td>${
+            w.site ? esc(w.site) : '<span style="color:#999">—</span>'
+          }</td></tr>`
+      )
+      .join('')}</tbody>
+  </table>`;
 
   return `<!DOCTYPE html>
 <html>
@@ -303,6 +313,12 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
   }
   table.roster th { background: ${brand.colorSecondary4}; text-align: center; }
   table.roster ul { margin: 0; padding-left: 14px; }
+  h2.sub { font-size: 12pt; margin: 22px 0 8px; color: ${brand.colorPrimaryBrown}; border-left: 4px solid ${brand.colorPrimaryGreen}; padding-left: 8px; page-break-after: avoid; }
+  h2.sub span { font-weight: normal; color: #666; font-size: 10.5pt; }
+  h2.sub.leave { border-left-color: #b03434; }
+  table.side tbody tr:nth-child(even) td { background: #fafaf7; }
+  table.side tr { page-break-inside: avoid; }
+  td.red { color: #c00000; }
   .footer-note { margin-top: 26px; font-size: 9.5pt; }
   .footer-note .label { color: #555; margin-bottom: 4px; }
 </style>
@@ -329,12 +345,15 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       </tr>
     </thead>
     <tbody>
-      ${rowsHtml || `<tr><td colspan="${anyOutOfArea ? 8 : 7}" style="color:#999;">-No workers in Master Data yet-</td></tr>`}
+      ${rowsHtml || `<tr><td colspan="${anyOutOfArea ? 8 : 7}" style="color:#999;">-No workers dispatched yet-</td></tr>`}
     </tbody>
   </table>
 
+  ${unassignedHtml}
+  ${leaveHtml}
+
   <div class="footer-note">
-    <div class="label">Note: Names in red are on leave (today) or on long leave.</div>
+    <div class="label">Note: Workers on leave (today, on tour or on long leave) are listed in the "Workers on Leave" table.</div>
   </div>
 </body>
 </html>`;

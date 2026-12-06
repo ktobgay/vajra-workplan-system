@@ -22,15 +22,16 @@ import {
   UserCheck,
   Users,
   UsersRound,
-  Wrench,
   Workflow,
   X,
   CalendarDays,
   ChevronDown,
+  PackageSearch,
+  Warehouse,
   type LucideIcon,
 } from 'lucide-react';
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number; badgeTitle?: string };
 
 // Work Plan → Work Distribution → Work Report are the same day's paperwork,
 // in the order it is filled in.
@@ -41,6 +42,7 @@ const DAILY_NAV: NavItem[] = [
   { href: '/daily-attendance', label: 'Daily Attendance', icon: CalendarCheck },
   { href: '/manpower-requisitions', label: 'Manpower Requisitions', icon: UsersRound },
   { href: '/reservations', label: 'Worker Reservations', icon: CalendarClock },
+  { href: '/material-requests', label: 'Material Requests', icon: PackageSearch },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -53,7 +55,7 @@ const ADMIN_NAV: NavItem[] = [
 
 const ALL_NAV: NavItem[] = [
   ...DAILY_NAV,
-  { href: '/tool-checkouts', label: 'Tool Requisitions', icon: Wrench },
+  { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
   { href: '/dashboard', label: 'Dashboard', icon: Gauge },
   { href: '/account', label: 'Account', icon: KeyRound },
@@ -110,6 +112,30 @@ function useNavAccess() {
       .catch(() => {});
   }, [session?.user]);
 
+  // Store & Procurement head: out-of-stock / low-stock items, requisitions
+  // waiting to be issued and pending material requests, as a sidebar badge.
+  const [storeAlerts, setStoreAlerts] = useState<{ total: number; title: string } | null>(null);
+  useEffect(() => {
+    if (!isProcurementHead) return;
+    const load = () =>
+      fetch('/api/store/alerts')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          const parts = [
+            d.outOfStock?.length ? `${d.outOfStock.length} out of stock` : '',
+            d.lowStock?.length ? `${d.lowStock.length} low on stock` : '',
+            d.awaitingIssue ? `${d.awaitingIssue} awaiting issue` : '',
+            d.pendingMaterialRequests ? `${d.pendingMaterialRequests} material request(s)` : '',
+          ].filter(Boolean);
+          setStoreAlerts({ total: d.total ?? 0, title: parts.join(' · ') });
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 10 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [isProcurementHead]);
+
   useEffect(() => {
     if (!session?.user || isAdmin) return;
     fetch('/api/org/am-i-store-procurement-head')
@@ -124,7 +150,8 @@ function useNavAccess() {
 
   const operations: NavItem[] = [];
   if (isAdminOrDirector || isHead) operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
-  if (isProcurementHead) operations.push({ href: '/tool-checkouts', label: 'Tool Requisitions', icon: Wrench });
+  if (isProcurementHead)
+    operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
   if (!isAdmin && (isRealStoreHead || isRealMechanicalHead)) operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
@@ -134,9 +161,15 @@ function useNavAccess() {
 function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate: () => void }) {
   const Icon = item.icon;
   return (
-    <Link href={item.href} className={`side-link ${active ? 'active' : ''}`} onClick={onNavigate} title={collapsed ? item.label : undefined}>
+    <Link
+      href={item.href}
+      className={`side-link ${active ? 'active' : ''}`}
+      onClick={onNavigate}
+      title={[collapsed ? item.label : '', item.badgeTitle ?? ''].filter(Boolean).join(' — ') || undefined}
+    >
       <Icon className="side-link-icon" size={18} strokeWidth={1.9} aria-hidden="true" />
       <span className="side-link-label">{item.label}</span>
+      {!!item.badge && <span className="side-link-badge">{item.badge > 99 ? '99+' : item.badge}</span>}
     </Link>
   );
 }

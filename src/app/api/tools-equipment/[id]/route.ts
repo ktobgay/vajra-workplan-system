@@ -21,6 +21,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['name', 'active', 'unit'] as const) if (body[key] !== undefined) data[key] = body[key];
   if (body.rate !== undefined) data.rate = body.rate === '' || body.rate === null ? null : Number(body.rate);
   if (body.quantity !== undefined) data.quantity = body.quantity === '' || body.quantity === null ? null : Number(body.quantity);
+  if (body.minStock !== undefined) data.minStock = body.minStock === '' || body.minStock === null ? null : Number(body.minStock);
+  if (body.code !== undefined) {
+    const code = String(body.code ?? '').trim().toUpperCase();
+    if (!code) return NextResponse.json({ error: 'Item code cannot be blank.' }, { status: 400 });
+    const clash = await prisma.toolEquipment.findFirst({ where: { code, id: { not: params.id } }, select: { name: true } });
+    if (clash) return NextResponse.json({ error: `Code ${code} is already used by "${clash.name}".` }, { status: 409 });
+    data.code = code;
+  }
   for (const key of ['specification', 'remark'] as const) {
     if (body[key] !== undefined) data[key] = body[key] == null ? null : String(body[key]).trim() || null;
   }

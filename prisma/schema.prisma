@@ -66,14 +66,17 @@ model User {
   active          Boolean        @default(true)
   createdAt       DateTime       @default(now())
 
-  headOf                OrgNodeHead[]
-  sodForPlans           WorkPlanSod[]
-  sodGroupMemberships   SodGroupMember[]
-  createdEntries        SectionEntry[]    @relation("EntryCreatedBy")
-  attendeeOf            Attendee[]        @relation("AttendeeUser")
-  dailyAttendance       DailyAttendance[] @relation("DailyAttendanceUser")
-  dailyAttendanceMarked DailyAttendance[] @relation("DailyAttendanceMarkedBy")
-  dailyAttendanceLogs   DailyAttendanceLog[] @relation("DailyAttendanceLogBy")
+  headOf                  OrgNodeHead[]
+  sodForPlans             WorkPlanSod[]
+  sodGroupMemberships     SodGroupMember[]
+  createdEntries          SectionEntry[]       @relation("EntryCreatedBy")
+  attendeeOf              Attendee[]           @relation("AttendeeUser")
+  dailyAttendance         DailyAttendance[]    @relation("DailyAttendanceUser")
+  dailyAttendanceMarked   DailyAttendance[]    @relation("DailyAttendanceMarkedBy")
+  dailyAttendanceLogs     DailyAttendanceLog[] @relation("DailyAttendanceLogBy")
+  storeReceipts           StoreReceipt[]       @relation("StoreReceiptBy")
+  materialRequests        MaterialRequest[]    @relation("MaterialRequestBy")
+  materialRequestsHandled MaterialRequest[]    @relation("MaterialRequestHandledBy")
 
   compiledDistributions           WorkDistribution[]           @relation("DistributionCompiledBy")
   createdDistGroups               WorkDistributionGroup[]      @relation("DistGroupCreatedBy")
@@ -123,6 +126,7 @@ model OrgNode {
   workers                Worker[]
   driverVehicles         DriverVehicle[]
   toolsEquipment         ToolEquipment[]
+  materialRequests       MaterialRequest[]
   workDistributionGroups WorkDistributionGroup[]
   manpowerRequisitions   ManpowerRequisition[]
   workerReservations     WorkerReservation[]
@@ -633,20 +637,24 @@ model MaintenanceMaterialLine {
 
 model ToolEquipment {
   id            String   @id @default(cuid())
+  code          String? // auto item code from the name, e.g. "GS-002" (src/lib/itemCode.ts)
   name          String // "Item Name"
+  minStock      Float? // minimum stock level — the store head is alerted at or below it
   specification String?
   remark        String?
-  rate      Float? // unit price
-  quantity  Float? // how many the unit owns — "Amount" (= rate * quantity) is computed on read, not stored
-  unit      String? // e.g. "nos", "pcs"
-  orgNodeId String?
-  orgNode   OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
-  active    Boolean  @default(true)
-  order     Int      @default(0)
-  createdAt DateTime @default(now())
+  rate          Float? // unit price
+  quantity      Float? // how many the unit owns — "Amount" (= rate * quantity) is computed on read, not stored
+  unit          String? // e.g. "nos", "pcs"
+  orgNodeId     String?
+  orgNode       OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active        Boolean  @default(true)
+  order         Int      @default(0)
+  createdAt     DateTime @default(now())
 
   groups                   WorkDistributionGroupTool[]
   maintenanceMaterialLines MaintenanceMaterialLine[]
+  receiptLines             StoreReceiptLine[]
+  materialRequests         MaterialRequest[]
 
   @@map("tools_equipment")
 }
@@ -782,8 +790,8 @@ model WorkDistributionGroup {
   createdBy       User?    @relation("DistGroupCreatedBy", fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())
 
-  workers WorkDistributionWorker[]
-  tools   WorkDistributionGroupTool[]
+  workers    WorkDistributionWorker[]
+  tools      WorkDistributionGroupTool[]
   driverDays WorkDistributionDriverDay[]
 
   @@map("work_distribution_groups")
@@ -1001,4 +1009,81 @@ model WorkerReservation {
 
   @@index([date, workerId])
   @@map("worker_reservations")
+}
+
+// ---------------------------------------------------------------------------
+// STORE & PROCUREMENT registers
+// ---------------------------------------------------------------------------
+
+// "Bills submitted to Infra": items received from a supplier — one row per
+// invoice. Item lines (optional) add their quantity to the store's stock.
+model StoreReceipt {
+  id          String    @id @default(cuid())
+  receivedOn  DateTime // UTC midnight — the month it is filed under
+  supplier    String
+  invoiceNo   String?
+  invoiceDate DateTime?
+  amount      Float // total amount of the invoice
+  projectSite String? // project / site the items are for
+  remarks     String?
+  createdById String
+  createdBy   User      @relation("StoreReceiptBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  lines StoreReceiptLine[]
+
+  @@index([receivedOn])
+  @@map("store_receipts")
+}
+
+model StoreReceiptLine {
+  id            String         @id @default(cuid())
+  receiptId     String
+  receipt       StoreReceipt   @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  toolId        String?
+  tool          ToolEquipment? @relation(fields: [toolId], references: [id], onDelete: SetNull)
+  itemName      String
+  specification String?
+  quantity      Float
+  unit          String?
+  rate          Float?
+  order         Int            @default(0)
+
+  @@map("store_receipt_lines")
+}
+
+enum MaterialRequestStatus {
+  PENDING // waiting for the store
+  ORDERED // store is procuring it
+  RECEIVED // in stock now
+  REJECTED
+}
+
+// A head asks the store to procure something that isn't in stock.
+model MaterialRequest {
+  id            String                @id @default(cuid())
+  itemName      String
+  specification String?
+  quantity      Float
+  unit          String?
+  purpose       String? // what it's needed for / details
+  siteLocation  String?
+  neededBy      DateTime?
+  photo         Bytes? // optional picture of the material (kept small, served by /api/material-requests/[id]/photo)
+  photoType     String?
+  status        MaterialRequestStatus @default(PENDING)
+  storeRemark   String?
+  orgNodeId     String?
+  orgNode       OrgNode?              @relation(fields: [orgNodeId], references: [id], onDelete: SetNull)
+  requestedById String
+  requestedBy   User                  @relation("MaterialRequestBy", fields: [requestedById], references: [id])
+  handledById   String?
+  handledBy     User?                 @relation("MaterialRequestHandledBy", fields: [handledById], references: [id])
+  toolId        String? // the Master Data item once received
+  tool          ToolEquipment?        @relation(fields: [toolId], references: [id], onDelete: SetNull)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@index([status])
+  @@map("material_requests")
 }

@@ -1,0 +1,84 @@
+'use client';
+
+import { STOCK_COLOR, STOCK_LABEL, type StockLevel } from '@/lib/storeStock';
+
+export type StoreItem = {
+  id: string;
+  code: string | null;
+  name: string;
+  specification: string | null;
+  unit: string | null;
+  rate: number | null;
+  quantity: number | null;
+  minStock: number | null;
+  active: boolean;
+  checkedOutCount: number;
+  orgNodeId: string | null;
+  orgNode: { id: string; name: string } | null;
+};
+
+export async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  const res = await fetch(url, init);
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: d.error || 'Something went wrong.' };
+  return { ok: true, data: d as T };
+}
+
+export const fmtDate = (iso: string | null | undefined) =>
+  iso ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso)) : '';
+
+export const fmtLongDate = (iso: string) =>
+  new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+
+export const money = (n: number | null | undefined) =>
+  n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export const qty = (n: number | null | undefined, unit?: string | null) => (n == null ? '—' : `${+n.toFixed(3)}${unit ? ` ${unit}` : ''}`);
+
+export const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+export function StockBadge({ level }: { level: StockLevel }) {
+  const c = STOCK_COLOR[level];
+  return (
+    <span className="stock-badge" style={{ color: c.fg, background: c.bg }}>
+      {STOCK_LABEL[level]}
+    </span>
+  );
+}
+
+export function ErrorCard({ msg }: { msg: string }) {
+  if (!msg) return null;
+  return (
+    <div className="card" style={{ borderColor: 'var(--danger)', color: 'var(--danger)', padding: '10px 14px' }}>
+      {msg}
+    </div>
+  );
+}
+
+/** A row of pill buttons used as a filter. */
+export function Chips<K extends string>({ value, onChange, options }: { value: K; onChange: (k: K) => void; options: { key: K; label: string; count?: number }[] }) {
+  return (
+    <div className="chip-row">
+      {options.map((o) => (
+        <button key={o.key} type="button" className={`chip${value === o.key ? ' chip-active' : ''}`} onClick={() => onChange(o.key)}>
+          {o.label}
+          {o.count != null && <span className="chip-count">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Groups items by their store for <Combobox sections>. */
+export function sectionsByStore(items: StoreItem[]) {
+  const map = new Map<string, StoreItem[]>();
+  for (const t of items) {
+    const k = t.orgNode?.name ?? 'Shared (all stores)';
+    if (!map.has(k)) map.set(k, []);
+    map.get(k)!.push(t);
+  }
+  return [...map.entries()].map(([label, options]) => ({ label, options }));
+}

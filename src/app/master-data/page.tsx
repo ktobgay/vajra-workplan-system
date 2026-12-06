@@ -41,6 +41,8 @@ type DriverRow = {
 
 type ToolRow = {
   id: string;
+  code: string | null;
+  minStock: number | null;
   name: string;
   specification: string | null;
   remark: string | null;
@@ -1411,6 +1413,8 @@ function StoreUnitToolList({
   const [quantity, setQuantity] = useState('');
   const [unit, setUnit] = useState('');
   const [remark, setRemark] = useState('');
+  const [minStock, setMinStock] = useState('');
+  const [addMsg, setAddMsg] = useState('');
   const [search, setSearch] = useState('');
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string; problems?: string[] } | null>(null);
@@ -1421,7 +1425,7 @@ function StoreUnitToolList({
 
   const q = search.trim().toLowerCase();
   const filteredRows = q
-    ? rows.filter((r) => `${r.name} ${r.specification ?? ''} ${r.remark ?? ''}`.toLowerCase().includes(q))
+    ? rows.filter((r) => `${r.code ?? ''} ${r.name} ${r.specification ?? ''} ${r.remark ?? ''}`.toLowerCase().includes(q))
     : rows;
 
   async function importFile(file: File) {
@@ -1440,7 +1444,7 @@ function StoreUnitToolList({
     }
     setImportMsg({
       ok: true,
-      text: `Imported into ${unitName}: ${d.created} added, ${d.updated} updated.`,
+      text: `Imported into ${unitName}: ${d.created} new item(s) added, ${d.updated} existing item(s) topped up with the sheet's quantity.`,
       problems: d.problems,
     });
     await api('/api/tools-equipment', 'GET'); // refresh the list
@@ -1456,12 +1460,21 @@ function StoreUnitToolList({
             <input type="number" placeholder="Quantity" value={quantity} onChange={(e) => setQuantity(e.target.value)} style={{ width: 90 }} />
             <input placeholder="Unit (nos, pcs…)" value={unit} onChange={(e) => setUnit(e.target.value)} style={{ width: 120 }} />
             <input type="number" placeholder="Rate" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
+            <input
+              type="number"
+              placeholder="Min. level"
+              title="Alert the store when available stock falls to this level"
+              value={minStock}
+              onChange={(e) => setMinStock(e.target.value)}
+              style={{ width: 100 }}
+            />
             <input placeholder="Remark" value={remark} onChange={(e) => setRemark(e.target.value)} style={{ flex: '1 1 160px' }} />
             <button
               className="btn btn-primary"
               type="button"
               onClick={async () => {
                 if (!name.trim()) return;
+                setAddMsg('');
                 const r = await api('/api/tools-equipment', 'POST', {
                   name: name.trim(),
                   specification: specification.trim() || null,
@@ -1469,9 +1482,19 @@ function StoreUnitToolList({
                   quantity: quantity === '' ? null : Number(quantity),
                   unit: unit.trim() || null,
                   remark: remark.trim() || null,
+                  minStock: minStock === '' ? null : Number(minStock),
                   orgNodeId: unitId,
                 });
+                if (r?.mergedInto) {
+                  setAddMsg(
+                    `${r.code ? r.code + ' · ' : ''}${r.name}${r.specification ? ' — ' + r.specification : ''} was already in ${unitName}` +
+                      (quantity !== '' ? ` — added ${quantity} to its stock (now ${r.quantity ?? '—'}${r.unit ? ' ' + r.unit : ''}).` : ' — no new item created.')
+                  );
+                } else if (r) {
+                  setAddMsg(`Added ${r.code ? r.code + ' · ' : ''}${r.name}.`);
+                }
                 if (r) {
+                  setMinStock('');
                   setName('');
                   setSpecification('');
                   setRate('');
@@ -1484,6 +1507,11 @@ function StoreUnitToolList({
               Add
             </button>
           </div>
+          {addMsg && (
+            <div className="meta" style={{ marginTop: -4, marginBottom: 10, color: 'var(--color-primary-green)', fontWeight: 600 }}>
+              {addMsg}
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
             <input
               ref={fileRef}
@@ -1526,10 +1554,12 @@ function StoreUnitToolList({
         <thead>
           <tr>
             <th>Sl. No.</th>
+            <th>Code</th>
             <th>Item Name</th>
             <th>Specification</th>
             <th>Quantity</th>
             <th>Unit</th>
+            <th title="Alert the store when available stock falls to this level">Min. level</th>
             <th>Rate</th>
             <th>Amount</th>
             <th>Remark</th>
@@ -1540,6 +1570,14 @@ function StoreUnitToolList({
           {filteredRows.map((r, i) => (
             <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
               <td>{i + 1}</td>
+              <td>
+                <EditableText
+                  value={r.code || ''}
+                  placeholder="code"
+                  width={90}
+                  onCommit={(v) => v.trim() && v.trim().toUpperCase() !== r.code && api(`/api/tools-equipment/${r.id}`, 'PATCH', { code: v.trim() })}
+                />
+              </td>
               <td>
                 <EditableText value={r.name} width={170} onCommit={(v) => v.trim() && api(`/api/tools-equipment/${r.id}`, 'PATCH', { name: v.trim() })} />
               </td>
@@ -1568,6 +1606,9 @@ function StoreUnitToolList({
                 />
               </td>
               <td>
+                <EditableNumber value={r.minStock} width={65} placeholder="—" onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { minStock: v })} />
+              </td>
+              <td>
                 <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/tools-equipment/${r.id}`, 'PATCH', { rate: v })} />
               </td>
               <td>{amount(r) != null ? amount(r)!.toLocaleString() : '—'}</td>
@@ -1591,14 +1632,14 @@ function StoreUnitToolList({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={11} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? `None yet for ${unitName}.` : `No items match your search in ${unitName}.`}
               </td>
             </tr>
           )}
           {rows.length > 0 && !q && (
             <tr>
-              <td colSpan={6} style={{ textAlign: 'right', fontWeight: 700 }}>
+              <td colSpan={8} style={{ textAlign: 'right', fontWeight: 700 }}>
                 Total
               </td>
               <td style={{ fontWeight: 700 }}>{total.toLocaleString()}</td>

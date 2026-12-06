@@ -31,6 +31,7 @@ type WorkerRow = {
 };
 type ToolOption = {
   id: string;
+  code?: string | null;
   name: string;
   specification?: string | null;
   unit?: string | null;
@@ -117,8 +118,8 @@ function money(n: number) {
 }
 
 /** "Item name — specification", so same-name items with different specs can be told apart. */
-function itemLabel(t: { name: string; specification?: string | null }) {
-  return t.specification ? `${t.name} — ${t.specification}` : t.name;
+function itemLabel(t: { code?: string | null; name: string; specification?: string | null }) {
+  return `${t.code ? `${t.code} · ` : ''}${t.specification ? `${t.name} — ${t.specification}` : t.name}`;
 }
 
 /** A driver named as labour, in the shape the worker pay rule takes. */
@@ -972,93 +973,123 @@ function GroupCard({
             : 'Materials requested:'}
         </div>
         {group.tools.length === 0 && (locked || !canEdit) && <span className="meta">None added.</span>}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {group.tools.map((t) => {
-            const amount = toolCost(t);
-            const status = requisitionStatus(t);
-            const issued = issuedQuantity(t);
-            return (
-              <div
-                key={t.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                  padding: '6px 10px',
-                  background: 'var(--bg-page)',
-                  borderRadius: 8,
-                  opacity: dayEnd && status === 'RETURNED' ? 0.7 : 1,
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  {itemLabel(t.tool)}
-                  {!locked && canEdit && status === 'REQUESTED' ? (
-                    <input
-                      type="number"
-                      min={1}
-                      defaultValue={t.quantityRequested}
-                      key={`${t.id}-${t.quantityRequested}`}
-                      onBlur={(e) => {
-                        const v = parseInt(e.target.value, 10);
-                        if (v > 0 && v !== t.quantityRequested) onUpdateToolQuantity(t.id, v);
-                      }}
-                      title="Quantity requested from Store & Procurement"
-                      style={{ width: 55 }}
-                    />
-                  ) : (
-                    <span className="meta">requested {t.quantityRequested}</span>
-                  )}
+        {group.tools.length > 0 && (
+          <div className="table-scroll">
+            <table className="plan-table materials-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 36 }}>Sl</th>
+                  <th style={{ width: 90 }}>Code</th>
+                  <th>Item</th>
+                  <th>Specification</th>
+                  <th style={{ width: 90 }}>Requested</th>
                   {dayEnd && (
                     <>
-                      {status === 'REQUESTED' && (
-                        <span className="tag tag-draft" title="Waiting for the Store & Procurement head to issue it">
-                          Awaiting issue
-                        </span>
-                      )}
-                      {status === 'ISSUED' && <span className="tag">Issued {issued}</span>}
-                      {status === 'RETURNED' && (
-                        <span className="tag tag-published">
-                          Issued {issued} · Returned {t.quantityReturned} · Used {usedQuantity(t)}
-                        </span>
-                      )}
-                      {!locked && canEdit ? (
-                        <input
-                          type="number"
-                          min={0}
-                          defaultValue={t.rate ?? ''}
-                          key={`${t.id}-rate-${t.rate}`}
-                          onBlur={(e) => onUpdateToolRate(t.id, e.target.value)}
-                          title="Rate per unit used"
-                          placeholder="Rate"
-                          style={{ width: 70 }}
-                        />
-                      ) : (
-                        t.rate != null && <span className="meta">@ {money(t.rate)}</span>
-                      )}
-                      {amount != null && status !== 'REQUESTED' && <span className="meta">= {money(amount)}</span>}
+                      <th>Status</th>
+                      <th style={{ width: 70 }}>Issued</th>
+                      <th style={{ width: 70 }}>Returned</th>
+                      <th style={{ width: 60 }}>Used</th>
+                      <th style={{ width: 90 }}>Rate</th>
+                      <th style={{ width: 100 }}>Amount</th>
                     </>
                   )}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  {!locked && canEdit && status === 'REQUESTED' && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveTool(t.id)}
-                      className="icon-btn"
-                      title="Remove"
-                    >
-                      ×
-                    </button>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+                  {!locked && canEdit && <th style={{ width: 36 }}></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {group.tools.map((t, i) => {
+                  const amount = toolCost(t);
+                  const status = requisitionStatus(t);
+                  const issued = issuedQuantity(t);
+                  const unit = t.tool.unit ? ` ${t.tool.unit}` : '';
+                  return (
+                    <tr key={t.id} style={{ opacity: dayEnd && status === 'RETURNED' ? 0.75 : 1 }}>
+                      <td>{i + 1}</td>
+                      <td className="meta">{t.tool.code || '—'}</td>
+                      <td>{t.tool.name}</td>
+                      <td className="meta">{t.tool.specification || '—'}</td>
+                      <td>
+                        {!locked && canEdit && status === 'REQUESTED' ? (
+                          <input
+                            type="number"
+                            min={1}
+                            defaultValue={t.quantityRequested}
+                            key={`${t.id}-${t.quantityRequested}`}
+                            onBlur={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              if (v > 0 && v !== t.quantityRequested) onUpdateToolQuantity(t.id, v);
+                            }}
+                            title="Quantity requested from Store & Procurement"
+                            style={{ width: 64 }}
+                          />
+                        ) : (
+                          <>
+                            {t.quantityRequested}
+                            {unit}
+                          </>
+                        )}
+                      </td>
+                      {dayEnd && (
+                        <>
+                          <td>
+                            {status === 'REQUESTED' && (
+                              <span className="tag tag-draft" title="Waiting for the Store & Procurement head to issue it">
+                                Awaiting issue
+                              </span>
+                            )}
+                            {status === 'ISSUED' && <span className="tag">Issued</span>}
+                            {status === 'RETURNED' && <span className="tag tag-published">Returned</span>}
+                          </td>
+                          <td>{issued ?? '—'}</td>
+                          <td>{status === 'RETURNED' ? t.quantityReturned : '—'}</td>
+                          <td>{status === 'REQUESTED' ? '—' : <strong>{usedQuantity(t)}</strong>}</td>
+                          <td>
+                            {!locked && canEdit ? (
+                              <input
+                                type="number"
+                                min={0}
+                                defaultValue={t.rate ?? ''}
+                                key={`${t.id}-rate-${t.rate}`}
+                                onBlur={(e) => onUpdateToolRate(t.id, e.target.value)}
+                                title="Rate per unit used"
+                                placeholder="Rate"
+                                style={{ width: 76 }}
+                              />
+                            ) : t.rate != null ? (
+                              money(t.rate)
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>{amount != null && status !== 'REQUESTED' ? money(amount) : '—'}</td>
+                        </>
+                      )}
+                      {!locked && canEdit && (
+                        <td>
+                          {status === 'REQUESTED' && (
+                            <button type="button" onClick={() => onRemoveTool(t.id)} className="icon-btn" title="Remove">
+                              ×
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
         {!locked && canEdit && (
-          <AddToolForm options={toolOptions} existingIds={group.tools.map((t) => t.tool.id)} onAdd={onAddTool} />
+          <>
+            <AddToolForm options={toolOptions} existingIds={group.tools.map((t) => t.tool.id)} onAdd={onAddTool} />
+            <div className="meta" style={{ marginTop: 6, fontSize: 12.5 }}>
+              Need something that isn’t in stock?{' '}
+              <a href="/material-requests" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary-green)', fontWeight: 600 }}>
+                Request it from the store →
+              </a>
+            </div>
+          </>
         )}
         {dayEnd && group.tools.length > 0 && (
           <div className="meta" style={{ marginTop: 6, fontWeight: 700 }}>
@@ -1196,7 +1227,7 @@ function AddToolForm({
             setQty('1');
           }}
           getLabel={(o) => `${itemLabel(o)}${o.quantity != null ? ` (${remaining(o)} of ${o.quantity}${o.unit ? ' ' + o.unit : ''} available)` : ''}`}
-          getSearchText={(o) => `${o.name} ${o.specification ?? ''}`}
+          getSearchText={(o) => `${o.code ?? ''} ${o.name} ${o.specification ?? ''}`}
           placeholder="Search or select a material…"
           emptyText="No material matches that search."
         />

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { generateItemCode } from '@/lib/itemCode';
 import { getServerSession } from 'next-auth';
 import ExcelJS from 'exceljs';
 import { authOptions } from '@/lib/auth';
@@ -76,9 +77,10 @@ export async function GET() {
 /**
  * POST (multipart: file, orgNodeId) — bulk-import a store's items from an
  * .xlsx sheet. The header row is found in the first 10 rows. An item already
- * in that store with the same Item Name + Specification is updated; anything
- * else is added. Amount is always Quantity × Rate, so the sheet's own Amount
- * column is ignored.
+ * in that store with the same Item Name + Specification gets the sheet's
+ * quantity added to its stock (rate / unit / remark updated when given);
+ * anything else is added as a new item with its own item code. Amount is
+ * always Quantity × Rate, so the sheet's own Amount column is ignored.
  */
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
@@ -160,14 +162,26 @@ export async function POST(req: Request) {
   let order = await prisma.toolEquipment.count();
   let created = 0;
   let updated = 0;
+  // An item already in this store gets the sheet's quantity ADDED to its
+  // stock (rate / unit / remark updated when the sheet has them).
   for (const it of items) {
     const k = keyOf(it.name, it.specification);
     const id = byKey.get(k);
     if (id) {
-      await prisma.toolEquipment.update({ where: { id }, data: { ...it, active: true } });
+      const cur = await prisma.toolEquipment.findUnique({ where: { id }, select: { quantity: true } });
+      await prisma.toolEquipment.update({
+        where: { id },
+        data: {
+          active: true,
+          quantity: it.quantity == null ? cur?.quantity ?? null : (cur?.quantity ?? 0) + it.quantity,
+          ...(it.rate != null ? { rate: it.rate } : {}),
+          ...(it.unit ? { unit: it.unit } : {}),
+          ...(it.remark ? { remark: it.remark } : {}),
+        },
+      });
       updated++;
     } else {
-      const row = await prisma.toolEquipment.create({ data: { ...it, orgNodeId, order: order++ } });
+      const row = await prisma.toolEquipment.create({ data: { ...it, code: await generateItemCode(it.name), orgNodeId, order: order++ } });
       byKey.set(k, row.id);
       created++;
     }

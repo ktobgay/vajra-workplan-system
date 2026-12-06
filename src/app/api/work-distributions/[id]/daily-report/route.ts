@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { workDescriptionWithPurposes } from '@/lib/requisitionPurpose';
 import { backfillMissingWages } from '@/lib/backfillWages';
 import { getServerSession } from 'next-auth';
 import fs from 'fs';
@@ -55,6 +56,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               discussionPoints: true,
               manpowerLines: true,
               orgNode: { select: { name: true } },
+              // Manpower requisitions' "For" — used as the work description
+              // when the Work Plan's own Work Description was left blank.
+              manpowerRequisitions: { where: { driverVehicleId: null }, orderBy: { order: 'asc' }, select: { purpose: true } },
             },
           },
         },
@@ -101,7 +105,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     return {
       ...g,
       siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
-      remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
+      remarks: g.sourceEntry
+        ? workDescriptionWithPurposes(g.sourceEntry.discussionPoints, g.sourceEntry.manpowerRequisitions.map((r) => r.purpose))
+        : g.remarks,
       workers: [...g.workers, ...(plannedDrivers.get(g.id) ?? []).map(driverAsPayRow)],
     };
   }) as any;

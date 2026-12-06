@@ -33,6 +33,8 @@ function esc(s: string | null | undefined) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// meetingDate is the day the plan covers (UTC midnight); the meeting itself
+// is held the day before — the PDF shows that as "Date of Meeting".
 function fmtDate(d: Date) {
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
     .format(d)
@@ -263,7 +265,7 @@ export function buildWorkPlanHtml(
   <table class="meta">
     <tr>
       <td class="label">Project Name</td><td>${esc(plan.projectName)}</td>
-      <td class="label">Date of Meeting</td><td>${fmtDate(plan.meetingDate)}</td>
+      <td class="label">Date of Meeting</td><td>${fmtDate(new Date(plan.meetingDate.getTime() - 24 * 60 * 60 * 1000))}</td>
     </tr>
     <tr>
       <td class="label">Start Time</td><td>${esc(formatTime12h(plan.startTime))}</td>

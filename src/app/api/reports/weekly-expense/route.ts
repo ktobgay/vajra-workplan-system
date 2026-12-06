@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { backfillMissingWages } from '@/lib/backfillWages';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -15,6 +16,8 @@ const TREND_WEEKS = 8;
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // Blank pay rates on roster rows are taken from Master Data.
+  await backfillMissingWages();
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
 

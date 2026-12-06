@@ -42,7 +42,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           groups: {
             orderBy: { order: 'asc' },
             include: {
-              workers: { orderBy: { order: 'asc' } },
+              workers: { orderBy: { order: 'asc' }, include: { worker: { select: { dailyWage: true, otNormalWage: true, otOddWage: true } } } },
               tools: { orderBy: { order: 'asc' } },
               drivers: { orderBy: { order: 'asc' } },
             },
@@ -150,6 +150,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
             workerId: w.workerId,
             onLeave: false,
             order: w.order,
+            // Pay rates always come from Master Data (as when a worker is added by hand).
+            wage: w.worker.dailyWage,
+            otNormalWage: w.worker.otNormalWage,
+            otOddWage: w.worker.otOddWage,
           })),
         });
       }

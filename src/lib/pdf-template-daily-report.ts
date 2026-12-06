@@ -91,32 +91,42 @@ export function buildDailyWorkReportHtml(
 ) {
   const missingWageNames = new Set<string>();
 
-  const sectionARows = [...dist.groups]
-    .sort((a, b) => a.order - b.order)
-    .map((g, i) => {
-      const working = g.workers.filter((w) => !w.onLeave);
-      const amount = working.reduce((sum, w) => {
-        const pay = workerPay(w);
-        if (pay == null) {
-          missingWageNames.add(w.worker.name);
-          return sum;
-        }
-        return sum + pay;
-      }, 0);
-      const description =
-        g.remarks.length === 0
-          ? ''
-          : g.remarks.length === 1
-            ? esc(g.remarks[0])
-            : `<ul>${g.remarks.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
-      return { html: `<tr>
+  // One row per Area of Workplace: groups of different units working at the
+  // same place (e.g. two heads' "Site Development") are clubbed together —
+  // workers and amounts added up, work descriptions merged.
+  type AreaRow = { site: string; workers: number; amount: number; remarks: string[] };
+  const areas = new Map<string, AreaRow>();
+  for (const g of [...dist.groups].sort((a, b) => a.order - b.order)) {
+    const working = g.workers.filter((w) => !w.onLeave);
+    const amount = working.reduce((sum, w) => {
+      const pay = workerPay(w);
+      if (pay == null) {
+        missingWageNames.add(w.worker.name);
+        return sum;
+      }
+      return sum + pay;
+    }, 0);
+    const key = (g.siteLocation || '').trim().toLowerCase();
+    const area = areas.get(key) ?? { site: g.siteLocation, workers: 0, amount: 0, remarks: [] };
+    area.workers += working.length;
+    area.amount += amount;
+    for (const r of g.remarks) if (!area.remarks.some((x) => x.trim().toLowerCase() === r.trim().toLowerCase())) area.remarks.push(r);
+    areas.set(key, area);
+  }
+  const sectionARows = [...areas.values()].map((a, i) => {
+    const description =
+      a.remarks.length === 0 ? '' : a.remarks.length === 1 ? esc(a.remarks[0]) : `<ul>${a.remarks.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
+    return {
+      html: `<tr>
         <td>${i + 1}</td>
-        <td>${esc(g.siteLocation)}</td>
-        <td style="text-align:center;">${working.length}</td>
-        <td style="text-align:right;">${money(amount)}</td>
+        <td>${esc(a.site)}</td>
+        <td style="text-align:center;">${a.workers}</td>
+        <td style="text-align:right;">${money(a.amount)}</td>
         <td>${description}</td>
-      </tr>`, amount };
-    });
+      </tr>`,
+      amount: a.amount,
+    };
+  });
 
   const sectionATotal = sectionARows.reduce((sum, r) => sum + r.amount, 0);
   const sectionBTotal = piuRows.reduce((sum, r) => sum + r.amount, 0);

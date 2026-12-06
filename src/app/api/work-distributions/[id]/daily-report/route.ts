@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { backfillMissingWages } from '@/lib/backfillWages';
 import { getServerSession } from 'next-auth';
 import fs from 'fs';
 import path from 'path';
@@ -26,6 +27,8 @@ const USER_ONLY_ROLES: { userRole: string; label: string }[] = [
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // Blank pay rates on roster rows are taken from Master Data.
+  await backfillMissingWages();
 
   const dist = await prisma.workDistribution.findUnique({
     where: { id: params.id },

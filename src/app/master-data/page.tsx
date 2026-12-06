@@ -1260,7 +1260,7 @@ function DriverTab({
             <th>Vehicle</th>
             <th>Number Plate</th>
             <th title="Fixed hire rate — pre-fills onto Vehicle Engagement records">Rate</th>
-            <th title="This driver/operator's own salary — costed in a Work Distribution group when named as labour there, otherwise in the Daily Work Report's Drivers/Operators PIU row">Daily Wage</th>
+            <th title="This driver/operator's own salary — always counted in the Daily Work Report's Drivers/Operators PIU row (and in a Work Distribution group's hours/OT when named as labour there)">Daily Wage</th>
             <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
             <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
             <th></th>

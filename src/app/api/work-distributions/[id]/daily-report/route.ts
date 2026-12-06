@@ -88,10 +88,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     } as any;
   }
 
-  // Drivers named as labour in a group are costed in that group (their
-  // day-end hours/OT) — and so left out of the PIU Drivers/Operators row.
+  // Drivers named as labour in a group also print in that group with their
+  // day-end hours/OT; the PIU section still lists every role in full.
   const plannedDrivers = await plannedDriversByGroup(dist.groups as any);
-  const driversCostedInGroups = new Set(Array.from(plannedDrivers.values()).flatMap((l) => l.map((d) => d.id)));
 
   // Site location & remarks always reflect the current Agenda 2 entry.
   dist.groups = dist.groups.map((g) => {
@@ -122,7 +121,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // Section B (PIU Expenditure).
   const piuUsers = await prisma.user.findMany({ where: { active: true, piuRole: { not: null } } });
   const technicianWorkers = await prisma.worker.findMany({ where: { active: true, category: 'TECHNICIAN' } });
-  const driverOperatorList = (await prisma.driverVehicle.findMany({ where: { active: true } })).filter((d) => !driversCostedInGroups.has(d.id));
+  // Every active PIU role, regardless of attendance or Work Plan/Distribution involvement.
+  const driverOperatorList = await prisma.driverVehicle.findMany({ where: { active: true } });
   const driverOperatorUsers = piuUsers.filter((u) => u.piuRole === 'DRIVER_OPERATOR');
 
   const missingPiuSalaryNames: string[] = [];

@@ -36,7 +36,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const source = await prisma.workPlan.findUnique({
     where: { id: params.id },
     include: {
-      entries: { orderBy: { order: 'asc' }, include: { items: { orderBy: { order: 'asc' } } } },
+      entries: { orderBy: { order: 'asc' }, include: { items: { orderBy: { order: 'asc' } }, manpowerRequisitions: { orderBy: { order: 'asc' } } } },
       workDistribution: {
         include: {
           groups: {
@@ -96,6 +96,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   };
 
   const entryIdMap = new Map<string, string>();
+  // Old requisition id → its copy on the new day, so workers dispatched for a
+  // requisition stay tagged to it (their own unit's head keeps control of their
+  // hours/OT, not the head of the site they're working at).
+  const requisitionIdMap = new Map<string, string>();
   for (const e of source.entries.filter((x) => !keep || keep.has(x.id))) {
     const newEntry = await prisma.sectionEntry.create({
       data: {
@@ -113,6 +117,22 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       },
     });
     entryIdMap.set(e.id, newEntry.id);
+    for (const r of e.manpowerRequisitions) {
+      const copy = await prisma.manpowerRequisition.create({
+        data: {
+          sectionEntryId: newEntry.id,
+          targetOrgNodeId: r.targetOrgNodeId,
+          manpowerTypeId: r.manpowerTypeId,
+          driverVehicleId: r.driverVehicleId,
+          manpowerLabel: r.manpowerLabel,
+          quantity: r.quantity,
+          order: r.order,
+          purpose: r.purpose,
+          createdByUserId: r.createdByUserId,
+        },
+      });
+      requisitionIdMap.set(r.id, copy.id);
+    }
   }
 
   const newDistribution = await prisma.workDistribution.create({
@@ -150,6 +170,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
             workerId: w.workerId,
             onLeave: false,
             order: w.order,
+            requisitionId: w.requisitionId ? requisitionIdMap.get(w.requisitionId) ?? null : null,
             // Pay rates always come from Master Data (as when a worker is added by hand).
             wage: w.worker.dailyWage,
             otNormalWage: w.worker.otNormalWage,

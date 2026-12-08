@@ -3,6 +3,7 @@ import { workerPay } from './otWages';
 import { getOrgTree } from './org';
 import { toolCost, type ToolRequisitionQty } from './toolRequisition';
 import { driverAsPayRow, plannedDriversByGroup } from './plannedDrivers';
+import { workDescriptionWithPurposes } from './requisitionPurpose';
 
 // ---------------------------------------------------------------------------
 // Weekly Expense Statement / Dashboard — aggregates the Daily Manpower &
@@ -47,7 +48,12 @@ type GroupForExpense = GroupCostInputs & {
     linkedTopic: { name: string } | null;
     discussionPoints: string[];
     orgNodeId: string | null;
+    items: { text: string }[];
+    manpowerRequisitions: { purpose: string | null }[];
   } | null;
+  // For a group whose agenda entry was removed: the requisitions its workers
+  // were dispatched on still say what the work was and where.
+  requisitionHints: { purpose: string | null; site: string }[];
 };
 
 export type ExpenseRow = { siteLocation: string; description: string; lc: number; mc: number; total: number };
@@ -93,11 +99,20 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
               share: true,
               transferStatus: true,
               worker: { select: { name: true } },
+              requisition: { select: { purpose: true, sectionEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } } },
             },
           },
           tools: { select: TOOL_COST_SELECT },
           sourceEntry: {
-            select: { topic: true, discussionPoints: true, manpowerLines: true, orgNodeId: true, linkedTopic: { select: { name: true } } },
+            select: {
+              topic: true,
+              discussionPoints: true,
+              manpowerLines: true,
+              orgNodeId: true,
+              linkedTopic: { select: { name: true } },
+              items: { select: { text: true }, orderBy: { order: 'asc' } },
+              manpowerRequisitions: { select: { purpose: true }, orderBy: { order: 'asc' } },
+            },
           },
         },
       },
@@ -106,7 +121,13 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
   const groups = dists.flatMap((d) => d.groups);
   // Drivers named as labour in a group's Work Plan entry are costed there too.
   const planned = await plannedDriversByGroup(groups);
-  return groups.map((g) => ({ ...g, workers: [...g.workers, ...(planned.get(g.id) ?? []).map(driverAsPayRow)] })) as any;
+  return groups.map((g) => ({
+    ...g,
+    requisitionHints: g.workers
+      .filter((w) => w.requisition)
+      .map((w) => ({ purpose: w.requisition!.purpose, site: w.requisition!.sectionEntry.linkedTopic?.name || w.requisition!.sectionEntry.topic || '' })),
+    workers: [...g.workers, ...(planned.get(g.id) ?? []).map(driverAsPayRow)],
+  })) as any;
 }
 
 /** Ids of the given nodes and everything beneath them. */
@@ -144,8 +165,17 @@ export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date, rootI
   const rowsByOrgNode = new Map<string, Map<string, ExpenseRow>>();
   for (const g of groups) {
     const orgNodeId = g.sourceEntry?.orgNodeId || g.orgNodeId;
-    const siteLocation = g.sourceEntry ? g.sourceEntry.linkedTopic?.name || g.sourceEntry.topic || '' : g.siteLocation;
-    const description = (g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks).join('; ');
+    const siteLocation =
+      (g.sourceEntry ? g.sourceEntry.linkedTopic?.name || g.sourceEntry.topic || '' : g.siteLocation) ||
+      g.requisitionHints.find((h) => h.site)?.site ||
+      '';
+    // Work items, then any requisition "For" text they don't already cover —
+    // same as the Daily Work Report.
+    const workItems = g.sourceEntry
+      ? [...g.sourceEntry.discussionPoints, ...g.sourceEntry.items.map((i) => i.text)].map((t) => t.trim()).filter(Boolean)
+      : g.remarks;
+    const purposes = g.sourceEntry ? g.sourceEntry.manpowerRequisitions.map((r) => r.purpose) : g.requisitionHints.map((h) => h.purpose);
+    const description = [...new Set(workDescriptionWithPurposes(workItems, purposes))].join('; ');
     const lc = groupLc(g);
     const mc = groupMc(g);
     if (lc === 0 && mc === 0) continue;
@@ -238,14 +268,29 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
     include: {
       groups: {
         include: {
-          workers: { select: { onLeave: true, wage: true, otNormalWage: true, otOddWage: true, otHours: true, halfDay: true, share: true, transferStatus: true } },
+          workers: {
+            select: {
+              onLeave: true,
+              wage: true,
+              otNormalWage: true,
+              otOddWage: true,
+              otHours: true,
+              halfDay: true,
+              share: true,
+              transferStatus: true,
+              worker: { select: { name: true } },
+            },
+          },
           tools: { select: TOOL_COST_SELECT },
-          sourceEntry: { select: { orgNodeId: true } },
+          sourceEntry: { select: { orgNodeId: true, manpowerLines: true } },
         },
       },
     },
   });
-  return dists.flatMap((d) => d.groups.map((g) => ({ ...g, distributionDate: d.distributionDate }))) as (GroupCostInputs & {
+  const groups = dists.flatMap((d) => d.groups.map((g) => ({ ...g, distributionDate: d.distributionDate })));
+  // Drivers named as labour are costed here too, so the trend matches the statement.
+  const planned = await plannedDriversByGroup(groups);
+  return groups.map((g) => ({ ...g, workers: [...g.workers, ...(planned.get(g.id) ?? []).map(driverAsPayRow)] })) as (GroupCostInputs & {
     distributionDate: Date;
     orgNodeId: string;
     sourceEntry: { orgNodeId: string | null } | null;

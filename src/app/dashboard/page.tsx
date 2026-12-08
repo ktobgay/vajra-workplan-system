@@ -131,21 +131,42 @@ export default function DashboardPage() {
   // Company-wide: top-level divisions. A head's own dashboard: the sections/
   // units under what they head (plus that node's own direct work) — a single
   // bar for a unit head with nothing beneath them isn't worth a chart.
+  // When everything sits under a single division, chart the level below it
+  // instead — one bar tells you nothing.
+  const singleRoot = !scoped && data?.tree.length === 1 && data.tree[0].children.length > 0;
   const spendRows = !data
     ? []
-    : !scoped
+    : !scoped && !singleRoot
       ? data.tree.map((n) => ({ id: n.id, label: n.name, sub: n.type, value: n.rollupTotal.total }))
       : data.tree.flatMap((root) =>
           root.children.length === 0
             ? [{ id: root.id, label: root.name, sub: root.type, value: root.rollupTotal.total }]
             : [
                 ...(root.ownRows.length > 0
-                  ? [{ id: `${root.id}-own`, label: root.name, sub: 'own work', value: root.ownTotal.total }]
+                  ? [{ id: `${root.id}-own`, label: `${root.name} — own sites`, sub: 'own work', value: root.ownTotal.total }]
                   : []),
                 ...root.children.map((c) => ({ id: c.id, label: c.name, sub: c.type, value: c.rollupTotal.total })),
               ]
         );
   const divisionRows = [...spendRows].sort((a, b) => b.value - a.value);
+  // Change vs the previous week/month (the trend's last two points); a year's
+  // trend is its own months, so there's nothing to compare it with there.
+  const change = (() => {
+    if (!data || period === 'year' || data.trend.length < 2) return undefined;
+    // Only for a finished week/month — a period still in progress always looks "down".
+    const periodEnd = period === 'week' ? addDays(weekMonday, 7) : new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + 1, 1);
+    if (periodEnd > new Date()) return undefined;
+    const prev = data.trend[data.trend.length - 2].total;
+    const cur = data.trend[data.trend.length - 1].total;
+    if (!prev) return undefined;
+    return { pct: ((cur - prev) / prev) * 100, label: period === 'week' ? 'vs last week' : 'vs last month' };
+  })();
+  const nodeNames = new Map<string, string>();
+  const collectNames = (n: ExpenseNode) => {
+    nodeNames.set(n.id, n.name);
+    n.children.forEach(collectNames);
+  };
+  data?.tree.forEach(collectNames);
   const showSpendChart = !scoped || divisionRows.length > 1;
 
   return (
@@ -186,99 +207,79 @@ export default function DashboardPage() {
       {data && (
         <>
           <div className="stat-tile-row">
-            <StatTile label={`Total Expense (${word})`} value={data.companyTotals.total} color="var(--color-primary-brown)" />
-            <StatTile label="Labour Cost" value={data.companyTotals.lc} color={LC_COLOR} />
-            <StatTile label="Material Cost" value={data.companyTotals.mc} color={MC_COLOR} />
+            <StatTile label={`Total expense (${word})`} value={data.companyTotals.total} color="var(--color-primary-brown)" change={change} />
+            <StatTile
+              label="Labour cost"
+              value={data.companyTotals.lc}
+              color={LC_COLOR}
+              note={data.companyTotals.total ? `${Math.round((data.companyTotals.lc / data.companyTotals.total) * 100)}% of total` : undefined}
+            />
+            <StatTile
+              label="Material cost"
+              value={data.companyTotals.mc}
+              color={MC_COLOR}
+              note={data.companyTotals.total ? `${Math.round((data.companyTotals.mc / data.companyTotals.total) * 100)}% of total` : undefined}
+            />
           </div>
 
           <div className="dashboard-grid">
-            <div className="card chart-card" style={{ flex: '2 1 520px' }}>
-              <h3>Total Expense Trend {period === 'week' ? '(last 8 weeks)' : period === 'month' ? '(last 12 months)' : `(${year}, by month)`}</h3>
+            <div className="card chart-card" style={{ flex: '3 1 520px' }}>
+              <h3>Expense trend <span className="meta">{period === 'week' ? 'last 8 weeks' : period === 'month' ? 'last 12 months' : `${year}, by month`}</span></h3>
               <TrendChart weeks={data.trend} />
             </div>
-            <div className="card chart-card" style={{ flex: '1 1 320px' }}>
-              <h3>Labour vs Material</h3>
-              <SplitBar lc={data.companyTotals.lc} mc={data.companyTotals.mc} />
-            </div>
-          </div>
-
-          <div className="dashboard-grid">
             {showSpendChart && (
-              <div className="card chart-card" style={{ flex: '1 1 480px' }}>
-                <h3>{scoped ? 'Spend by Section / Unit' : 'Spend by Division / Section'}</h3>
+              <div className="card chart-card" style={{ flex: '2 1 340px' }}>
+                <h3>{scoped || singleRoot ? 'By section / unit' : 'By division'}</h3>
                 {divisionRows.length === 0 ? (
                   <p className="meta">No expense recorded {word}.</p>
                 ) : (
                   <HBarChart
                     items={divisionRows.map((n) => ({
                       ...n,
+                      sub: undefined,
                       color: colorMap[n.id.replace(/-own$/, '')] || FALLBACK_COLOR,
                     }))}
                   />
                 )}
               </div>
             )}
-            <div className="card chart-card" style={{ flex: '1 1 480px' }}>
-              <h3>Top Spending Sites/Work Items</h3>
-              {data.topSites.length === 0 ? (
-                <p className="meta">No expense recorded {word}.</p>
-              ) : (
-                <HBarChart
-                  items={data.topSites.map((s, i) => ({
-                    id: `${s.orgNodeId}-${i}`,
-                    label: s.siteLocation || '(no site)',
-                    sub: s.description || undefined,
-                    value: s.total,
-                    color: LC_COLOR,
-                  }))}
-                />
-              )}
-            </div>
           </div>
 
-          <h2 style={{ marginTop: 28 }}>{period === 'week' ? 'Weekly' : period === 'month' ? 'Monthly' : 'Yearly'} Expense Statement</h2>
-          {data.tree.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No expense recorded {scoped ? `for ${scopeNames}` : 'for any unit'} {word}.</p>
-          ) : (
-            data.tree.map((node) => <ExpenseNodeBlock key={node.id} node={node} depth={0} colorMap={colorMap} word={word} />)
-          )}
+          <div className="card chart-card">
+            <h3>Top sites / work items <span className="meta">{word}</span></h3>
+            {data.topSites.length === 0 ? (
+              <p className="meta">No expense recorded {word}.</p>
+            ) : (
+              <TopSites rows={data.topSites} names={nodeNames} />
+            )}
+          </div>
+
+          <ExpenseStatement
+            tree={data.tree}
+            title={`${period === 'week' ? 'Weekly' : period === 'month' ? 'Monthly' : 'Yearly'} Expense Statement`}
+            word={word}
+            colorMap={colorMap}
+            emptyText={`No expense recorded ${scoped ? `for ${scopeNames}` : 'for any unit'} ${word}.`}
+          />
         </>
       )}
     </div>
   );
 }
 
-function StatTile({ label, value, color }: { label: string; value: number; color: string }) {
+function StatTile({ label, value, color, note, change }: { label: string; value: number; color: string; note?: string; change?: { pct: number; label: string } }) {
   return (
     <div className="stat-tile">
       <div className="stat-tile-label">{label}</div>
       <div className="stat-tile-value" style={{ color }}>
         Nu. {money(value)}
       </div>
-    </div>
-  );
-}
-
-function SplitBar({ lc, mc }: { lc: number; mc: number }) {
-  const total = lc + mc;
-  const pctLc = total > 0 ? (lc / total) * 100 : 50;
-  const pctMc = total > 0 ? (mc / total) * 100 : 50;
-  return (
-    <div>
-      <div className="split-bar">
-        {pctLc > 0 && <div className="split-bar-seg" style={{ width: `${pctLc}%`, background: LC_COLOR }} />}
-        {pctMc > 0 && <div className="split-bar-seg" style={{ width: `${pctMc}%`, background: MC_COLOR }} />}
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 13 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="legend-dot" style={{ background: LC_COLOR }} />
-          Labour — Nu. {money(lc)} ({pctLc.toFixed(0)}%)
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span className="legend-dot" style={{ background: MC_COLOR }} />
-          Material — Nu. {money(mc)} ({pctMc.toFixed(0)}%)
-        </span>
-      </div>
+      {note && <div className="meta" style={{ marginTop: 4, marginBottom: 0 }}>{note}</div>}
+      {change && (
+        <div className="meta" style={{ marginTop: 4, marginBottom: 0, color: change.pct > 0 ? '#b03434' : 'var(--color-primary-green)', fontWeight: 600 }}>
+          {change.pct > 0 ? '▲' : '▼'} {Math.abs(change.pct).toFixed(0)}% {change.label}
+        </div>
+      )}
     </div>
   );
 }
@@ -415,69 +416,183 @@ function TrendChart({ weeks }: { weeks: TrendWeek[] }) {
   );
 }
 
-function ExpenseNodeBlock({ node, depth, colorMap, word }: { node: ExpenseNode; depth: number; colorMap: Record<string, string>; word: string }) {
-  const [open, setOpen] = useState(true);
-  const color = colorMap[node.id];
-  const hasOwn = node.ownRows.length > 0;
-  const hasChildren = node.children.length > 0;
+const cell = (n: number) => (Math.round(n) === 0 ? '—' : money(n));
+
+function TopSites({ rows, names }: { rows: TopSite[]; names: Map<string, string> }) {
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  return (
+    <div className="top-sites">
+      {rows.map((r, i) => (
+        <div key={i} className="top-site-row">
+          <span className="top-site-rank">{i + 1}</span>
+          <div className="top-site-text">
+            <div style={{ fontWeight: 650 }}>
+              {r.siteLocation || 'Site not set'} <span className="meta">· {names.get(r.orgNodeId) ?? ''}</span>
+            </div>
+            <div className="meta top-site-desc" title={r.description}>
+              {r.description || 'No work description'}
+            </div>
+            <div className="top-site-bar">
+              <div style={{ width: `${(r.total / max) * 100}%` }} />
+            </div>
+          </div>
+          <strong className="top-site-amount">Nu. {money(r.total)}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One table for the whole statement: divisions → sections → units → their
+ * sites. Starts collapsed to the top level so it reads at a glance; open a
+ * row to drill down, or search a site / work item to jump straight to it.
+ */
+function ExpenseStatement({
+  tree,
+  title,
+  word,
+  colorMap,
+  emptyText,
+}: {
+  tree: ExpenseNode[];
+  title: string;
+  word: string;
+  colorMap: Record<string, string>;
+  emptyText: string;
+}) {
+  // Top level starts open so its sections show straight away; deeper levels on click.
+  const topIds = tree.map((n) => n.id).join(',');
+  const [open, setOpen] = useState<Set<string>>(() => new Set(tree.map((n) => n.id)));
+  useEffect(() => {
+    setOpen(new Set(topIds ? topIds.split(',') : []));
+  }, [topIds]);
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+  const grand = tree.reduce((s, n) => s + n.rollupTotal.total, 0);
+
+  const allIds: string[] = [];
+  const collect = (n: ExpenseNode) => {
+    allIds.push(n.id);
+    n.children.forEach(collect);
+  };
+  tree.forEach(collect);
+
+  // While searching: keep only matching site rows and the branches above them, all open.
+  const filter = (n: ExpenseNode): ExpenseNode | null => {
+    if (!q) return n;
+    const nameHit = n.name.toLowerCase().includes(q);
+    const ownRows = nameHit ? n.ownRows : n.ownRows.filter((r) => `${r.siteLocation} ${r.description}`.toLowerCase().includes(q));
+    const children = n.children.map(filter).filter((c): c is ExpenseNode => !!c);
+    if (!ownRows.length && !children.length) return null;
+    return { ...n, ownRows, children };
+  };
+  const shown = tree.map(filter).filter((n): n is ExpenseNode => !!n);
+  const isOpen = (id: string) => !!q || open.has(id);
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
+
+  const rows: JSX.Element[] = [];
+  const walk = (n: ExpenseNode, depth: number, rootColor?: string) => {
+    const color = colorMap[n.id] || rootColor || FALLBACK_COLOR;
+    const expandable = n.ownRows.length > 0 || n.children.length > 0;
+    const o = isOpen(n.id);
+    const sites = n.ownRows.length;
+    rows.push(
+      <tr key={n.id} className={`stmt-node stmt-depth-${Math.min(depth, 3)}`} onClick={() => expandable && toggle(n.id)} style={{ cursor: expandable ? 'pointer' : 'default' }}>
+        <td style={{ paddingLeft: 12 + depth * 22 }}>
+          <span className="stmt-caret">{expandable ? (o ? '▾' : '▸') : ''}</span>
+          <span className="stmt-dot" style={{ background: color }} />
+          <strong>{n.name}</strong>
+          <span className="meta" style={{ marginLeft: 6 }}>
+            {n.type.toLowerCase()}
+            {sites > 0 && ` · ${sites} site${sites === 1 ? '' : 's'}`}
+          </span>
+        </td>
+        <td className="num">{cell(n.rollupTotal.lc)}</td>
+        <td className="num">{cell(n.rollupTotal.mc)}</td>
+        <td className="num">
+          <strong>{money(n.rollupTotal.total)}</strong>
+        </td>
+        <td className="stmt-share">
+          <div className="stmt-share-bar">
+            <div style={{ width: `${grand ? (n.rollupTotal.total / grand) * 100 : 0}%`, background: color }} />
+          </div>
+          <span>{grand ? Math.round((n.rollupTotal.total / grand) * 100) : 0}%</span>
+        </td>
+      </tr>
+    );
+    if (!o) return;
+    n.ownRows.forEach((r, i) =>
+      rows.push(
+        <tr key={`${n.id}-r${i}`} className="stmt-site">
+          <td style={{ paddingLeft: 12 + (depth + 1) * 22 + 18 }}>
+            <div style={{ fontWeight: 600 }}>{r.siteLocation || <span className="meta">Site not set</span>}</div>
+            <div className="stmt-desc">{r.description || <span className="meta">No work description</span>}</div>
+          </td>
+          <td className="num">{cell(r.lc)}</td>
+          <td className="num">{cell(r.mc)}</td>
+          <td className="num">{money(r.total)}</td>
+          <td />
+        </tr>
+      )
+    );
+    n.children.forEach((c) => walk(c, depth + 1, color));
+  };
+  shown.forEach((n) => walk(n, 0));
 
   return (
-    <div className="node-block" style={{ marginLeft: depth * 22, borderLeftColor: color || 'var(--color-warm-gold)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button className="icon-btn" type="button" onClick={() => setOpen((o) => !o)} title={open ? 'Collapse' : 'Expand'}>
-            {open ? '−' : '+'}
-          </button>
-          {color && <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: color }} />}
-          <h4 style={{ margin: 0 }}>
-            {node.name} <span className="meta">({node.type})</span>
-          </h4>
-        </div>
-        <div style={{ textAlign: 'right', fontSize: 13 }}>
-          <strong>Nu. {money(node.rollupTotal.total)}</strong>
-          {hasChildren && <div className="meta">incl. units below</div>}
-        </div>
+    <div className="card" style={{ marginTop: 18, padding: 0 }}>
+      <div className="stmt-head">
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <span style={{ flex: 1 }} />
+        <input type="search" placeholder="Search site or work…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 240 }} />
+        <button className="btn btn-secondary" type="button" onClick={() => setOpen(new Set(allIds))}>
+          Expand all
+        </button>
+        <button className="btn btn-secondary" type="button" onClick={() => setOpen(new Set())}>
+          Collapse all
+        </button>
       </div>
-
-      {open && (
-        <>
-          {hasOwn && (
-            <div className="table-scroll" style={{ marginTop: 10 }}>
-              <table className="plan-table">
-                <thead>
-                  <tr>
-                    <th>Site Location</th>
-                    <th>Work Description</th>
-                    <th>Labour Cost</th>
-                    <th>Material Cost</th>
-                    <th>Total Cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {node.ownRows.map((r, i) => (
-                    <tr key={i}>
-                      <td>{r.siteLocation || <span className="meta">—</span>}</td>
-                      <td>{r.description || <span className="meta">—</span>}</td>
-                      <td>{money(r.lc)}</td>
-                      <td>{money(r.mc)}</td>
-                      <td>{money(r.total)}</td>
-                    </tr>
-                  ))}
-                  <tr style={{ fontWeight: 700 }}>
-                    <td colSpan={2}>Total Expense Amount (this unit, {word})</td>
-                    <td>{money(node.ownTotal.lc)}</td>
-                    <td>{money(node.ownTotal.mc)}</td>
-                    <td>{money(node.ownTotal.total)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {node.children.map((child) => (
-            <ExpenseNodeBlock key={child.id} node={child} depth={depth + 1} colorMap={colorMap} word={word} />
-          ))}
-        </>
+      {tree.length === 0 ? (
+        <p className="meta" style={{ padding: '0 16px 16px' }}>
+          {emptyText}
+        </p>
+      ) : (
+        <div className="table-scroll">
+          <table className="plan-table stmt-table">
+            <thead>
+              <tr>
+                <th>Division / Section / Unit · Site &amp; work</th>
+                <th className="num">Labour</th>
+                <th className="num">Material</th>
+                <th className="num">Total</th>
+                <th style={{ width: 150 }}>Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows}
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="meta">
+                    Nothing matches “{search}”.
+                  </td>
+                </tr>
+              )}
+              <tr className="stmt-total">
+                <td>Total expense ({word})</td>
+                <td className="num">{money(tree.reduce((s, n) => s + n.rollupTotal.lc, 0))}</td>
+                <td className="num">{money(tree.reduce((s, n) => s + n.rollupTotal.mc, 0))}</td>
+                <td className="num">{money(grand)}</td>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

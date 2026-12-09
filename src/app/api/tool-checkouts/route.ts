@@ -19,6 +19,58 @@ export async function GET(req: Request) {
     );
   }
 
+  // ?issueOptions=YYYY-MM-DD — everything the walk-in issue form offers: every
+  // site in Projects & Topics, every unit, and which site/unit pairs are on
+  // that day's Work Distribution already.
+  const issueOptions = new URL(req.url).searchParams.get('issueOptions');
+  if (issueOptions) {
+    const day = new Date(`${issueOptions}T00:00:00.000Z`);
+    if (Number.isNaN(day.getTime())) return NextResponse.json({ error: 'Invalid date.' }, { status: 400 });
+    const [dist, projects, nodes] = await Promise.all([
+      prisma.workDistribution.findFirst({
+        where: { distributionDate: day },
+        select: {
+          id: true,
+          groups: {
+            select: {
+              id: true,
+              siteLocation: true,
+              orgNodeId: true,
+              sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } }, orgNodeId: true } },
+            },
+            orderBy: { order: 'asc' },
+          },
+        },
+      }),
+      prisma.project.findMany({
+        where: { active: true },
+        orderBy: { order: 'asc' },
+        select: { name: true, topics: { where: { active: true }, orderBy: { order: 'asc' }, select: { name: true } } },
+      }),
+      prisma.orgNode.findMany({ select: { id: true, name: true, parentId: true, order: true }, orderBy: { order: 'asc' } }),
+    ]);
+    // Units in org-chart order, indented by depth.
+    const kids = new Map<string | null, typeof nodes>();
+    for (const n of nodes) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n]);
+    const units: { id: string; name: string; depth: number }[] = [];
+    const walk = (parent: string | null, depth: number) =>
+      (kids.get(parent) ?? []).forEach((n) => {
+        units.push({ id: n.id, name: n.name, depth });
+        walk(n.id, depth + 1);
+      });
+    walk(null, 0);
+    return NextResponse.json({
+      hasDistribution: !!dist,
+      onRoster: (dist?.groups ?? []).map((g) => ({
+        groupId: g.id,
+        site: (g.sourceEntry ? g.sourceEntry.linkedTopic?.name || g.sourceEntry.topic || '' : g.siteLocation) || '',
+        orgNodeId: g.sourceEntry?.orgNodeId || g.orgNodeId,
+      })),
+      projects: projects.map((p) => ({ name: p.name, sites: p.topics.map((t) => t.name) })),
+      units,
+    });
+  }
+
   // ?groupsOn=YYYY-MM-DD — the groups a walk-in issue can be booked against.
   const groupsOn = new URL(req.url).searchParams.get('groupsOn');
   if (groupsOn) {
@@ -92,9 +144,50 @@ export async function POST(req: Request) {
     );
   }
 
-  const { groupId, toolId, quantity } = await req.json();
+  const body = await req.json();
+  const { toolId, quantity } = body;
   const qty = Math.floor(Number(quantity));
-  if (!groupId || !toolId) return NextResponse.json({ error: 'groupId and toolId are required.' }, { status: 400 });
+  if (!toolId) return NextResponse.json({ error: 'toolId is required.' }, { status: 400 });
+  // Either an existing group, or a date + site + unit: then that day's group
+  // for the same site & unit is used, or a store-issue group is added to that
+  // day's Work Distribution so the material is costed at that site.
+  let groupId: string | undefined = body.groupId;
+  if (!groupId) {
+    const site = String(body.site ?? '').trim();
+    const orgNodeId = String(body.orgNodeId ?? '');
+    const day = new Date(`${body.date}T00:00:00.000Z`);
+    if (!site || !orgNodeId || Number.isNaN(day.getTime())) {
+      return NextResponse.json({ error: 'Choose the date, site and unit to issue to.' }, { status: 400 });
+    }
+    const dist = await prisma.workDistribution.findFirst({
+      where: { distributionDate: day },
+      select: {
+        id: true,
+        groups: { select: { id: true, siteLocation: true, orgNodeId: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } }, orgNodeId: true } } } },
+      },
+    });
+    if (!dist) return NextResponse.json({ error: 'There is no Work Distribution for that date yet.' }, { status: 409 });
+    const norm = (v: string) => v.trim().toLowerCase();
+    const match = dist.groups.find(
+      (g) =>
+        (g.sourceEntry?.orgNodeId || g.orgNodeId) === orgNodeId &&
+        norm((g.sourceEntry ? g.sourceEntry.linkedTopic?.name || g.sourceEntry.topic || '' : g.siteLocation) || '') === norm(site)
+    );
+    if (match) groupId = match.id;
+    else {
+      const created = await prisma.workDistributionGroup.create({
+        data: {
+          workDistributionId: dist.id,
+          orgNodeId,
+          siteLocation: site,
+          remarks: ['Materials issued by store'],
+          order: dist.groups.length,
+          createdByUserId: user.id,
+        },
+      });
+      groupId = created.id;
+    }
+  }
   if (!(qty > 0)) return NextResponse.json({ error: 'Quantity must be a positive number.' }, { status: 400 });
 
   const [group, tool] = await Promise.all([

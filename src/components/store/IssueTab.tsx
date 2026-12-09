@@ -8,6 +8,12 @@ import { availableOf, itemDisplay, stockLevel } from '@/lib/storeStock';
 import { ErrorCard, StockBadge, qty, sectionsByStore, type StoreItem } from './shared';
 
 type CartLine = { key: number; toolId: string; quantity: string };
+type IssueOptions = {
+  hasDistribution: boolean;
+  onRoster: { groupId: string; site: string; orgNodeId: string }[];
+  projects: { name: string; sites: string[] }[];
+  units: { id: string; name: string; depth: number }[];
+};
 
 /**
  * Issue materials nobody requisitioned in Work Distribution: pick the day and
@@ -16,8 +22,9 @@ type CartLine = { key: number; toolId: string; quantity: string };
  */
 export function IssueTab({ items, reload }: { items: StoreItem[]; reload: () => Promise<void> }) {
   const [date, setDate] = useState(toLocalISODate(new Date()));
-  const [groups, setGroups] = useState<{ id: string; label: string }[]>([]);
-  const [groupId, setGroupId] = useState('');
+  const [opts, setOpts] = useState<IssueOptions | null>(null);
+  const [site, setSite] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [store, setStore] = useState('');
   const [pick, setPick] = useState('');
   const [pickQty, setPickQty] = useState('1');
@@ -27,11 +34,34 @@ export function IssueTab({ items, reload }: { items: StoreItem[]; reload: () => 
   const [done, setDone] = useState('');
 
   useEffect(() => {
-    setGroupId('');
-    fetch(`/api/tool-checkouts?groupsOn=${date}`)
+    setOpts(null);
+    fetch(`/api/tool-checkouts?issueOptions=${date}`)
       .then((r) => r.json())
-      .then((d) => setGroups(Array.isArray(d) ? d : []));
+      .then((d) => setOpts(d && Array.isArray(d.units) ? d : null));
   }, [date]);
+
+  // Every site: those on this day's Work Distribution first, then each project's sites.
+  const norm = (v: string) => v.trim().toLowerCase();
+  const siteSections = useMemo(() => {
+    if (!opts) return [];
+    const today = [...new Set(opts.onRoster.map((g) => g.site).filter(Boolean))];
+    const seen = new Set(today.map(norm));
+    const sections = [{ label: 'On this day’s Work Distribution', options: today.map((n) => ({ id: n })) }];
+    for (const p of opts.projects) {
+      const rest = p.sites.filter((n) => !seen.has(norm(n)));
+      rest.forEach((n) => seen.add(norm(n)));
+      if (rest.length) sections.push({ label: p.name, options: rest.map((n) => ({ id: n })) });
+    }
+    return sections.filter((s) => s.options.length);
+  }, [opts]);
+  // Units already working at the chosen site that day come first.
+  const unitsHere = useMemo(
+    () => new Set((opts?.onRoster ?? []).filter((g) => site && norm(g.site) === norm(site)).map((g) => g.orgNodeId)),
+    [opts, site]
+  );
+  useEffect(() => {
+    if (unitsHere.size === 1) setUnitId([...unitsHere][0]);
+  }, [unitsHere]);
 
   const active = useMemo(() => items.filter((t) => t.active), [items]);
   const stores = useMemo(() => {
@@ -64,7 +94,7 @@ export function IssueTab({ items, reload }: { items: StoreItem[]; reload: () => 
       const res = await fetch('/api/tool-checkouts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ groupId, toolId: l.toolId, quantity: Number(l.quantity) }),
+        body: JSON.stringify({ date, site, orgNodeId: unitId, toolId: l.toolId, quantity: Number(l.quantity) }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -89,14 +119,43 @@ export function IssueTab({ items, reload }: { items: StoreItem[]; reload: () => 
           <DateField value={date} onChange={(v) => v && setDate(v)} />
         </label>
         <label className="span-2">
-          Issue to (site / unit)
-          <select value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-            <option value="">{groups.length ? 'Choose site / unit…' : 'No Work Distribution groups on this date'}</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.label}
-              </option>
-            ))}
+          Issue to — site
+          <Combobox<{ id: string }>
+            sections={siteSections}
+            value={site}
+            onSelect={(id) => {
+              setSite(id);
+              setUnitId('');
+            }}
+            getLabel={(o) => o.id}
+            getSearchText={(o) => o.id}
+            placeholder={opts ? 'Search any site…' : 'Loading sites…'}
+            emptyText="No site matches"
+          />
+        </label>
+        <label>
+          Unit
+          <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+            <option value="">Choose unit…</option>
+            {unitsHere.size > 0 && (
+              <optgroup label="Working at this site that day">
+                {(opts?.units ?? [])
+                  .filter((u) => unitsHere.has(u.id))
+                  .map((u) => (
+                    <option key={`h-${u.id}`} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+              </optgroup>
+            )}
+            <optgroup label="All units">
+              {(opts?.units ?? []).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {'  '.repeat(u.depth)}
+                  {u.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
         <label>
@@ -193,12 +252,16 @@ export function IssueTab({ items, reload }: { items: StoreItem[]; reload: () => 
         <button
           className="btn btn-primary"
           type="button"
-          disabled={busy || !groupId || cart.length === 0 || cart.some((l) => !(Number(l.quantity) > 0))}
+          disabled={busy || !site || !unitId || !opts?.hasDistribution || cart.length === 0 || cart.some((l) => !(Number(l.quantity) > 0))}
           onClick={issueAll}
         >
           {busy ? 'Issuing…' : `Issue ${cart.length || ''} item${cart.length === 1 ? '' : 's'}`}
         </button>
-        {!groupId && cart.length > 0 && <span className="meta">Choose the site / unit first.</span>}
+        {opts && !opts.hasDistribution && <span className="meta" style={{ color: 'var(--danger)' }}>There is no Work Distribution for this date yet.</span>}
+        {opts?.hasDistribution && (!site || !unitId) && cart.length > 0 && <span className="meta">Choose the site and unit first.</span>}
+        {site && unitId && !opts?.onRoster.some((g) => g.orgNodeId === unitId && norm(g.site) === norm(site)) && (
+          <span className="meta">This site/unit isn’t on that day’s Work Distribution — it will be added there for these materials.</span>
+        )}
         {done && <span style={{ color: 'var(--color-primary-green)', fontWeight: 600 }}>{done}</span>}
       </div>
       <div style={{ marginTop: 10 }}>

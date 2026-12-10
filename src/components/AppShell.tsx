@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FileText,
   Gauge,
+  Wallet,
   KeyRound,
   LogOut,
   Menu,
@@ -58,6 +59,7 @@ const ALL_NAV: NavItem[] = [
   { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
   { href: '/dashboard', label: 'Dashboard', icon: Gauge },
+  { href: '/expense-statement', label: 'Expense & Income', icon: Wallet },
   { href: '/account', label: 'Account', icon: KeyRound },
   ...ADMIN_NAV,
 ];
@@ -149,7 +151,10 @@ function useNavAccess() {
   }, [session?.user, isAdmin]);
 
   const operations: NavItem[] = [];
-  if (isAdminOrDirector || isHead) operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
+  if (isAdminOrDirector || isHead) {
+    operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
+    operations.push({ href: '/expense-statement', label: 'Expense & Income', icon: Wallet });
+  }
   if (isProcurementHead)
     operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });

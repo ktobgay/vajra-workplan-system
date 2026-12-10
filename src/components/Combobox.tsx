@@ -1,9 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+const MAX_H = 280;
 
 // A single type-to-search-and-pick field — replaces the old "separate search
 // box above a plain <select>" pattern with one combined control.
+//
+// The list is rendered in a portal with fixed positioning, so a scrolling
+// table (overflow: auto) can't clip it, and it opens upwards when there's no
+// room below the field.
 export function Combobox<T extends { id: string }>({
   sections,
   value,
@@ -23,6 +30,32 @@ export function Combobox<T extends { id: string }>({
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = inputRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const below = window.innerHeight - r.bottom - 12;
+      const above = r.top - 12;
+      const up = below < Math.min(MAX_H, 200) && above > below;
+      setPos({
+        left: r.left,
+        width: Math.max(r.width, 220),
+        ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
+        maxHeight: Math.max(120, Math.min(MAX_H, up ? above : below)),
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
 
   const selected = sections.flatMap((s) => s.options).find((o) => o.id === value);
   const filteredSections = sections
@@ -34,8 +67,9 @@ export function Combobox<T extends { id: string }>({
   const showGroupLabels = sections.length > 1;
 
   return (
-    <div style={{ position: 'relative', flex: '1 1 260px', minWidth: 220 }}>
+    <div className="combobox">
       <input
+        ref={inputRef}
         type="text"
         value={open ? query : selected ? getLabel(selected) : query}
         placeholder={placeholder}
@@ -49,63 +83,43 @@ export function Combobox<T extends { id: string }>({
           if (value) onSelect('');
         }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => e.key === 'Escape' && inputRef.current?.blur()}
         style={{ width: '100%' }}
       />
-      {open && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            right: 0,
-            zIndex: 20,
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border)',
-            borderRadius: 8,
-            marginTop: 4,
-            maxHeight: 280,
-            overflowY: 'auto',
-            boxShadow: '0 6px 16px rgba(0,0,0,0.15)',
-          }}
-        >
-          {filteredSections.length === 0 && (
-            <div style={{ padding: '9px 12px', color: 'var(--text-muted)', fontSize: 13 }}>{emptyText || 'No matches.'}</div>
-          )}
-          {filteredSections.map((sec) => (
-            <div key={sec.label}>
-              {showGroupLabels && (
-                <div
-                  style={{
-                    padding: '5px 12px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    letterSpacing: '0.03em',
-                    textTransform: 'uppercase',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {sec.label}
-                </div>
-              )}
-              {sec.options.map((o) => (
-                <div
-                  key={o.id}
-                  className="combo-option"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    onSelect(o.id);
-                    setQuery('');
-                    setOpen(false);
-                  }}
-                  style={{ padding: '8px 12px', cursor: 'pointer', fontSize: 13.5 }}
-                >
-                  {getLabel(o)}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
+      {open &&
+        pos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="combobox-list"
+            style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+            // Keep focus in the input while scrolling or clicking the list.
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {filteredSections.length === 0 && <div className="combobox-empty">{emptyText || 'No matches.'}</div>}
+            {filteredSections.map((sec) => (
+              <div key={sec.label}>
+                {showGroupLabels && sec.label && <div className="combobox-group">{sec.label}</div>}
+                {sec.options.map((o) => (
+                  <div
+                    key={o.id}
+                    className={`combo-option${o.id === value ? ' combo-option-selected' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      onSelect(o.id);
+                      setQuery('');
+                      setOpen(false);
+                      inputRef.current?.blur();
+                    }}
+                  >
+                    {getLabel(o)}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

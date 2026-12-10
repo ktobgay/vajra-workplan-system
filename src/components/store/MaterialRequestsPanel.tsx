@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Camera } from 'lucide-react';
 import { DateField } from '@/components/DateField';
 import { Chips, DeleteButton, ErrorCard, fmtDate, qty } from './shared';
 
@@ -130,7 +131,7 @@ export function MaterialRequestsPanel({ onChange }: { onChange?: () => void }) {
         />
         <span style={{ flex: 1 }} />
         <button className="btn btn-primary" type="button" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? 'Close form' : '+ Request a material'}
+          {showForm ? 'Close form' : '+ Request materials'}
         </button>
       </div>
 
@@ -148,7 +149,7 @@ export function MaterialRequestsPanel({ onChange }: { onChange?: () => void }) {
       <ErrorCard msg={error} />
 
       {visible.length === 0 && (
-        <div className="card meta">{isStore ? 'No material requests here.' : 'You have no material requests here. Use “Request a material” to ask the store for something that isn’t in stock.'}</div>
+        <div className="card meta">{isStore ? 'No material requests here.' : 'You have no material requests here. Use “Request materials” to ask the store for something that isn’t in stock.'}</div>
       )}
 
       {visible.length > 0 && (
@@ -284,76 +285,90 @@ function RequestRow({
   );
 }
 
+type Line = { key: number; itemName: string; specification: string; quantity: string; unit: string; photo: Blob | null; preview: string };
+const blankLine = (): Line => ({ key: Date.now() + Math.random(), itemName: '', specification: '', quantity: '', unit: '', photo: null, preview: '' });
+
+/**
+ * Request several materials in one go: what they're for / where / by when is
+ * shared, then one row per material (each with its own optional picture).
+ * Each row becomes its own request so the store can order, receive or reject
+ * them separately.
+ */
 function NewRequestForm({ units, onDone }: { units: { id: string; name: string }[]; onDone: () => void }) {
-  const [f, setF] = useState({ itemName: '', specification: '', quantity: '', unit: '', purpose: '', siteLocation: '', neededBy: '', orgNodeId: units[0]?.id ?? '' });
-  const [photo, setPhoto] = useState<Blob | null>(null);
-  const [preview, setPreview] = useState('');
+  const [f, setF] = useState({ purpose: '', siteLocation: '', neededBy: '', orgNodeId: units[0]?.id ?? '' });
+  const [lines, setLines] = useState<Line[]>(() => [blankLine()]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const removeLine = (key: number) =>
+    setLines((ls) => {
+      const gone = ls.find((l) => l.key === key);
+      if (gone?.preview) URL.revokeObjectURL(gone.preview);
+      const rest = ls.filter((l) => l.key !== key);
+      return rest.length ? rest : [blankLine()];
+    });
 
-  async function pickPhoto(file: File | undefined) {
-    if (preview) URL.revokeObjectURL(preview);
-    if (!file) {
-      setPhoto(null);
-      setPreview('');
-      return;
-    }
+  async function pickPhoto(key: number, file: File | undefined) {
+    const cur = lines.find((l) => l.key === key);
+    if (cur?.preview) URL.revokeObjectURL(cur.preview);
+    if (!file) return setLine(key, { photo: null, preview: '' });
     const small = await downscale(file);
     if (small.size > 2 * 1024 * 1024) {
       setError('That picture is too large even after shrinking (max 2 MB).');
       return;
     }
     setError('');
-    setPhoto(small);
-    setPreview(URL.createObjectURL(small));
+    setLine(key, { photo: small, preview: URL.createObjectURL(small) });
   }
+
+  // Rows left completely empty are ignored; a started row must be complete.
+  const filled = lines.filter((l) => l.itemName.trim() || l.quantity || l.specification.trim() || l.photo);
+  const incomplete = filled.filter((l) => !l.itemName.trim() || !(Number(l.quantity) > 0));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (filled.length === 0 || incomplete.length) return;
     setBusy(true);
     setError('');
-    const fd = new FormData();
-    for (const [k, v] of Object.entries(f)) fd.append(k, v);
-    if (photo) fd.append('photo', photo, 'photo.jpg');
-    const res = await fetch('/api/material-requests', { method: 'POST', body: fd });
-    setBusy(false);
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      setError(d.error || 'Could not send the request.');
-      return;
+    const failed: Line[] = [];
+    const errors: string[] = [];
+    for (const l of filled) {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(f)) fd.append(k, v);
+      fd.append('itemName', l.itemName);
+      fd.append('specification', l.specification);
+      fd.append('quantity', l.quantity);
+      fd.append('unit', l.unit);
+      if (l.photo) fd.append('photo', l.photo, 'photo.jpg');
+      const res = await fetch('/api/material-requests', { method: 'POST', body: fd });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        failed.push(l);
+        errors.push(`${l.itemName}: ${d.error || 'could not send'}`);
+      } else if (l.preview) URL.revokeObjectURL(l.preview);
     }
-    onDone();
+    setBusy(false);
+    if (failed.length === 0) return onDone();
+    setLines(failed);
+    setError(`${filled.length - failed.length} sent. Not sent — ${errors.join(' · ')}`);
   }
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3 style={{ marginTop: 0 }}>Request a material that isn’t in stock</h3>
+      <h3 style={{ marginTop: 0 }}>Request materials that aren’t in stock</h3>
+      <p className="meta" style={{ marginTop: -6 }}>
+        Fill in where and when once, then add a row for each material. Each row goes to the store as its own request.
+      </p>
+
       <div className="form-grid">
-        <label className="span-2">
-          Material / item name *
-          <input type="text" value={f.itemName} onChange={set('itemName')} required placeholder="e.g. PVC pipe" />
-        </label>
         <label>
-          Specification / size
-          <input type="text" value={f.specification} onChange={set('specification')} placeholder="e.g. 4 inch, 6 kg/cm²" />
-        </label>
-        <label>
-          Quantity *
-          <input type="number" min={0} step="any" value={f.quantity} onChange={set('quantity')} required />
-        </label>
-        <label>
-          Unit
-          <input type="text" value={f.unit} onChange={set('unit')} placeholder="nos, m, kg, bag…" />
+          Site / location
+          <input type="text" value={f.siteLocation} onChange={set('siteLocation')} placeholder="e.g. VCSC-2" />
         </label>
         <label>
           Needed by
           <DateField value={f.neededBy} onChange={(v) => setF((p) => ({ ...p, neededBy: v }))} clearable />
-        </label>
-        <label>
-          Site / location
-          <input type="text" value={f.siteLocation} onChange={set('siteLocation')} />
         </label>
         {units.length > 1 && (
           <label>
@@ -367,35 +382,96 @@ function NewRequestForm({ units, onDone }: { units: { id: string; name: string }
             </select>
           </label>
         )}
-        <label className="span-2" style={{ gridColumn: '1 / -1' }}>
+        <label style={{ gridColumn: '1 / -1' }}>
           Details / what it’s for
           <textarea rows={2} value={f.purpose} onChange={set('purpose')} placeholder="Where it will be used, brand or quality required, anything the store should know" />
         </label>
-        <label>
-          Picture (optional)
-          <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={(e) => pickPhoto(e.target.files?.[0])} />
-        </label>
-        {preview && (
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview} alt="Preview" className="mr-photo-thumb" style={{ width: 84, height: 84 }} />
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                pickPhoto(undefined);
-                if (fileRef.current) fileRef.current.value = '';
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        )}
       </div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 14 }}>
-        <button className="btn btn-primary" type="submit" disabled={busy || !f.itemName.trim() || !(Number(f.quantity) > 0)}>
-          {busy ? 'Sending…' : 'Send to store'}
+
+      <div className="mr-lines-head">
+        <strong>Materials</strong>
+        <span className="meta">
+          {filled.length} item{filled.length === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div className="table-scroll">
+        <table className="plan-table mr-lines">
+          <thead>
+            <tr>
+              <th style={{ width: 36 }}>Sl</th>
+              <th style={{ minWidth: 200 }}>Material / item name *</th>
+              <th style={{ minWidth: 160 }}>Specification / size</th>
+              <th style={{ width: 96 }}>Qty *</th>
+              <th style={{ width: 110 }}>Unit</th>
+              <th style={{ width: 120 }}>Picture</th>
+              <th style={{ width: 44 }} />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => {
+              const bad = incomplete.includes(l);
+              return (
+                <tr key={l.key}>
+                  <td>{i + 1}</td>
+                  <td>
+                    <input
+                      type="text"
+                      value={l.itemName}
+                      onChange={(e) => setLine(l.key, { itemName: e.target.value })}
+                      placeholder="e.g. PVC pipe"
+                      style={{ width: '100%', borderColor: bad && !l.itemName.trim() ? 'var(--danger)' : undefined }}
+                    />
+                  </td>
+                  <td>
+                    <input type="text" value={l.specification} onChange={(e) => setLine(l.key, { specification: e.target.value })} placeholder="e.g. 4 inch" style={{ width: '100%' }} />
+                  </td>
+                  <td>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={l.quantity}
+                      onChange={(e) => setLine(l.key, { quantity: e.target.value })}
+                      style={{ width: '100%', borderColor: bad && !(Number(l.quantity) > 0) ? 'var(--danger)' : undefined }}
+                    />
+                  </td>
+                  <td>
+                    <input type="text" value={l.unit} onChange={(e) => setLine(l.key, { unit: e.target.value })} placeholder="nos, m, kg…" style={{ width: '100%' }} />
+                  </td>
+                  <td>
+                    {l.preview ? (
+                      <span className="mr-line-photo">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={l.preview} alt="" />
+                        <button type="button" className="link-btn" onClick={() => pickPhoto(l.key, undefined)}>
+                          Remove
+                        </button>
+                      </span>
+                    ) : (
+                      <label className="mr-photo-pick">
+                        <Camera size={15} /> Add
+                        <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickPhoto(l.key, e.target.files?.[0])} />
+                      </label>
+                    )}
+                  </td>
+                  <td>
+                    <DeleteButton title="Remove this row" onClick={() => removeLine(l.key)} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" className="btn btn-secondary" style={{ marginTop: 10 }} onClick={() => setLines((ls) => [...ls, blankLine()])}>
+        + Add another item
+      </button>
+
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 16, flexWrap: 'wrap' }}>
+        <button className="btn btn-primary" type="submit" disabled={busy || filled.length === 0 || incomplete.length > 0}>
+          {busy ? 'Sending…' : `Send ${filled.length || ''} request${filled.length === 1 ? '' : 's'} to store`}
         </button>
+        {incomplete.length > 0 && <span className="meta">Each row needs a name and a quantity.</span>}
       </div>
       <div style={{ marginTop: 10 }}>
         <ErrorCard msg={error} />

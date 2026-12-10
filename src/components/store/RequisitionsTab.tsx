@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { issuedQuantity, requisitionStatus, usedQuantity, type ToolRequisitionQty, type ToolRequisitionStatus } from '@/lib/toolRequisition';
 import { availableOf } from '@/lib/storeStock';
-import { Chips, DeleteButton, ErrorCard, deleteRequisitionLine, fmtLongDate, qty, type StoreItem } from './shared';
+import { Chips, DeleteButton, ErrorCard, deleteRequisitionLines, fmtLongDate, qty, type StoreItem } from './shared';
 
 export type RequisitionRow = ToolRequisitionQty & {
   id: string;
@@ -95,9 +95,13 @@ export function RequisitionsTab({
     await reload();
   }
 
-  async function remove(row: RequisitionRow) {
+  async function remove(list: RequisitionRow[]) {
     setError('');
-    const e = await deleteRequisitionLine(row.id, `${row.tool.name} for ${row.group.siteLocation || 'this site'}`);
+    const site = list[0].group.siteLocation || 'this site';
+    const e = await deleteRequisitionLines(
+      list.map((r) => r.id),
+      list.length === 1 ? `${list[0].tool.name} for ${site}` : `${site} (${list[0].group.orgNode.name})`
+    );
     if (e === 'cancelled') return;
     if (e) setError(e);
     await reload();
@@ -161,6 +165,13 @@ export function RequisitionsTab({
                         {busyGroup === g.id ? 'Issuing…' : `Issue all requested (${pending})`}
                       </button>
                     )}
+                    {canDelete && (
+                      <DeleteButton
+                        label={list.length === 1 ? 'Delete' : `Delete all (${list.length})`}
+                        title="Delete every item listed for this site"
+                        onClick={() => remove(list)}
+                      />
+                    )}
                   </div>
                   <div className="table-scroll">
                     <table className="plan-table">
@@ -180,7 +191,7 @@ export function RequisitionsTab({
                       </thead>
                       <tbody>
                         {list.map((r, i) => (
-                          <RowView key={r.id} row={r} slNo={i + 1} item={itemById.get(r.tool.id)} onPatch={(b) => patchOne(r, b)} onDelete={canDelete ? () => remove(r) : undefined} />
+                          <RowView key={r.id} row={r} slNo={i + 1} item={itemById.get(r.tool.id)} onPatch={(b) => patchOne(r, b)} onDelete={canDelete ? () => remove([r]) : undefined} />
                         ))}
                       </tbody>
                     </table>

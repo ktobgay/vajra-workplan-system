@@ -149,7 +149,7 @@ export async function subtreeNodeIds(rootIds: string[]): Promise<Set<string>> {
  * or (rootIds given) only the subtrees under those nodes, for a head's own
  * dashboard. A root nested inside another root is covered by the outer one.
  */
-export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date, rootIds?: string[]) {
+export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date, rootIds?: string[], opts: { keepEmpty?: boolean } = {}) {
   const [groups, tree] = await Promise.all([fetchGroupsInRange(weekStart, weekEnd), getOrgTree()]);
 
   // Live-derive orgNode/siteLocation/description exactly like the rest of the
@@ -223,7 +223,7 @@ export async function getWeeklyExpenseTree(weekStart: Date, weekEnd: Date, rootI
     if (node.rollupTotal.total === 0 && children.length === 0) return null;
     return { ...node, children };
   }
-  const prunedTree = scopedTree.map(prune).filter((n): n is ExpenseNode => n !== null);
+  const prunedTree = opts.keepEmpty ? scopedTree : scopedTree.map(prune).filter((n): n is ExpenseNode => n !== null);
 
   const companyTotals = prunedTree.reduce((sum, n) => add(sum, n.rollupTotal), zero());
 

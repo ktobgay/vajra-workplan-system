@@ -50,20 +50,29 @@ export function StockBadge({ level }: { level: StockLevel }) {
   );
 }
 
-/** Store head deletes a requisition line (also drops it from the Issued Register). Returns '' on success, 'cancelled', or an error message. */
-export async function deleteRequisitionLine(id: string, label: string): Promise<string> {
-  if (!confirm(`Delete ${label}?\n\nIt will be removed from Requisitions and the Issued Register. Any quantity already taken off stock is put back. This cannot be undone.`))
+/**
+ * Store head deletes requisition lines (also drops them from the Issued
+ * Register) — one line, or every line for a site. Returns '' on success,
+ * 'cancelled', or an error message.
+ */
+export async function deleteRequisitionLines(ids: string[], label: string): Promise<string> {
+  const what = ids.length === 1 ? label : `all ${ids.length} items for ${label}`;
+  if (!confirm(`Delete ${what}?\n\nRemoved from Requisitions and the Issued Register. Any quantity already taken off stock is put back.\nThis cannot be undone.`))
     return 'cancelled';
-  const res = await fetch(`/api/store/requisitions/${id}`, { method: 'DELETE' });
+  const res =
+    ids.length === 1
+      ? await fetch(`/api/store/requisitions/${ids[0]}`, { method: 'DELETE' })
+      : await fetch('/api/store/requisitions', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
   if (res.ok) return '';
   const d = await res.json().catch(() => ({}));
   return d.error || 'Could not delete.';
 }
 
-export function DeleteButton({ onClick, title = 'Delete' }: { onClick: () => void; title?: string }) {
+export function DeleteButton({ onClick, title = 'Delete', label }: { onClick: () => void; title?: string; label?: string }) {
   return (
-    <button type="button" className="icon-delete-btn" title={title} aria-label={title} onClick={onClick}>
-      <Trash2 size={15} />
+    <button type="button" className={label ? 'btn-delete-text' : 'icon-delete-btn'} title={title} aria-label={title} onClick={onClick}>
+      <Trash2 size={label ? 14 : 15} />
+      {label}
     </button>
   );
 }

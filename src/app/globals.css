@@ -1417,8 +1417,52 @@ table.plan-table tbody tr.row-editing td:first-child {
   flex: 1;
 }
 
+.combobox {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+/* Inside a stacked label the flex-basis would become a 260px height. */
+label > .combobox,
+.field > .combobox,
+td > .combobox {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.combobox-list {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+  padding: 4px 0;
+}
+.combobox-group {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.combobox-empty {
+  padding: 9px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
 .combo-option {
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13.5px;
+  color: var(--text-main);
+  font-weight: 400;
   transition: background 0.12s var(--ease);
+}
+.combo-option-selected {
+  background: var(--green-50);
+  font-weight: 600;
 }
 .combo-option:hover {
   background: var(--green-50);
@@ -2649,5 +2693,257 @@ html[data-logo='brown'] .login-backdrop::before {
 .icon-delete-btn:hover {
   color: var(--danger);
   border-color: var(--danger);
-  background: #fef2f2;
+  background: var(--danger-bg);
+}
+
+.btn-delete-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s var(--ease);
+}
+.btn-delete-text:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.issue-other {
+  margin: -2px 0 14px;
+  padding: 12px 14px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+.issue-other-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+}
+
+.mr-lines-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 8px;
+}
+.mr-lines td {
+  vertical-align: middle;
+}
+.mr-photo-pick {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mr-photo-pick:hover {
+  border-color: var(--color-primary-green);
+  color: var(--color-primary-green);
+}
+.mr-line-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mr-line-photo img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-muted);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.link-btn:hover {
+  color: var(--danger);
+}
+
+/* ---------- Expense & Income Statement ---------- */
+.xs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+.xs-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xs-year {
+  min-width: 64px;
+  text-align: center;
+  font-size: 15px;
+}
+.xs-toolbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.xs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-bottom: 14px;
+}
+.xs-filters select {
+  min-width: 240px;
+}
+.xs-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.xs-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.xs-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.xs-summary span {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.xs-summary strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.xs-summary .xs-summary-total {
+  background: var(--gold-50);
+  border-color: #ead7b0;
+}
+.xs-card {
+  padding: 0;
+  overflow: hidden;
+  transition: opacity 0.15s var(--ease);
+}
+.xs-loading {
+  opacity: 0.55;
+}
+.xs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.xs-table th,
+.xs-table td {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  vertical-align: middle;
+  text-align: left;
+}
+.xs-table thead th {
+  background: var(--color-warm-gold);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12.5px;
+  border-color: rgba(255, 255, 255, 0.35);
+  white-space: nowrap;
+}
+.xs-table thead th.xs-band {
+  text-align: center;
+  background: #b5822f;
+}
+.xs-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.xs-table thead th.num {
+  text-align: right;
+}
+.xs-table td.xs-fig {
+  background: var(--bg-subtle);
+}
+.xs-table .xs-sl {
+  text-align: center;
+  color: var(--text-muted);
+}
+.xs-table .xs-unit {
+  font-weight: 600;
+  min-width: 130px;
+}
+.xs-table .xs-site {
+  min-width: 120px;
+}
+.xs-table .xs-unit-total {
+  font-weight: 700;
+  background: var(--gold-50);
+}
+.xs-table tr.xs-unit-first td {
+  border-top: 2px solid var(--border-strong);
+}
+.xs-table tr.xs-heading td {
+  background: var(--green-50);
+  font-weight: 700;
+  color: var(--color-dark-forest);
+  border-top: 2px solid var(--green-100);
+}
+.xs-table tr.xs-heading.xs-depth-1 td:first-child {
+  padding-left: 24px;
+}
+.xs-table tr.xs-heading.xs-depth-2 td:first-child {
+  padding-left: 38px;
+}
+.xs-type {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+.xs-table tfoot td {
+  background: #fff6d8;
+  font-weight: 700;
+  border-top: 2px solid #ead7b0;
+}
+.xs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
 }

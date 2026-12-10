@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { MonthField } from '@/components/DateField';
 import type { IssuedDay } from '@/lib/storeRegisters';
-import { DeleteButton, ErrorCard, deleteRequisitionLine, fmtLongDate, money, qty, thisMonth } from './shared';
+import { DeleteButton, ErrorCard, deleteRequisitionLines, fmtLongDate, money, qty, thisMonth } from './shared';
 
 /** Date-wise register of materials issued through Work Distribution — like the store's monthly "issued details" workbook. */
 export function IssuedTab({ canDelete, onChange }: { canDelete?: boolean; onChange?: () => void }) {
@@ -12,9 +12,9 @@ export function IssuedTab({ canDelete, onChange }: { canDelete?: boolean; onChan
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
 
-  async function remove(id: string, label: string) {
+  async function remove(ids: string[], label: string) {
     setError('');
-    const e = await deleteRequisitionLine(id, label);
+    const e = await deleteRequisitionLines(ids, label);
     if (e === 'cancelled') return;
     if (e) setError(e);
     setVersion((v) => v + 1);
@@ -105,6 +105,15 @@ export function IssuedTab({ canDelete, onChange }: { canDelete?: boolean; onChan
                               <div className="meta" style={{ fontWeight: 400 }}>
                                 {loc.unit}
                               </div>
+                              {canDelete && loc.lines.length > 1 && (
+                                <div style={{ marginTop: 8 }}>
+                                  <DeleteButton
+                                    label={`Delete all (${loc.lines.length})`}
+                                    title="Delete everything issued to this location on this day"
+                                    onClick={() => remove(loc.lines.map((x) => x.id), `${loc.site} on ${fmtLongDate(d.date)}`)}
+                                  />
+                                </div>
+                              )}
                             </td>
                           )}
                           <td className="meta">{l.code ?? '—'}</td>
@@ -119,7 +128,7 @@ export function IssuedTab({ canDelete, onChange }: { canDelete?: boolean; onChan
                           <td>{l.returned ? qty(l.returned) : <span className="meta">—</span>}</td>
                           {canDelete && (
                             <td>
-                              <DeleteButton onClick={() => remove(l.id, `${l.item} issued to ${loc.site}`)} title="Delete this issue" />
+                              <DeleteButton onClick={() => remove([l.id], `${l.item} issued to ${loc.site}`)} title="Delete this issue" />
                             </td>
                           )}
                         </tr>

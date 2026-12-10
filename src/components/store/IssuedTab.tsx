@@ -3,17 +3,26 @@
 import { Fragment, useEffect, useState } from 'react';
 import { MonthField } from '@/components/DateField';
 import type { IssuedDay } from '@/lib/storeRegisters';
-import { ErrorCard, fmtLongDate, money, qty, thisMonth } from './shared';
+import { DeleteButton, ErrorCard, deleteRequisitionLine, fmtLongDate, money, qty, thisMonth } from './shared';
 
 /** Date-wise register of materials issued through Work Distribution — like the store's monthly "issued details" workbook. */
-export function IssuedTab() {
+export function IssuedTab({ canDelete, onChange }: { canDelete?: boolean; onChange?: () => void }) {
   const [month, setMonth] = useState(thisMonth());
   const [days, setDays] = useState<IssuedDay[] | null>(null);
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
+
+  async function remove(id: string, label: string) {
+    setError('');
+    const e = await deleteRequisitionLine(id, label);
+    if (e === 'cancelled') return;
+    if (e) setError(e);
+    setVersion((v) => v + 1);
+    onChange?.();
+  }
 
   useEffect(() => {
-    setDays(null);
-    setError('');
+    if (version === 0) setDays(null);
     fetch(`/api/store/issued?month=${month}`)
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
@@ -24,7 +33,7 @@ export function IssuedTab() {
         setError(e.message);
         setDays([]);
       });
-  }, [month]);
+  }, [month, version]);
 
   const monthTotal = (days ?? []).reduce((s, d) => s + d.total, 0);
   const byLocation = new Map<string, number>();
@@ -82,6 +91,7 @@ export function IssuedTab() {
                     <th style={{ textAlign: 'right' }}>Rate</th>
                     <th style={{ textAlign: 'right' }}>Amount</th>
                     <th>Returned</th>
+                    {canDelete && <th style={{ width: 40 }} />}
                   </tr>
                 </thead>
                 <tbody>
@@ -107,6 +117,11 @@ export function IssuedTab() {
                           <td style={{ textAlign: 'right' }}>{money(l.rate)}</td>
                           <td style={{ textAlign: 'right' }}>{money(l.amount)}</td>
                           <td>{l.returned ? qty(l.returned) : <span className="meta">—</span>}</td>
+                          {canDelete && (
+                            <td>
+                              <DeleteButton onClick={() => remove(l.id, `${l.item} issued to ${loc.site}`)} title="Delete this issue" />
+                            </td>
+                          )}
                         </tr>
                       ))}
                       <tr style={{ background: 'var(--green-50)', fontWeight: 700 }}>
@@ -115,6 +130,7 @@ export function IssuedTab() {
                         </td>
                         <td style={{ textAlign: 'right' }}>{money(loc.total)}</td>
                         <td />
+                        {canDelete && <td />}
                       </tr>
                     </Fragment>
                   ))}

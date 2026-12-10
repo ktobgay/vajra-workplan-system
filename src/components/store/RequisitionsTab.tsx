@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { issuedQuantity, requisitionStatus, usedQuantity, type ToolRequisitionQty, type ToolRequisitionStatus } from '@/lib/toolRequisition';
 import { availableOf } from '@/lib/storeStock';
-import { Chips, ErrorCard, fmtLongDate, qty, type StoreItem } from './shared';
+import { Chips, DeleteButton, ErrorCard, deleteRequisitionLine, fmtLongDate, qty, type StoreItem } from './shared';
 
 export type RequisitionRow = ToolRequisitionQty & {
   id: string;
@@ -24,7 +24,17 @@ const STATUS_TAG: Record<ToolRequisitionStatus, { label: string; cls: string }> 
   RETURNED: { label: 'Returned', cls: 'tag' },
 };
 
-export function RequisitionsTab({ rows, items, reload }: { rows: RequisitionRow[]; items: StoreItem[]; reload: () => Promise<void> }) {
+export function RequisitionsTab({
+  rows,
+  items,
+  reload,
+  canDelete,
+}: {
+  rows: RequisitionRow[];
+  items: StoreItem[];
+  reload: () => Promise<void>;
+  canDelete?: boolean;
+}) {
   const [filter, setFilter] = useState<Filter>('OPEN');
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -81,6 +91,14 @@ export function RequisitionsTab({ rows, items, reload }: { rows: RequisitionRow[
   async function patchOne(row: RequisitionRow, body: Record<string, number | null>) {
     setError('');
     const e = await patch(row, body);
+    if (e) setError(e);
+    await reload();
+  }
+
+  async function remove(row: RequisitionRow) {
+    setError('');
+    const e = await deleteRequisitionLine(row.id, `${row.tool.name} for ${row.group.siteLocation || 'this site'}`);
+    if (e === 'cancelled') return;
     if (e) setError(e);
     await reload();
   }
@@ -157,11 +175,12 @@ export function RequisitionsTab({ rows, items, reload }: { rows: RequisitionRow[
                           <th>Issued</th>
                           <th>Returned</th>
                           <th>Used</th>
+                          {canDelete && <th style={{ width: 40 }} />}
                         </tr>
                       </thead>
                       <tbody>
                         {list.map((r, i) => (
-                          <RowView key={r.id} row={r} slNo={i + 1} item={itemById.get(r.tool.id)} onPatch={(b) => patchOne(r, b)} />
+                          <RowView key={r.id} row={r} slNo={i + 1} item={itemById.get(r.tool.id)} onPatch={(b) => patchOne(r, b)} onDelete={canDelete ? () => remove(r) : undefined} />
                         ))}
                       </tbody>
                     </table>
@@ -176,7 +195,19 @@ export function RequisitionsTab({ rows, items, reload }: { rows: RequisitionRow[
   );
 }
 
-function RowView({ row, slNo, item, onPatch }: { row: RequisitionRow; slNo: number; item?: StoreItem; onPatch: (b: Record<string, number | null>) => void }) {
+function RowView({
+  row,
+  slNo,
+  item,
+  onPatch,
+  onDelete,
+}: {
+  row: RequisitionRow;
+  slNo: number;
+  item?: StoreItem;
+  onPatch: (b: Record<string, number | null>) => void;
+  onDelete?: () => void;
+}) {
   const status = requisitionStatus(row);
   const issued = issuedQuantity(row);
   const unit = row.tool.unit;
@@ -257,6 +288,11 @@ function RowView({ row, slNo, item, onPatch }: { row: RequisitionRow; slNo: numb
         )}
       </td>
       <td>{status === 'REQUESTED' ? <span className="meta">—</span> : <strong>{qty(usedQuantity(row), unit)}</strong>}</td>
+      {onDelete && (
+        <td>
+          <DeleteButton onClick={onDelete} title="Delete this requisition" />
+        </td>
+      )}
     </tr>
   );
 }

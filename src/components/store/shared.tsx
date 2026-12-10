@@ -1,5 +1,6 @@
 'use client';
 
+import { Trash2 } from 'lucide-react';
 import { STOCK_COLOR, STOCK_LABEL, type StockLevel } from '@/lib/storeStock';
 
 export type StoreItem = {
@@ -46,6 +47,24 @@ export function StockBadge({ level }: { level: StockLevel }) {
     <span className="stock-badge" style={{ color: c.fg, background: c.bg }}>
       {STOCK_LABEL[level]}
     </span>
+  );
+}
+
+/** Store head deletes a requisition line (also drops it from the Issued Register). Returns '' on success, 'cancelled', or an error message. */
+export async function deleteRequisitionLine(id: string, label: string): Promise<string> {
+  if (!confirm(`Delete ${label}?\n\nIt will be removed from Requisitions and the Issued Register. Any quantity already taken off stock is put back. This cannot be undone.`))
+    return 'cancelled';
+  const res = await fetch(`/api/store/requisitions/${id}`, { method: 'DELETE' });
+  if (res.ok) return '';
+  const d = await res.json().catch(() => ({}));
+  return d.error || 'Could not delete.';
+}
+
+export function DeleteButton({ onClick, title = 'Delete' }: { onClick: () => void; title?: string }) {
+  return (
+    <button type="button" className="icon-delete-btn" title={title} aria-label={title} onClick={onClick}>
+      <Trash2 size={15} />
+    </button>
   );
 }
 

@@ -2633,3 +2633,21 @@ html[data-logo='brown'] .login-backdrop::before {
   background: var(--color-neutral-sand);
   color: var(--color-dark-forest);
 }
+
+.icon-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.icon-delete-btn:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: #fef2f2;
+}

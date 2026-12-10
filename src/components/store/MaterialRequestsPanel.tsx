@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateField } from '@/components/DateField';
-import { Chips, ErrorCard, fmtDate, qty } from './shared';
+import { Chips, DeleteButton, ErrorCard, fmtDate, qty } from './shared';
 
 type Status = 'PENDING' | 'ORDERED' | 'RECEIVED' | 'REJECTED';
 export type MaterialRequestRow = {
@@ -256,9 +256,17 @@ function RequestRow({
       </td>
       <td style={{ whiteSpace: 'nowrap' }}>
         {isStore && (
-          <button className="btn btn-primary" type="button" disabled={!dirty} onClick={() => onSend(r.id, { status, storeRemark: remark })}>
-            Save
-          </button>
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+            <button className="btn btn-primary" type="button" disabled={!dirty} onClick={() => onSend(r.id, { status, storeRemark: remark })}>
+              Save
+            </button>
+            <DeleteButton
+              title="Delete this request"
+              onClick={() => {
+                if (confirm(`Delete the request for ${r.itemName}? This cannot be undone.`)) onSend(r.id, {}, 'DELETE');
+              }}
+            />
+          </span>
         )}
         {!isStore && r.status === 'PENDING' && (
           <button

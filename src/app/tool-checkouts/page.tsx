@@ -30,6 +30,7 @@ export default function StoreProcurementPage() {
   const [storeUnits, setStoreUnits] = useState<{ id: string; name: string }[]>([]);
   const [canEditItems, setCanEditItems] = useState(false);
   const [pendingRequests, setPendingRequests] = useState(0);
+  const [isStore, setIsStore] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function StoreProcurementPage() {
   }, []);
   const loadAlerts = useCallback(async () => {
     const d = await fetch('/api/store/alerts').then((r) => (r.ok ? r.json() : null));
+    setIsStore(!!d); // alerts are store-head only, so a 403 means "not the store head"
     if (d) setPendingRequests(d.pendingMaterialRequests ?? 0);
   }, []);
   const reloadAll = useCallback(async () => {
@@ -117,12 +119,12 @@ export default function StoreProcurementPage() {
         ))}
       </nav>
 
-      {tab === 'requisitions' && <RequisitionsTab rows={rows} items={items} reload={reloadAll} />}
+      {tab === 'requisitions' && <RequisitionsTab rows={rows} items={items} reload={reloadAll} canDelete={isStore} />}
       {tab === 'issue' && <IssueTab items={items} reload={reloadAll} />}
       {tab === 'stock' && <StockTab items={items} canEdit={canEditItems} reload={loadItems} />}
       {tab === 'requests' && <MaterialRequestsPanel onChange={loadAlerts} />}
       {tab === 'bills' && <ReceiptsTab items={items} storeUnits={storeUnits} reload={loadItems} />}
-      {tab === 'issued' && <IssuedTab />}
+      {tab === 'issued' && <IssuedTab canDelete={isStore} onChange={reloadAll} />}
     </div>
   );
 }

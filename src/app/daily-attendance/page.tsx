@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { QrCode } from 'lucide-react';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
 
@@ -124,6 +126,9 @@ export default function DailyAttendancePage() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Link href="/daily-attendance/scan" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title="Mark today’s attendance by scanning ID-card QR codes">
+            <QrCode size={16} /> Scan QR
+          </Link>
           <DateField value={date} onChange={(v) => v && setDate(v)} />
           <input type="text" placeholder="Search name…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
           <button className="btn btn-primary" type="button" disabled={!dirty || saving} onClick={save}>

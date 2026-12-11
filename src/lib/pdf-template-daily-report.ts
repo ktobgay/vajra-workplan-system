@@ -1,5 +1,6 @@
 import { BrandSettings } from '@prisma/client';
 import { workerPay } from './otWages';
+import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from './inventoryItems';
 
 type DailyReportForPdf = {
   distributionDate: Date;
@@ -25,9 +26,10 @@ export type PiuRoleRow = { label: string; count: number; amount: number };
  * Construction & Safety Supervision head (see isConstructionSafetySupervisionHead). */
 export type GeneralAdminCostRow = { description: string; amount: number; remarks: string | null };
 
-/** One Section D row — label is fixed (see INVENTORY_ITEMS below), Head
- * Count/Amount entered by Admin. Rate = Amount / Head Count, computed here. */
-export type InventoryExpenseRow = { label: string; headCount: number | null; amount: number | null };
+/** One Section D row — label is fixed (see src/lib/inventoryItems.ts).
+ * Mess: Head Count/Amount (Rate = Amount / Head Count). Petrol/Diesel:
+ * Litres/Rate (Amount = Litres × Rate). Computed here. */
+export type InventoryExpenseRow = { label: string; headCount: number | null; amount: number | null; litres?: number | null; rate?: number | null };
 
 /** One Section E row — freeform, entered by Admin/Director or the Store &
  * Procurement Section head. Net amount = Amount - Material Returned. */
@@ -76,7 +78,7 @@ function labeledRows(labels: string[], totalCols: number, labelCol = 1) {
     .join('');
 }
 
-export const INVENTORY_ITEMS = ['Mess expenditure', 'Fuel'];
+export { INVENTORY_ITEMS } from './inventoryItems';
 
 export function buildDailyWorkReportHtml(
   dist: DailyReportForPdf,
@@ -133,12 +135,21 @@ export function buildDailyWorkReportHtml(
   const sectionCTotal = generalAdminCostRows.reduce((sum, r) => sum + r.amount, 0);
 
   const inventoryByLabel = new Map(inventoryRows.map((r) => [r.label, r]));
-  const sectionDComputed = INVENTORY_ITEMS.map((label) => {
-    const r = inventoryByLabel.get(label);
-    const rate = r?.headCount && r.amount != null ? r.amount / r.headCount : null;
-    return { label, headCount: r?.headCount ?? null, amount: r?.amount ?? null, rate };
+  const mess = inventoryByLabel.get(MESS_ITEM);
+  const messRow = {
+    headCount: mess?.headCount ?? null,
+    amount: mess?.amount ?? null,
+    rate: mess?.headCount && mess.amount != null ? mess.amount / mess.headCount : null,
+  };
+  const fuelRows: { name: string; litres: number | null; rate: number | null; amount: number | null }[] = FUEL_ITEMS.map((f) => {
+    const r = inventoryByLabel.get(f.label);
+    return { name: f.name, litres: r?.litres ?? null, rate: r?.rate ?? null, amount: fuelAmount(r?.litres, r?.rate) };
   });
-  const sectionDTotal = sectionDComputed.reduce((sum, r) => sum + (r.amount ?? 0), 0);
+  // The single "Fuel" row from before Petrol/Diesel were split — kept if it has an amount.
+  const legacyFuelAmount = inventoryByLabel.get(LEGACY_FUEL_ITEM)?.amount ?? null;
+  if (legacyFuelAmount != null) fuelRows.push({ name: 'Fuel', litres: null, rate: null, amount: legacyFuelAmount });
+  const fuelTotal = fuelRows.reduce((sum, r) => sum + (r.amount ?? 0), 0);
+  const sectionDTotal = (messRow.amount ?? 0) + fuelTotal;
 
   const sectionEComputed = capitalMaterialRows.map((r) => ({ ...r, netAmount: r.amount - r.materialReturned }));
   const sectionETotal = sectionEComputed.reduce((sum, r) => sum + r.netAmount, 0);
@@ -271,25 +282,40 @@ export function buildDailyWorkReportHtml(
   </table>
 
   <h2 class="section">D. Inventory Expense</h2>
-  <div class="footnote" style="color:#555;">Rate = Amount ÷ Head Count.</div>
+  <div class="footnote" style="color:#555;">Mess: Rate = Amount ÷ Head Count. Fuel: Amount = Litres × Rate.</div>
   <table class="rep">
     <thead>
       <tr><th>Sl.no</th><th>Description</th><th>Head Count</th><th>Amount</th><th>Rate</th><th>Remarks</th></tr>
     </thead>
     <tbody>
-      ${sectionDComputed
+      <tr>
+        <td>1</td>
+        <td>${esc(MESS_ITEM)}</td>
+        <td style="text-align:center;">${messRow.headCount ?? ''}</td>
+        <td style="text-align:right;">${moneyOrBlank(messRow.amount)}</td>
+        <td style="text-align:right;">${moneyOrBlank(messRow.rate)}</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <table class="rep" style="margin-top:6px;">
+    <thead>
+      <tr><th>Sl.no</th><th>Fuel</th><th>Litres</th><th>Rate</th><th>Amount</th><th>Remarks</th></tr>
+    </thead>
+    <tbody>
+      ${fuelRows
         .map(
           (r, i) => `<tr>
-        <td>${i + 1}</td>
-        <td>${esc(r.label)}</td>
-        <td style="text-align:center;">${r.headCount ?? ''}</td>
-        <td style="text-align:right;">${moneyOrBlank(r.amount)}</td>
+        <td>${i + 2}</td>
+        <td>${esc(r.name)}</td>
+        <td style="text-align:center;">${r.litres ?? ''}</td>
         <td style="text-align:right;">${moneyOrBlank(r.rate)}</td>
+        <td style="text-align:right;">${moneyOrBlank(r.amount)}</td>
         <td></td>
       </tr>`
         )
         .join('')}
-      <tr class="total"><td colspan="3">Total Amount</td><td style="text-align:right;">${money(sectionDTotal)}</td><td>&nbsp;</td><td>D</td></tr>
+      <tr class="total"><td colspan="4">Total Amount (Mess + Fuel)</td><td style="text-align:right;">${money(sectionDTotal)}</td><td>D</td></tr>
     </tbody>
   </table>
 

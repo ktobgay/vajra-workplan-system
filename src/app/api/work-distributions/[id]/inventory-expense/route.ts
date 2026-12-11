@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { fuelAmount, INVENTORY_ITEMS, isFuelItem } from '@/lib/inventoryItems';
 
 /**
  * Section D (Inventory Expense) on the Daily Work Report — the row labels
- * are fixed (see INVENTORY_ITEMS in pdf-template-daily-report.ts); this
- * upserts Head Count / Amount for one label on one day. Rate is computed
- * (Amount / Head Count), never stored. Admin only — not Director, unlike
+ * are fixed (see src/lib/inventoryItems.ts); this
+ * upserts one label on one day: Head Count / Amount for Mess expenditure
+ * (its Rate is computed, never stored), Litres / Rate for Petrol and Diesel
+ * (Amount = Litres × Rate, stored). Admin only — not Director, unlike
  * most write paths in this app.
  */
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -25,12 +27,26 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     return NextResponse.json({ error: 'Roster is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
   }
 
-  const { itemLabel, headCount, amount } = await req.json();
-  if (!itemLabel) return NextResponse.json({ error: 'itemLabel is required' }, { status: 400 });
+  const { itemLabel, headCount, amount, litres, rate } = await req.json();
+  if (!itemLabel || !INVENTORY_ITEMS.includes(itemLabel)) return NextResponse.json({ error: 'Unknown item.' }, { status: 400 });
 
+  const num = (v: unknown) => (v === '' || v === null ? null : Number(v));
+  for (const v of [headCount, amount, litres, rate]) {
+    if (v !== undefined && v !== '' && v !== null && !(Number(v) >= 0)) return NextResponse.json({ error: 'Enter a number of 0 or more.' }, { status: 400 });
+  }
   const data: Record<string, any> = { updatedByUserId: (session.user as any).id };
-  if (headCount !== undefined) data.headCount = headCount === '' || headCount === null ? null : Number(headCount);
-  if (amount !== undefined) data.amount = amount === '' || amount === null ? null : Number(amount);
+  if (isFuelItem(itemLabel)) {
+    const cur = await prisma.inventoryExpenseEntry.findUnique({
+      where: { workDistributionId_itemLabel: { workDistributionId: params.id, itemLabel } },
+      select: { litres: true, rate: true },
+    });
+    if (litres !== undefined) data.litres = num(litres);
+    if (rate !== undefined) data.rate = num(rate);
+    data.amount = fuelAmount(data.litres !== undefined ? data.litres : cur?.litres, data.rate !== undefined ? data.rate : cur?.rate);
+  } else {
+    if (headCount !== undefined) data.headCount = headCount === '' || headCount === null ? null : Math.round(Number(headCount));
+    if (amount !== undefined) data.amount = num(amount);
+  }
 
   const row = await prisma.inventoryExpenseEntry.upsert({
     where: { workDistributionId_itemLabel: { workDistributionId: params.id, itemLabel } },

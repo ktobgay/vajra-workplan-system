@@ -182,6 +182,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     label: e.itemLabel,
     headCount: e.headCount,
     amount: e.amount,
+    litres: e.litres,
+    rate: e.rate,
   }));
   const capitalMaterialRows = dist.capitalExpenditureMaterials.map((c) => ({
     location: c.location,

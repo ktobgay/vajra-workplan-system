@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from '@/lib/inventoryItems';
 import PdfButtons from '@/components/PdfButtons';
 import { useSession } from 'next-auth/react';
 
@@ -14,7 +15,14 @@ type GeneralAdminCost = {
   createdBy: { id: string; name: string } | null;
 };
 
-type InventoryExpenseEntry = { id: string; itemLabel: string; headCount: number | null; amount: number | null };
+type InventoryExpenseEntry = {
+  id: string;
+  itemLabel: string;
+  headCount: number | null;
+  amount: number | null;
+  litres: number | null;
+  rate: number | null;
+};
 type CapitalExpenditureMaterial = {
   id: string;
   location: string;
@@ -23,10 +31,6 @@ type CapitalExpenditureMaterial = {
   remarks: string | null;
   createdBy: { id: string; name: string } | null;
 };
-// Fixed row labels — mirrors INVENTORY_ITEMS in src/lib/pdf-template-daily-report.ts.
-// Duplicated rather than imported since that module pulls in @prisma/client
-// (server-only), which shouldn't end up in the client bundle.
-const INVENTORY_ITEMS = ['Mess expenditure', 'Fuel'];
 
 type Dist = {
   id: string;
@@ -278,9 +282,40 @@ function InventoryExpenseCard({
   entries: InventoryExpenseEntry[];
   locked: boolean;
   canEdit: boolean;
-  onUpdate: (itemLabel: string, data: { headCount?: string; amount?: string }) => void;
+  onUpdate: (itemLabel: string, data: { headCount?: string; amount?: string; litres?: string; rate?: string }) => void;
 }) {
   const byLabel = new Map(entries.map((e) => [e.itemLabel, e]));
+  const editable = !locked && canEdit;
+  const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  // A number cell: an input while editable, else the value. key= resets it to the saved value after each save.
+  const cell = (label: string, field: 'headCount' | 'amount' | 'litres' | 'rate', value: number | null, width: number, step?: string) =>
+    editable ? (
+      <input
+        type="number"
+        min={0}
+        step={step}
+        defaultValue={value ?? ''}
+        key={`${label}-${field}-${value}`}
+        onBlur={(ev) => ev.target.value !== String(value ?? '') && onUpdate(label, { [field]: ev.target.value })}
+        style={{ width }}
+      />
+    ) : value == null ? (
+      '—'
+    ) : (
+      value
+    );
+
+  const mess = byLabel.get(MESS_ITEM);
+  const messRate = mess?.headCount && mess.amount != null ? mess.amount / mess.headCount : null;
+  const fuelRows = FUEL_ITEMS.map((f) => {
+    const e = byLabel.get(f.label);
+    return { ...f, litres: e?.litres ?? null, rate: e?.rate ?? null, amount: fuelAmount(e?.litres, e?.rate) };
+  });
+  // The single "Fuel" row from before Petrol/Diesel were split — only shown if something was entered.
+  const legacy = byLabel.get(LEGACY_FUEL_ITEM);
+  const legacyAmount = legacy?.amount ?? null;
+  const fuelTotal = fuelRows.reduce((s, r) => s + (r.amount ?? 0), 0) + (legacyAmount ?? 0);
+  const total = (mess?.amount ?? 0) + fuelTotal;
 
   return (
     <div className="card">
@@ -295,52 +330,55 @@ function InventoryExpenseCard({
           </tr>
         </thead>
         <tbody>
-          {INVENTORY_ITEMS.map((label) => {
-            const e = byLabel.get(label);
-            const headCount = e?.headCount ?? null;
-            const amount = e?.amount ?? null;
-            const rate = headCount && amount != null ? amount / headCount : null;
-            return (
-              <tr key={label}>
-                <td>{label}</td>
-                <td>
-                  {!locked && canEdit ? (
-                    <input
-                      type="number"
-                      min={0}
-                      defaultValue={headCount ?? ''}
-                      key={`${label}-hc-${headCount}`}
-                      onBlur={(ev) => onUpdate(label, { headCount: ev.target.value })}
-                      style={{ width: 70 }}
-                    />
-                  ) : (
-                    (headCount ?? '—')
-                  )}
-                </td>
-                <td>
-                  {!locked && canEdit ? (
-                    <input
-                      type="number"
-                      min={0}
-                      defaultValue={amount ?? ''}
-                      key={`${label}-amt-${amount}`}
-                      onBlur={(ev) => onUpdate(label, { amount: ev.target.value })}
-                      style={{ width: 90 }}
-                    />
-                  ) : (
-                    (amount ?? '—')
-                  )}
-                </td>
-                <td>{rate != null ? rate.toFixed(2) : '—'}</td>
-              </tr>
-            );
-          })}
+          <tr>
+            <td>{MESS_ITEM}</td>
+            <td>{cell(MESS_ITEM, 'headCount', mess?.headCount ?? null, 80)}</td>
+            <td>{cell(MESS_ITEM, 'amount', mess?.amount ?? null, 110, 'any')}</td>
+            <td>{messRate != null ? messRate.toFixed(2) : '—'}</td>
+          </tr>
         </tbody>
       </table>
+
+      <table className="plan-table" style={{ marginTop: 14 }}>
+        <thead>
+          <tr>
+            <th>Fuel</th>
+            <th>Litres</th>
+            <th>Rate (per litre)</th>
+            <th>Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {fuelRows.map((r) => (
+            <tr key={r.label}>
+              <td>{r.name}</td>
+              <td>{cell(r.label, 'litres', r.litres, 90, 'any')}</td>
+              <td>{cell(r.label, 'rate', r.rate, 90, 'any')}</td>
+              <td>{fmt(r.amount)}</td>
+            </tr>
+          ))}
+          {legacyAmount != null && (
+            <tr>
+              <td>
+                Fuel <span className="meta">(entered before Petrol/Diesel)</span>
+              </td>
+              <td>—</td>
+              <td>—</td>
+              <td>{fmt(legacyAmount)}</td>
+            </tr>
+          )}
+          <tr style={{ fontWeight: 700, background: 'var(--bg-subtle)' }}>
+            <td colSpan={3}>Fuel total</td>
+            <td>{fmt(fuelTotal)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="meta" style={{ marginTop: 10, textAlign: 'right' }}>
+        Amount = Litres × Rate · Inventory Expense total: <strong style={{ color: 'var(--text-main)' }}>{fmt(total)}</strong>
+      </div>
     </div>
   );
 }
-
 function CapitalExpenditureMaterialsCard({
   materials,
   locked,

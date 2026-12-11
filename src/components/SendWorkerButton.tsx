@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 
@@ -11,7 +11,9 @@ import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 // there). The receiving group's head has to accept the move.
 //
 // The form opens as a small popover (portalled, fixed-position) so it neither
-// stretches the table row nor gets clipped by the table's scroll box.
+// stretches the table row nor gets clipped by the table's scroll box. It opens
+// upwards when there isn't room below the button, and scrolls inside itself
+// on a very short screen.
 export default function SendWorkerButton({
   hoursHere,
   hoursLeft,
@@ -27,7 +29,7 @@ export default function SendWorkerButton({
   const [toGroupId, setToGroupId] = useState('');
   const [otOnly, setOtOnly] = useState(false);
   const [otHours, setOtHours] = useState('');
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
 
@@ -35,12 +37,26 @@ export default function SendWorkerButton({
     const r = btnRef.current?.getBoundingClientRect();
     if (!r) return;
     const width = 300;
-    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)) });
+    const margin = 8;
+    const h = popRef.current?.scrollHeight ?? 360;
+    const below = window.innerHeight - r.bottom - 6 - margin;
+    const above = r.top - 6 - margin;
+    // Below if it fits (or there's more room below), else above the button.
+    const up = h > below && above > below;
+    const room = up ? above : below;
+    const shown = Math.min(h, room);
+    setPos({
+      top: up ? r.top - 6 - shown : r.bottom + 6,
+      left: Math.max(margin, Math.min(r.right - width, window.innerWidth - width - margin)),
+      maxHeight: Math.max(160, room),
+    });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     place();
+    // Measure again once the popover is on screen and its real height is known.
+    const raf = requestAnimationFrame(place);
     const close = (e: MouseEvent) => {
       if (popRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node)) return;
       setOpen(false);
@@ -49,6 +65,7 @@ export default function SendWorkerButton({
     window.addEventListener('resize', place);
     document.addEventListener('mousedown', close);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       document.removeEventListener('mousedown', close);
@@ -76,7 +93,7 @@ export default function SendWorkerButton({
       {open &&
         pos &&
         createPortal(
-          <div ref={popRef} className="send-popover" style={{ top: pos.top, left: pos.left }}>
+          <div ref={popRef} className="send-popover" style={{ top: pos.top, left: pos.left, maxHeight: pos.maxHeight, overflowY: 'auto' }}>
             <div className="send-popover-title">Worked at another site</div>
             <label className="meta">Site / group</label>
             <select value={toGroupId} onChange={(e) => setToGroupId(e.target.value)} style={{ width: '100%' }}>

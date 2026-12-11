@@ -714,10 +714,11 @@ model GeneralAdminCost {
   @@map("general_admin_costs")
 }
 
-// Section D ("Inventory Expense") — the row *labels* (Mess expenditure/
-// Fuel-Petrol/Diesel) are fixed, matching the printed template; only Head
-// Count and Amount are entered, one row per fixed label per day. Rate =
-// Amount / Head Count, computed, not stored. Admin/Director only.
+// Section D ("Inventory Expense") — the row *labels* are fixed (see
+// src/lib/inventoryItems.ts), one row per label per day.
+// Mess expenditure: Head Count + Amount entered; Rate = Amount / Head Count (computed).
+// Fuel - Petrol / Fuel - Diesel: Litres + Rate entered; Amount = Litres × Rate,
+// stored so anything summing `amount` stays right. Admin only.
 model InventoryExpenseEntry {
   id                 String           @id @default(cuid())
   workDistributionId String
@@ -726,6 +727,8 @@ model InventoryExpenseEntry {
   itemLabel String // one of the fixed labels — see INVENTORY_ITEMS in pdf-template-daily-report.ts
   headCount Int?
   amount    Float?
+  litres    Float?
+  rate      Float?
 
   updatedByUserId String?
   updatedBy       User?    @relation(fields: [updatedByUserId], references: [id])

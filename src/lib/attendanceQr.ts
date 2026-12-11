@@ -29,12 +29,9 @@ export function parseAttendanceCode(raw: string): { site: string; kind: Attendan
 
 // Bhutan Time is UTC+6 all year (no daylight saving).
 const BT_OFFSET_MS = 6 * 60 * 60 * 1000;
-/** Scanned after this (Bhutan time) → Late Present. */
-export const LATE_AFTER = { hour: 7, minute: 45 };
 
 /** Today's date in Bhutan as 'YYYY-MM-DD', and the time there in minutes since midnight. */
 export function bhutanNow(now = new Date()) {
   const bt = new Date(now.getTime() + BT_OFFSET_MS);
   return { date: bt.toISOString().slice(0, 10), minutes: bt.getUTCHours() * 60 + bt.getUTCMinutes(), time: bt.toISOString().slice(11, 16) };
 }
-export const isLate = (minutes: number) => minutes > LATE_AFTER.hour * 60 + LATE_AFTER.minute;

@@ -10,10 +10,10 @@ export function parseAttendanceDate(s: string | null | undefined): Date | null {
 
 // ---------------------------------------------------------------------------
 // Statuses. Blank (no row) = not known yet. LP = Late Present (worked).
-// ABSENT is no longer offered but older rows may still hold it.
+// Absent = not at work (counts as away, like Leave / Tour).
 // ---------------------------------------------------------------------------
-export const DAILY_STATUSES = ['PRESENT', 'LEAVE', 'LATE_PRESENT', 'ON_TOUR'] as const;
-export type DailyStatus = (typeof DAILY_STATUSES)[number] | 'ABSENT';
+export const DAILY_STATUSES = ['PRESENT', 'LEAVE', 'LATE_PRESENT', 'ON_TOUR', 'ABSENT'] as const;
+export type DailyStatus = (typeof DAILY_STATUSES)[number];
 
 export const STATUS_LABEL: Record<DailyStatus, string> = {
   PRESENT: 'Present',
@@ -28,7 +28,7 @@ export const STATUS_CODE: Record<DailyStatus, string> = { PRESENT: 'P', LEAVE: '
 export const AWAY_STATUSES: DailyStatus[] = ['LEAVE', 'ON_TOUR', 'ABSENT'];
 export const isAway = (s: string | null | undefined) => !!s && (AWAY_STATUSES as string[]).includes(s);
 
-/** Ids of workers and drivers who are away (Leave / Tour) that day — they can't be dispatched. */
+/** Ids of workers and drivers who are away (Leave / Tour / Absent) that day — they can't be dispatched. */
 export async function unavailableForDate(date: Date) {
   const rows = await prisma.dailyAttendance.findMany({
     where: { date, status: { in: AWAY_STATUSES as any } },
@@ -44,7 +44,7 @@ export async function unavailableForDate(date: Date) {
 // The roster: who is listed, in which section, in what order.
 // ---------------------------------------------------------------------------
 export type AttendanceKind = 'USER' | 'WORKER' | 'DRIVER';
-export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'foreign' | 'ojt' | 'otherWorkers';
+export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'assistants' | 'foreign' | 'ojt' | 'otherWorkers';
 export type RosterPerson = { kind: AttendanceKind; id: string; name: string; detail: string; longLeave: boolean };
 export type RosterSection = { key: SectionKey; title: string; kind: AttendanceKind; people: RosterPerson[] };
 
@@ -54,6 +54,7 @@ const SECTION_TITLES: Record<SectionKey, string> = {
   drivers: 'Drivers / Operators',
   mswGeneral: 'MSW General',
   msw: 'MSW',
+  assistants: 'Assistants',
   foreign: 'Foreign Workers',
   ojt: 'OJT',
   otherWorkers: 'Other Workers',
@@ -86,6 +87,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     drivers: [],
     mswGeneral: [],
     msw: [],
+    assistants: [],
     foreign: [],
     ojt: [],
     otherWorkers: [],
@@ -95,6 +97,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     const person: RosterPerson = { kind: 'WORKER', id: w.id, name: w.name, detail: w.designation || '', longLeave: isOnLongLeave(w, day) };
     // "MSW General" = workers whose designation is MSW itself.
     if (w.category === 'FOREIGN') buckets.foreign.push(person);
+    else if (w.category === 'ASSISTANT') buckets.assistants.push(person);
     else if (w.designation.trim().toLowerCase() === 'msw') buckets.mswGeneral.push(person);
     else if (w.category === 'TECHNICIAN') buckets.technicians.push(person);
     else if (w.category === 'MSW') buckets.msw.push(person);
@@ -111,9 +114,9 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     });
   }
 
-  const keys: SectionKey[] = ['management', 'technicians', 'drivers', 'mswGeneral', 'msw', 'foreign', 'ojt', 'otherWorkers'];
+  const keys: SectionKey[] = ['management', 'technicians', 'drivers', 'mswGeneral', 'msw', 'assistants', 'foreign', 'ojt', 'otherWorkers'];
   return keys
-    .filter((k) => buckets[k].length > 0 || !['foreign', 'ojt', 'otherWorkers'].includes(k))
+    .filter((k) => buckets[k].length > 0 || !['assistants', 'foreign', 'ojt', 'otherWorkers'].includes(k))
     .map((k) => ({
       key: k,
       title: SECTION_TITLES[k],

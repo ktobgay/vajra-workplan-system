@@ -395,6 +395,7 @@ enum ManpowerCategory {
   MSW
   OJT // on-the-job trainee: one OT rate for every 5 OT hours (stored per hour — see src/lib/otWages.ts ojtRatesFrom5h)
   FOREIGN // foreign workers — paid like MSW (default OT rates from the daily wage)
+  ASSISTANT // assistants — paid like MSW (default OT rates from the daily wage)
 }
 
 model ManpowerType {

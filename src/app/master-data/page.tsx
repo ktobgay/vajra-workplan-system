@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { ojtRatePer5h } from '@/lib/otWages';
 
-type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN';
+type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN' | 'ASSISTANT';
 type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
 type FlatOrgNode = { id: string; name: string; type: string; depth: number };
 type ProjectRow = { id: string; name: string; active: boolean };
@@ -926,7 +926,7 @@ function WorkerTab({
   const filteredRows = rows
     .filter((r) => {
       if (categoryFilter === 'NONE' && r.category !== null) return false;
-      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT' || categoryFilter === 'FOREIGN') {
+      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT' || categoryFilter === 'FOREIGN' || categoryFilter === 'ASSISTANT') {
         if (r.category !== categoryFilter) return false;
       }
       if (!search.trim()) return true;
@@ -965,6 +965,7 @@ function WorkerTab({
             <option value="MSW">MSW</option>
             <option value="OJT">OJT</option>
             <option value="FOREIGN">Foreign Worker</option>
+            <option value="ASSISTANT">Assistant</option>
           </select>
           <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
             <option value="">Diet: not specified</option>
@@ -1056,6 +1057,7 @@ function WorkerTab({
             <option value="MSW">MSW only</option>
             <option value="OJT">OJT only</option>
             <option value="FOREIGN">Foreign workers only</option>
+            <option value="ASSISTANT">Assistants only</option>
             <option value="NONE">Uncategorized only</option>
           </select>
         </div>
@@ -1108,6 +1110,7 @@ function WorkerTab({
                   <option value="MSW">MSW</option>
                   <option value="OJT">OJT</option>
                   <option value="FOREIGN">Foreign</option>
+                  <option value="ASSISTANT">Assistant</option>
                 </select>
               </td>
               <td>

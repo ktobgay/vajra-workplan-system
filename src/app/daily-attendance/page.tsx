@@ -25,9 +25,10 @@ const OPTIONS: { value: Status; label: string; fg: string; bg: string }[] = [
   { value: 'LEAVE', label: 'Leave', fg: '#8a4b00', bg: '#fce6c4' },
   { value: 'LATE_PRESENT', label: 'LP', fg: '#0d47a1', bg: '#d8e7fa' },
   { value: 'ON_TOUR', label: 'Tour', fg: '#5b1a87', bg: '#eadcf5' },
+  { value: 'ABSENT', label: 'Absent', fg: '#8e1b1b', bg: '#f8d7d7' },
 ];
-const LEGACY: Record<string, { label: string; fg: string; bg: string }> = { ABSENT: { label: 'Absent', fg: '#8e1b1b', bg: '#f8d7d7' } };
-const look = (s: Status | null) => (s ? OPTIONS.find((o) => o.value === s) ?? LEGACY[s] : null);
+const CODE: Record<Status, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: 'LP', ON_TOUR: 'T', ABSENT: 'A' };
+const look = (s: Status | null) => (s ? OPTIONS.find((o) => o.value === s) ?? null : null);
 const statusLabel = (s: Status | null) => look(s)?.label ?? 'blank';
 const fmtTime = (s: string) => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
 
@@ -179,7 +180,7 @@ export default function DailyAttendancePage() {
               <div className="att-card-stats">
                 {OPTIONS.map((o) => (
                   <span key={o.value} style={{ color: o.fg, background: o.bg }} title={o.value === 'LATE_PRESENT' ? 'Late Present' : o.label}>
-                    {o.label === 'Present' ? 'P' : o.label === 'Leave' ? 'L' : o.label === 'Tour' ? 'T' : 'LP'} {c(o.value)}
+                    {CODE[o.value]} {c(o.value)}
                   </span>
                 ))}
               </div>
@@ -206,7 +207,7 @@ export default function DailyAttendancePage() {
                 {sec.title} <span className="meta">({people.length})</span>
               </h3>
               <div className="meta" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                {count('PRESENT')} present · {count('LATE_PRESENT')} LP · {count('LEAVE')} leave · {count('ON_TOUR')} tour · {count(null)} blank
+                {count('PRESENT')} present · {count('LATE_PRESENT')} LP · {count('LEAVE')} leave · {count('ON_TOUR')} tour · {count('ABSENT')} absent · {count(null)} blank
                 {blanks.length > 0 && (
                   <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => blanks.forEach((p) => setStatus(p, 'PRESENT'))}>
                     Mark blanks Present
@@ -256,7 +257,6 @@ export default function DailyAttendancePage() {
                                   {o.value === 'LATE_PRESENT' ? 'LP (Late Present)' : o.label}
                                 </option>
                               ))}
-                              {cur && LEGACY[cur] && <option value={cur}>{LEGACY[cur].label}</option>}
                             </select>
                           </td>
                           <td className="meta">

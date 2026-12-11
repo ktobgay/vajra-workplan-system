@@ -89,8 +89,8 @@ export async function POST(req: Request) {
   const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category } = await req.json();
   const num = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
-  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW' && category !== 'OJT' && category !== 'FOREIGN') {
-    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, FOREIGN, or null' }, { status: 400 });
+  if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW' && category !== 'OJT' && category !== 'FOREIGN' && category !== 'ASSISTANT') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, FOREIGN, ASSISTANT, or null' }, { status: 400 });
   }
   const ojt = category === 'OJT' ? ojtRatesFrom5h(num(otRatePer5h)) : null;
 

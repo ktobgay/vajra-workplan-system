@@ -18,8 +18,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   }
 
   const body = await req.json();
-  if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW' && body.category !== 'OJT' && body.category !== 'FOREIGN') {
-    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, FOREIGN, or null' }, { status: 400 });
+  if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW' && body.category !== 'OJT' && body.category !== 'FOREIGN' && body.category !== 'ASSISTANT') {
+    return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, FOREIGN, ASSISTANT, or null' }, { status: 400 });
   }
   const data: Record<string, any> = {};
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)

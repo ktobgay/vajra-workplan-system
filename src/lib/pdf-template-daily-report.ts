@@ -162,13 +162,6 @@ export function buildDailyWorkReportHtml(
 
   const grandTotal = sectionATotal + sectionBTotal + sectionCTotal + sectionDTotal + sectionETotal + sectionFTotal;
 
-  const sodLabel = dist.workPlan?.sods.length
-    ? dist.workPlan.sods.map(
-        (s) =>
-          `${esc(s.user.name)}${s.user.designation ? ', ' + esc(s.user.designation) : ''}${s.user.signatureDataUri ? `<div class="signature"><img src="${s.user.signatureDataUri}" /></div>` : ''}`
-      )
-    : [];
-
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -207,9 +200,6 @@ export function buildDailyWorkReportHtml(
   table.rep ul { margin: 0; padding-left: 14px; }
   tr.total td { font-weight: bold; background: #f4f1ec; }
   .footnote { font-size: 8.5pt; color: #b03434; margin: 4px 0 0 0; }
-  .prepared { margin-top: 24px; display: flex; gap: 40px; font-size: 10pt; align-items: flex-end; }
-  .signature { margin-top: 4px; }
-  .signature img { height: 42px; max-width: 140px; object-fit: contain; }
 </style>
 </head>
 <body>
@@ -374,10 +364,6 @@ export function buildDailyWorkReportHtml(
   <h2 class="section" style="background:${brand.colorPrimaryGreen};">Total Expenditure of the Day</h2>
   <table class="rep"><tbody><tr class="total"><td>Total</td><td style="text-align:right;">Nu.${money(grandTotal)}</td></tr></tbody></table>
 
-  <div class="prepared">
-    <div>Prepared by:</div>
-    ${sodLabel.length > 0 ? sodLabel.map((s) => `<div>${s}</div>`).join('') : '<div>_______________________</div>'}
-  </div>
 </body>
 </html>`;
 }

@@ -70,31 +70,6 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   });
   if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  // Inline each SOD's uploaded signature (if any) as a data URI so headless
-  // Chromium doesn't need a network hop — same reasoning as the logo below.
-  if (dist.workPlan) {
-    dist.workPlan = {
-      ...dist.workPlan,
-      sods: dist.workPlan.sods.map((s) => {
-        let signatureDataUri: string | null = null;
-        if (s.user.signatureUrl) {
-          try {
-            const relPath = s.user.signatureUrl.split('?')[0];
-            const sigPath = path.join(process.cwd(), 'public', relPath);
-            if (fs.existsSync(sigPath)) {
-              const ext = path.extname(sigPath).slice(1);
-              const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-              signatureDataUri = `data:${mime};base64,${fs.readFileSync(sigPath).toString('base64')}`;
-            }
-          } catch {
-            // Signature file missing/unreadable — render without it.
-          }
-        }
-        return { ...s, user: { ...s.user, signatureDataUri } };
-      }),
-    } as any;
-  }
-
   // Drivers named as labour in a group also print in that group with their
   // day-end hours/OT; the PIU section still lists every role in full.
   const plannedDrivers = await plannedDriversByGroup(dist.groups as any);

@@ -35,7 +35,7 @@ export type AttendanceExport = {
   heading?: string;
 };
 
-export const DEFAULT_CODES: DailyStatus[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR'];
+export const DEFAULT_CODES: DailyStatus[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR', 'ABSENT'];
 const longName = (s: DailyStatus) => (s === 'LATE_PRESENT' ? 'Late Present' : STATUS_LABEL[s]);
 const shortName = (s: DailyStatus) => (s === 'PRESENT' || s === 'LATE_PRESENT' ? STATUS_CODE[s] : STATUS_LABEL[s]);
 const headingOf = (x: { type: string; heading?: string }) => x.heading ?? `${x.type === 'monthly' ? 'Monthly' : 'Daily'} Attendance`;
@@ -86,7 +86,7 @@ export async function buildAttendanceExport(type: 'daily' | 'monthly', start: Da
 // ---------------------------------------------------------------------------
 // Shared look
 // ---------------------------------------------------------------------------
-const STATUS_ORDER: (DailyStatus | null)[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR', null];
+const STATUS_ORDER: (DailyStatus | null)[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR', 'ABSENT', null];
 const COLORS: Record<string, { fg: string; bg: string }> = {
   PRESENT: { fg: '1B5E20', bg: 'D7EDD8' },
   LATE_PRESENT: { fg: '0D47A1', bg: 'D8E7FA' },

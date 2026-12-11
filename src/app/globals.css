@@ -3084,46 +3084,6 @@ html[data-logo='brown'] .login-backdrop::before {
   font-weight: 600;
 }
 
-.att-qr-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  margin-bottom: 16px;
-}
-.att-qr-bar > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.att-qr-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.att-qr-controls select {
-  min-width: 180px;
-}
-.att-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.att-qr-link {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 6px;
-  color: var(--text-muted);
-  opacity: 0.55;
-  transition: all 0.12s var(--ease);
-}
-.att-qr-link:hover {
-  opacity: 1;
-  color: var(--color-primary-green);
-  background: var(--green-50);
-}
 
 /* Present / LP chooser shown over the camera after a scan */
 .scan-choose {

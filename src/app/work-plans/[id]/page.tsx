@@ -1780,7 +1780,7 @@ function WorkDistributionForm({
         onRemove={(key) => setStagedRequisitions((prev) => prev.filter((r) => r.key !== key))}
       />
       <button className="btn btn-primary" type="button" disabled={!nodeId || !topicId || submitting} onClick={submit}>
-        {submitting ? 'Adding…' : 'Add entry for this unit/section'}
+        {submitting ? 'Submitting…' : 'Submit'}
       </button>
     </div>
   );

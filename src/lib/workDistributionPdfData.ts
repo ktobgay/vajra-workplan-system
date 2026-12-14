@@ -4,6 +4,7 @@ import { plannedDriversByGroup } from './plannedDrivers';
 import { workDescriptionWithPurposes } from './requisitionPurpose';
 import { AWAY_STATUSES } from './dailyAttendance';
 import { isOnLongLeave } from './longLeave';
+import { vehicleStatusList } from './vehicleStatus';
 
 /** A Work Distribution shaped for the roster PDF, or null if it doesn't exist. */
 export async function getWorkDistributionForPdf(id: string) {
@@ -18,8 +19,10 @@ export async function getWorkDistributionForPdf(id: string) {
           drivers: { orderBy: { order: 'asc' }, include: { driverVehicle: true } },
           workers: { orderBy: { order: 'asc' }, include: { worker: true } },
           tools: { orderBy: { order: 'asc' }, include: { tool: true } },
+          createdBy: { select: { name: true } },
           sourceEntry: {
             select: {
+              createdBy: { select: { name: true } },
               topic: true,
               topicId: true,
               linkedTopic: { select: { name: true } },
@@ -53,6 +56,8 @@ export async function getWorkDistributionForPdf(id: string) {
         ? workDescriptionWithPurposes(g.sourceEntry.discussionPoints, g.sourceEntry.manpowerRequisitions.map((r) => r.purpose))
         : g.remarks,
       topicId: g.sourceEntry?.topicId ?? null,
+      // Who to contact at the site: the head who wrote this Work Plan entry.
+      contact: g.sourceEntry?.createdBy?.name ?? g.createdBy?.name ?? null,
       workers: [
         ...g.workers
           // On leave → listed in the separate "On Leave" table instead.
@@ -132,9 +137,13 @@ export async function getWorkDistributionForPdf(id: string) {
     ...leaveInGroups,
   ].filter((w) => (leaveSeen.has(w.id) ? false : (leaveSeen.add(w.id), true)));
 
+  const vehicles = await vehicleStatusList(id);
+
   return {
     ...dist,
     groups,
+    vehiclesMaintenance: vehicles.filter((v) => v.status === 'MAINTENANCE'),
+    vehiclesIdle: vehicles.filter((v) => v.status === 'IDLE'),
     unassignedWorkers: baseUnassigned.filter((w) => !w.onLongLeave),
     leaveWorkers,
     standingAssignments,

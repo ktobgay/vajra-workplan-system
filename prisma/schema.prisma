@@ -539,6 +539,7 @@ model DriverVehicle {
   dayEntries         WorkDistributionDriverDay[]
   engagementRecords  VehicleEngagementRecord[]
   maintenanceRecords MaintenanceRecord[]
+  distributionStatuses WorkDistributionVehicleStatus[]
   requisitions       ManpowerRequisition[]
   dailyAttendance    DailyAttendance[]
 
@@ -688,6 +689,7 @@ model WorkDistribution {
   workers                     WorkDistributionWorker[]
   generalAdminCosts           GeneralAdminCost[]
   inventoryExpenseEntries     InventoryExpenseEntry[]
+  vehicleStatuses             WorkDistributionVehicleStatus[]
   capitalExpenditureMaterials CapitalExpenditureMaterial[]
 
   @@map("work_distributions")
@@ -782,6 +784,7 @@ model WorkDistributionGroup {
   drivers         WorkDistributionGroupDriver[]
   remarks         String[] // pulled from the source entry's discussionPoints at creation time
   outOfArea       Boolean                       @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
+  driverRemarks   String? // note about this group's Driver(s) & Vehicle(s) — printed under them in the PDF
 
   // The Agenda 2 (WORK_DISTRIBUTION) entry on the paired Work Plan this group
   // was pulled from — siteLocation/remarks are copied from it at creation,
@@ -1090,4 +1093,21 @@ model MaterialRequest {
 
   @@index([status])
   @@map("material_requests")
+}
+
+// Mechanical's note for a day's roster: a vehicle that is under maintenance.
+// Vehicles with no row and not assigned to any group that day are Idle — both
+// print in the Work Distribution PDF's "Vehicle Status" table.
+model WorkDistributionVehicleStatus {
+  id                 String           @id @default(cuid())
+  workDistributionId String
+  workDistribution   WorkDistribution @relation(fields: [workDistributionId], references: [id], onDelete: Cascade)
+  driverVehicleId    String
+  driverVehicle      DriverVehicle    @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
+  status             String           @default("MAINTENANCE")
+  remarks            String?
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([workDistributionId, driverVehicleId])
+  @@map("work_distribution_vehicle_statuses")
 }

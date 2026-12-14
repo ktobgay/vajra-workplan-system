@@ -3163,3 +3163,140 @@ html[data-logo='brown'] .login-backdrop::before {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Work Distribution: units first, then their sites */
+.site-card.unit-card {
+  grid-template-columns: auto 1fr auto;
+}
+.unit-card .unit-dot {
+  grid-row: 1 / span 2;
+}
+.unit-card .unit-chevron {
+  grid-row: 1 / span 2;
+  grid-column: 3;
+  color: var(--text-muted);
+}
+.unit-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.unit-crumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.unit-crumb strong {
+  font-size: 16px;
+}
+.unit-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.unit-back:hover {
+  border-color: var(--color-primary-green);
+  color: var(--color-primary-green);
+}
+
+/* Driver & Vehicle remarks */
+.driver-remarks {
+  flex: 1 1 240px;
+  min-width: 200px;
+  max-width: 420px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.driver-remarks-read {
+  margin-top: 2px;
+  font-style: italic;
+}
+
+/* Work Distribution: Mechanical's vehicles today */
+.vs-card {
+  margin-bottom: 16px;
+  padding: 0;
+  overflow: hidden;
+}
+.vs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 14px 18px;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.vs-head > svg:first-child {
+  color: var(--color-primary-green);
+}
+.vs-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 4px;
+}
+.vs-chip {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.vs-DEPLOYED {
+  color: #1b5e20;
+  background: #e3f2e4;
+}
+.vs-MAINTENANCE {
+  color: #8e1b1b;
+  background: #f8d7d7;
+}
+.vs-IDLE {
+  color: #6a4b00;
+  background: #fdf3df;
+}
+.vs-caret {
+  margin-left: auto;
+  color: var(--text-muted);
+  transition: transform 0.2s var(--ease);
+}
+.vs-caret.open {
+  transform: rotate(180deg);
+}
+.vs-body {
+  padding: 0 18px 16px;
+}
+.vs-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.vs-check input {
+  width: 18px;
+  height: 18px;
+}
+.vs-table input[type='text'] {
+  width: 100%;
+  min-width: 180px;
+}

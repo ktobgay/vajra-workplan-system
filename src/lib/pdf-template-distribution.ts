@@ -1,6 +1,7 @@
 import { BrandSettings } from '@prisma/client';
 import { StandingAssignmentGroup } from './standingWorkAssignments';
 import { issuedQuantity, type ToolRequisitionQty } from './toolRequisition';
+import type { VehicleStatusRow } from './vehicleStatus';
 
 type DistWorker = {
   name: string;
@@ -17,6 +18,8 @@ type DistributionForPdf = {
     siteLocation: string;
     topicId: string | null;
     outOfArea: boolean;
+    contact: string | null;
+    driverRemarks: string | null;
     drivers: { driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
     tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
@@ -37,6 +40,10 @@ type DistributionForPdf = {
   // already resolved against Master Data and filtered down to whoever
   // isn't dispatched to a real group today, by the caller.
   standingAssignments: { group: StandingAssignmentGroup; workers: DistWorker[] }[];
+  // Mechanical's day: vehicles marked under maintenance, and vehicles neither
+  // deployed to a group nor under maintenance (Idle).
+  vehiclesMaintenance: VehicleStatusRow[];
+  vehiclesIdle: VehicleStatusRow[];
 };
 
 function esc(s: string | null | undefined) {
@@ -48,9 +55,9 @@ function fmtDate(d: Date) {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(d);
 }
 
+// Always bulleted — a single point too, so every cell looks the same.
 function bulletList(items: string[]) {
   if (!items || items.length === 0) return '';
-  if (items.length === 1) return esc(items[0]);
   return `<ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`;
 }
 
@@ -146,8 +153,12 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // directly rather than through bulletList() (which would escape a
       // second time).
       const driverLabels = Array.from(new Set(cluster.flatMap((g) => g.drivers.map((d) => driverLabel(d.driverVehicle)))));
+      const driverRemarks = Array.from(new Set(cluster.map((g) => (g.driverRemarks || '').trim()).filter(Boolean)));
       const driverCellContent =
-        driverLabels.length <= 1 ? driverLabels[0] ?? '--NA--' : `<ul>${driverLabels.map((d) => `<li>${d}</li>`).join('')}</ul>`;
+        (driverLabels.length <= 1 ? driverLabels[0] ?? '--NA--' : `<ul>${driverLabels.map((d) => `<li>${d}</li>`).join('')}</ul>`) +
+        driverRemarks.map((r) => `<div class="cell-note"><b>Remarks:</b> ${esc(r)}</div>`).join('');
+      const contacts = Array.from(new Set(cluster.map((g) => g.contact).filter((c): c is string => !!c)));
+      const contactHtml = contacts.length ? `<div class="cell-note"><b>Contact:</b> ${contacts.map(esc).join(', ')}</div>` : '';
       const combinedRemarks = cluster.flatMap((g) => g.remarks);
       // Issued quantity once Store & Procurement has issued it, the requested
       // one until then; a line issued as 0 isn't going out at all.
@@ -176,7 +187,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
         const groupCells =
           i === 0
             ? `<td rowspan="${workerCount}">${driverCellContent}</td>
-               <td rowspan="${workerCount}">${esc(siteLocation)}</td>
+               <td rowspan="${workerCount}">${esc(siteLocation)}${contactHtml}</td>
                <td rowspan="${workerCount}">${bulletList(combinedRemarks)}</td>
                <td rowspan="${workerCount}">${toolsLabel}</td>`
             : '';
@@ -280,6 +291,26 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       .join('')}</tbody>
   </table>`;
 
+  const vehicleName = (v: VehicleStatusRow) =>
+    `${esc(v.vehicle || '—')}${v.numberPlate ? ` <span style="color:#666">(${esc(v.numberPlate)})</span>` : ''}`;
+  const maint = dist.vehiclesMaintenance;
+  const idle = dist.vehiclesIdle;
+  const vehiclesHtml =
+    maint.length + idle.length === 0
+      ? ''
+      : `<h2 class="sub">Vehicles Not Deployed <span>(${maint.length} under maintenance · ${idle.length} idle)</span></h2>
+  <table class="roster side">
+    <thead><tr><th style="width:50px">Sl.No</th><th>Vehicle</th><th>Driver / Operator</th><th style="width:140px">Status</th><th>Remarks</th></tr></thead>
+    <tbody>${[...maint, ...idle]
+      .map(
+        (v, i) =>
+          `<tr><td>${i + 1}</td><td>${vehicleName(v)}</td><td>${esc(v.driverName)}</td><td class="${v.status === 'MAINTENANCE' ? 'red' : ''}">${
+            v.status === 'MAINTENANCE' ? 'Under maintenance' : 'Idle'
+          }</td><td>${esc(v.remarks)}</td></tr>`
+      )
+      .join('')}</tbody>
+  </table>`;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -319,6 +350,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
   table.side tbody tr:nth-child(even) td { background: #fafaf7; }
   table.side tr { page-break-inside: avoid; }
   td.red { color: #c00000; }
+  .cell-note { margin-top: 4px; font-size: 8.5pt; color: #333; }
   .footer-note { margin-top: 26px; font-size: 9.5pt; }
   .footer-note .label { color: #555; margin-bottom: 4px; }
 </style>
@@ -349,6 +381,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
     </tbody>
   </table>
 
+  ${vehiclesHtml}
   ${unassignedHtml}
   ${leaveHtml}
 

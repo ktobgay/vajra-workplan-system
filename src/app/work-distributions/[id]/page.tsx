@@ -12,7 +12,9 @@ import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle'
 import { toLocalISODate } from '@/lib/format';
 import { REGULAR_DAY_HOURS, ojtRatePer5h, rowHours, shareToHours, workerPay } from '@/lib/otWages';
 import SendWorkerButton from '@/components/SendWorkerButton';
-import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
+import { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
+import UnitSiteBar, { type UnitOption } from '@/components/UnitSiteBar';
+import VehicleStatusCard from '@/components/VehicleStatusCard';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
@@ -66,6 +68,7 @@ type Group = {
   siteLocation: string;
   remarks: string[];
   outOfArea: boolean;
+  driverRemarks: string | null;
   driverVehicles: DriverRow[];
   createdBy: { id: string; name: string } | null;
   workers: GroupWorker[];
@@ -236,6 +239,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
   const [ownNodes, setOwnNodes] = useState<OrgNode[]>([]);
   const [scope, setScope] = useState<Scope>('mine');
   const [site, setSite] = useState('all');
+  const [unit, setUnit] = useState<string | null>(null);
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [toolOptions, setToolOptions] = useState<ToolOption[]>([]);
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
@@ -308,9 +312,21 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         )
       : dist.groups;
   const groupSiteKey = (g: Group) => siteKeyOf(g.sourceEntry?.topicId, g.siteLocation);
-  const siteOptions = buildSiteOptions(scopedGroups, groupSiteKey, (g) => g.siteLocation);
-  const activeSite = siteOptions.some((o) => o.key === site) ? site : 'all';
-  const visibleGroups = activeSite === 'all' ? scopedGroups : scopedGroups.filter((g) => groupSiteKey(g) === activeSite);
+  // Divisions / sections / units first; open one to see its own sites.
+  const unitMap = new Map<string, UnitOption & { keys: Set<string> }>();
+  for (const g of scopedGroups) {
+    const u = unitMap.get(g.orgNode.id) ?? { id: g.orgNode.id, name: g.orgNode.name, type: g.orgNode.type, count: 0, siteCount: 0, color: colorMap[g.orgNode.id], keys: new Set<string>() };
+    u.count += 1;
+    u.keys.add(groupSiteKey(g));
+    u.siteCount = u.keys.size;
+    unitMap.set(g.orgNode.id, u);
+  }
+  const unitOptions: UnitOption[] = Array.from(unitMap.values());
+  const activeUnit = unit && unitMap.has(unit) ? unit : null;
+  const unitGroups = activeUnit ? scopedGroups.filter((g) => g.orgNode.id === activeUnit) : scopedGroups;
+  const siteOptions = buildSiteOptions(unitGroups, groupSiteKey, (g) => g.siteLocation);
+  const activeSite = activeUnit && siteOptions.some((o) => o.key === site) ? site : 'all';
+  const visibleGroups = activeSite === 'all' ? unitGroups : unitGroups.filter((g) => groupSiteKey(g) === activeSite);
   // A worker can only be dispatched to one group per day — a duplicated
   // Work Plan carries yesterday's assignments over verbatim, so a worker who
   // has since actually moved to a different site still shows up "taken" on
@@ -449,14 +465,21 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
         </div>
       </div>
 
-      <SiteScopeBar
+      <UnitSiteBar
+        units={unitOptions}
+        unit={activeUnit}
+        onUnit={(id) => {
+          setUnit(id);
+          setSite('all');
+        }}
         sites={siteOptions}
-        selected={activeSite}
-        onSelect={setSite}
+        site={activeSite}
+        onSite={setSite}
         scope={showScope ? scope : undefined}
         onScopeChange={showScope ? setScope : undefined}
-        countLabel={['group', 'groups']}
       />
+
+      <VehicleStatusCard distId={dist.id} locked={locked} refreshKey={dist} />
 
       <UnassignedWorkers date={dist.distributionDate.slice(0, 10)} refreshKey={dist} />
 
@@ -634,7 +657,7 @@ function GroupCard({
   toolOptions: ToolOption[];
   drivers: DriverRow[];
   isDriverOwnerUnit: boolean;
-  onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string }) => void;
+  onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemarks: string }) => void;
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
   onAddWorker: (workerId: string) => void;
@@ -1117,7 +1140,7 @@ function DriverField({
   drivers: DriverRow[];
   isOwnerUnit: boolean;
   editable: boolean;
-  onSet: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string }) => void;
+  onSet: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemarks: string }) => void;
 }) {
   const assigned = group.driverVehicles;
   const assignedIds = new Set(assigned.map((d) => d.id));
@@ -1136,6 +1159,7 @@ function DriverField({
       <div className="meta">
         Driver &amp; Vehicle: {assigned.length > 0 ? assigned.map(driverVehicleLabel).join(', ') : '--NA--'}
         {pending.length > 0 && ` · requested from ${DRIVER_OWNER_UNIT_NAME}: ${pending.map((r) => r.manpowerLabel).join(', ')} (awaiting)`}
+        {group.driverRemarks && <div className="driver-remarks-read">Remarks: {group.driverRemarks}</div>}
       </div>
     );
   }
@@ -1168,7 +1192,33 @@ function DriverField({
           ))}
         </select>
       )}
+      <DriverRemarksInput value={group.driverRemarks ?? ''} onSave={(v) => onSet({ driverRemarks: v })} />
     </div>
+  );
+}
+
+/** Driver & Vehicle remarks — saved when you leave the box or press Enter; printed under the driver in the PDF. */
+function DriverRemarksInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => {
+    if (text.trim() !== value.trim()) onSave(text.trim());
+  };
+  return (
+    <input
+      type="text"
+      className="driver-remarks"
+      placeholder="Remarks (e.g. pick up at 8:00, return by 4 pm)"
+      value={text}
+      maxLength={300}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') setText(value);
+      }}
+      aria-label="Driver & Vehicle remarks"
+    />
   );
 }
 

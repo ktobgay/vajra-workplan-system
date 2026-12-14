@@ -29,6 +29,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   const data: Record<string, any> = {};
 
   if (body.outOfArea !== undefined) data.outOfArea = !!body.outOfArea;
+  if (body.driverRemarks !== undefined) {
+    const text = typeof body.driverRemarks === 'string' ? body.driverRemarks.trim().slice(0, 300) : '';
+    data.driverRemarks = text || null;
+  }
 
   if (body.addDriverVehicleId || body.removeDriverVehicleId) {
     const group = (await prisma.workDistributionGroup.findUnique({

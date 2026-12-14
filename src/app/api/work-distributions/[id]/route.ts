@@ -79,7 +79,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       orgNodeId: orgNode.id,
       siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
       remarks: g.sourceEntry ? g.sourceEntry.discussionPoints : g.remarks,
-      driverVehicles: g.drivers.map((d) => d.driverVehicle),
+      driverVehicles: g.drivers.map((d) => ({ ...d.driverVehicle, remarks: d.remarks })),
       // A non-Mechanical unit's Driver & Vehicle requests to Mechanical — each
       // pending until its driver is in driverVehicles (i.e. Mechanical assigned it).
       driverRequests: g.sourceEntry?.manpowerRequisitions ?? [],
@@ -125,7 +125,18 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const withPlannedDrivers = groups.map((g) => ({ ...g, plannedDrivers: g.dispatchedOnly ? [] : planned.get(g.id) ?? [] }));
 
   const driverOwner = await getDriverOwnerNode();
-  return NextResponse.json({ ...row, groups: withPlannedDrivers, workerAssignments, transferTargets, driverOwnerNodeId: driverOwner?.id ?? null });
+  // Vehicles Mechanical marked under maintenance for this day — not offered in the Driver & Vehicle picker.
+  const maintenanceDriverIds = (
+    await prisma.workDistributionVehicleStatus.findMany({ where: { workDistributionId: params.id }, select: { driverVehicleId: true } })
+  ).map((m) => m.driverVehicleId);
+  return NextResponse.json({
+    ...row,
+    groups: withPlannedDrivers,
+    workerAssignments,
+    transferTargets,
+    driverOwnerNodeId: driverOwner?.id ?? null,
+    maintenanceDriverIds,
+  });
 }
 
 function canEditHeader(session: any, row: { compiledByUserId: string | null }) {

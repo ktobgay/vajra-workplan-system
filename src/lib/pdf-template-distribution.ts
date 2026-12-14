@@ -19,8 +19,7 @@ type DistributionForPdf = {
     topicId: string | null;
     outOfArea: boolean;
     contact: string | null;
-    driverRemarks: string | null;
-    drivers: { driverVehicle: { driverName: string; vehicle: string | null } }[];
+    drivers: { remarks: string | null; driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
     tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
     workers: {
@@ -152,11 +151,25 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // driverLabel() already HTML-escapes its own output — join these
       // directly rather than through bulletList() (which would escape a
       // second time).
-      const driverLabels = Array.from(new Set(cluster.flatMap((g) => g.drivers.map((d) => driverLabel(d.driverVehicle)))));
-      const driverRemarks = Array.from(new Set(cluster.map((g) => (g.driverRemarks || '').trim()).filter(Boolean)));
+      // Each Driver & Vehicle with its own remark underneath (driverLabel()
+      // already escapes its output).
+      const driverItems = new Map<string, string[]>();
+      for (const d of cluster.flatMap((g) => g.drivers)) {
+        const label = driverLabel(d.driverVehicle);
+        const notes = driverItems.get(label) ?? [];
+        const r = (d.remarks || '').trim();
+        if (r && !notes.includes(r)) notes.push(r);
+        driverItems.set(label, notes);
+      }
+      const driverHtml = (label: string, notes: string[]) =>
+        label + notes.map((r) => `<div class="cell-note"><b>Remarks:</b> ${esc(r)}</div>`).join('');
+      const driverEntries = Array.from(driverItems.entries());
       const driverCellContent =
-        (driverLabels.length <= 1 ? driverLabels[0] ?? '--NA--' : `<ul>${driverLabels.map((d) => `<li>${d}</li>`).join('')}</ul>`) +
-        driverRemarks.map((r) => `<div class="cell-note"><b>Remarks:</b> ${esc(r)}</div>`).join('');
+        driverEntries.length === 0
+          ? '--NA--'
+          : driverEntries.length === 1
+            ? driverHtml(driverEntries[0][0], driverEntries[0][1])
+            : `<ul>${driverEntries.map(([l, n]) => `<li>${driverHtml(l, n)}</li>`).join('')}</ul>`;
       const contacts = Array.from(new Set(cluster.map((g) => g.contact).filter((c): c is string => !!c)));
       const contactHtml = contacts.length ? `<div class="cell-note"><b>Contact:</b> ${contacts.map(esc).join(', ')}</div>` : '';
       const combinedRemarks = cluster.flatMap((g) => g.remarks);

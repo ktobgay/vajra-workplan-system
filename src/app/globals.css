@@ -3300,3 +3300,225 @@ html[data-logo='brown'] .login-backdrop::before {
   width: 100%;
   min-width: 180px;
 }
+.driver-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.driver-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.driver-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.driver-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* ---------- Muster Roll ---------- */
+.mr-cats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 12px;
+  margin: 6px 0 16px;
+}
+.mr-cat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.mr-cat:hover {
+  border-color: var(--color-primary-green);
+}
+.mr-cat.active {
+  border-color: var(--color-primary-green);
+  box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.18);
+}
+.mr-cat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.mr-cat-title {
+  font-weight: 650;
+  font-size: 13.5px;
+  color: var(--text-main);
+}
+.mr-cat-net {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-primary-green);
+}
+.mr-cat-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.mr-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mr-DRAFT {
+  color: #67706a;
+  background: #f0f1ee;
+}
+.mr-PREPARED {
+  color: #6a4b00;
+  background: #fdf3df;
+}
+.mr-VERIFIED {
+  color: #0d47a1;
+  background: #e3edfb;
+}
+.mr-APPROVED {
+  color: #1b5e20;
+  background: #e3f2e4;
+}
+.mr-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: #fbe5e5;
+  color: #8e1b1b;
+  font-size: 13.5px;
+}
+.mr-note-locked {
+  background: #e3edfb;
+  color: #0d47a1;
+}
+.mr-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+}
+.mr-table th,
+.mr-table td {
+  white-space: nowrap;
+  font-size: 13px;
+}
+.mr-table .num {
+  text-align: right;
+}
+.mr-name {
+  font-weight: 600;
+}
+.mr-net {
+  font-weight: 700;
+}
+.mr-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.mr-warn {
+  color: #b03434;
+  font-weight: 700;
+}
+.mr-input {
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.mr-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 28px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--border);
+}
+.mr-totals > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.mr-totals strong {
+  font-size: 15px;
+  color: var(--text-main);
+}
+.mr-totals-net strong {
+  font-size: 18px;
+  color: var(--color-primary-green);
+}
+.mr-signs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.mr-sign {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+.mr-sign.signed {
+  border-color: #b9dcbb;
+}
+.mr-sign-title {
+  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.mr-sign-area {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 70px;
+  width: 100%;
+  border-bottom: 1px dashed var(--border);
+  margin-bottom: 4px;
+}
+.mr-sign-area img {
+  max-height: 62px;
+  max-width: 200px;
+  object-fit: contain;
+}
+.mr-sign-name {
+  font-weight: 700;
+}
+.mr-sign-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+.mr-sign-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

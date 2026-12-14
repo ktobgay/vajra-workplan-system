@@ -1,7 +1,5 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
-import fs from 'fs';
-import path from 'path';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
@@ -52,16 +50,14 @@ export async function POST(req: Request) {
   const target = await prisma.user.findUnique({ where: { id: targetUserId } });
   if (!target) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const dir = path.join(process.cwd(), 'public', 'signatures');
-  fs.mkdirSync(dir, { recursive: true });
+  // Kept in the database — files on the server's disk don't survive a redeploy.
   const buf = Buffer.from(await file.arrayBuffer());
-  fs.writeFileSync(path.join(dir, `${targetUserId}.${ext}`), buf);
 
   // Cache-bust so a re-upload shows immediately instead of a stale browser copy.
-  const signatureUrl = `/signatures/${targetUserId}.${ext}?v=${Date.now()}`;
+  const signatureUrl = `/api/signatures/${targetUserId}?v=${Date.now()}`;
   const updated = await prisma.user.update({
     where: { id: targetUserId },
-    data: { signatureUrl },
+    data: { signatureUrl, signatureImage: buf, signatureMime: file.type },
     select: { id: true, signatureUrl: true },
   });
   return NextResponse.json(updated);
@@ -79,6 +75,6 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: 'You can only remove your own signature.' }, { status: 403 });
   }
 
-  await prisma.user.update({ where: { id: targetUserId }, data: { signatureUrl: null } });
+  await prisma.user.update({ where: { id: targetUserId }, data: { signatureUrl: null, signatureImage: null, signatureMime: null } });
   return NextResponse.json({ ok: true });
 }

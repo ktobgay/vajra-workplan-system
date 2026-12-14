@@ -21,7 +21,7 @@ import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 const DistDateContext = createContext('');
 
 type OrgNode = { id: string; name: string; type: string };
-type DriverRow = { id: string; driverName: string; vehicle: string | null; unavailable?: boolean };
+type DriverRow = { id: string; driverName: string; vehicle: string | null; unavailable?: boolean; remarks?: string | null };
 type WorkerRow = {
   id: string;
   name: string;
@@ -68,7 +68,6 @@ type Group = {
   siteLocation: string;
   remarks: string[];
   outOfArea: boolean;
-  driverRemarks: string | null;
   driverVehicles: DriverRow[];
   createdBy: { id: string; name: string } | null;
   workers: GroupWorker[];
@@ -108,6 +107,8 @@ type Dist = {
   // Mechanical — owns the Driver & Vehicle list, so only its groups set a
   // driver directly; every other unit's choice is a request to it.
   driverOwnerNodeId: string | null;
+  // Under maintenance today (Mechanical) — left out of the Driver & Vehicle picker.
+  maintenanceDriverIds: string[];
 };
 
 // "Plan" is what the roster looks like when it's drawn up the day before:
@@ -511,7 +512,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { transfer: answer })
             }
             toolOptions={toolOptions}
-            drivers={drivers}
+            drivers={drivers.filter((d) => !dist.maintenanceDriverIds.includes(d.id))}
             isDriverOwnerUnit={group.orgNode.id === dist.driverOwnerNodeId}
             onSetDriver={(change) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', change)}
             onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
@@ -657,7 +658,7 @@ function GroupCard({
   toolOptions: ToolOption[];
   drivers: DriverRow[];
   isDriverOwnerUnit: boolean;
-  onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemarks: string }) => void;
+  onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemark: { driverVehicleId: string; remarks: string } }) => void;
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
   onAddWorker: (workerId: string) => void;
@@ -1140,7 +1141,7 @@ function DriverField({
   drivers: DriverRow[];
   isOwnerUnit: boolean;
   editable: boolean;
-  onSet: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemarks: string }) => void;
+  onSet: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemark: { driverVehicleId: string; remarks: string } }) => void;
 }) {
   const assigned = group.driverVehicles;
   const assignedIds = new Set(assigned.map((d) => d.id));
@@ -1159,22 +1160,23 @@ function DriverField({
       <div className="meta">
         Driver &amp; Vehicle: {assigned.length > 0 ? assigned.map(driverVehicleLabel).join(', ') : '--NA--'}
         {pending.length > 0 && ` · requested from ${DRIVER_OWNER_UNIT_NAME}: ${pending.map((r) => r.manpowerLabel).join(', ')} (awaiting)`}
-        {group.driverRemarks && <div className="driver-remarks-read">Remarks: {group.driverRemarks}</div>}
+        {assigned
+          .filter((d) => d.remarks)
+          .map((d) => (
+            <div key={d.id} className="driver-remarks-read">
+              {d.driverName}: {d.remarks}
+            </div>
+          ))}
       </div>
     );
   }
 
   const options = drivers.filter((d) => !d.unavailable && !assignedIds.has(d.id) && !requestedIds.has(d.id));
   return (
-    <div className="meta" style={row}>
+    <div className="meta driver-field">
+      <div style={row}>
       Driver &amp; Vehicle:
       {assigned.length === 0 && pending.length === 0 && '--NA--'}
-      {assigned.map((d) => (
-        <span key={d.id} style={row}>
-          {driverVehicleLabel(d)}
-          {isOwnerUnit ? removeBtn(d.id, 'Remove') : <span className="tag tag-published">Assigned by {DRIVER_OWNER_UNIT_NAME}</span>}
-        </span>
-      ))}
       {pending.map((r) => (
         <span key={r.id} style={row}>
           {r.manpowerLabel}
@@ -1192,7 +1194,20 @@ function DriverField({
           ))}
         </select>
       )}
-      <DriverRemarksInput value={group.driverRemarks ?? ''} onSave={(v) => onSet({ driverRemarks: v })} />
+      </div>
+      {assigned.length > 0 && (
+        <div className="driver-list">
+          {assigned.map((d) => (
+            <div key={d.id} className="driver-line">
+              <span className="driver-name">
+                {driverVehicleLabel(d)}
+                {isOwnerUnit ? removeBtn(d.id, 'Remove') : <span className="tag tag-published">Assigned by {DRIVER_OWNER_UNIT_NAME}</span>}
+              </span>
+              <DriverRemarksInput value={d.remarks ?? ''} onSave={(v) => onSet({ driverRemark: { driverVehicleId: d.id, remarks: v } })} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1208,7 +1223,7 @@ function DriverRemarksInput({ value, onSave }: { value: string; onSave: (v: stri
     <input
       type="text"
       className="driver-remarks"
-      placeholder="Remarks (e.g. pick up at 8:00, return by 4 pm)"
+      placeholder="Remarks for this driver (e.g. pick up at 8:00)"
       value={text}
       maxLength={300}
       onChange={(e) => setText(e.target.value)}

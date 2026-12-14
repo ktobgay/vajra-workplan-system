@@ -62,6 +62,10 @@ model User {
   customPiuRoleId String?
   customPiuRole   CustomPiuRole? @relation(fields: [customPiuRoleId], references: [id], onDelete: SetNull)
   salaryPerDay    Float? // Nu./day — summed per piuRole on the Daily Work Report
+  // The signature image itself, kept in the database (files on the server's
+  // disk are wiped on every deploy). Served by /api/signatures/[userId].
+  signatureImage  Bytes?
+  signatureMime   String?
   signatureUrl    String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
   active          Boolean        @default(true)
   createdAt       DateTime       @default(now())
@@ -500,6 +504,10 @@ model Worker {
   // to dailyWage.
   otNormalWage   Float?
   otOddWage      Float?
+  // Muster Roll payment details
+  accountNumber  String?
+  cidNumber      String?
+  tpn            String?
   orgNodeId      String?
   orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active         Boolean           @default(true)
@@ -528,6 +536,10 @@ model DriverVehicle {
   dailyWage          Float?
   otNormalWage       Float? // per hour, OT hours 1–5 (day-end, when named as labour in a group)
   otOddWage          Float? // per hour, OT hours after the 5th
+  // Muster Roll payment details
+  accountNumber      String?
+  cidNumber          String?
+  tpn                String?
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)
@@ -784,7 +796,7 @@ model WorkDistributionGroup {
   drivers         WorkDistributionGroupDriver[]
   remarks         String[] // pulled from the source entry's discussionPoints at creation time
   outOfArea       Boolean                       @default(false) // workers here are provided meals/lodging away from home — drives whether Diet shows in the PDF
-  driverRemarks   String? // note about this group's Driver(s) & Vehicle(s) — printed under them in the PDF
+  driverRemarks   String? // LEGACY — one note for all the group's drivers; now per driver on WorkDistributionGroupDriver.remarks
 
   // The Agenda 2 (WORK_DISTRIBUTION) entry on the paired Work Plan this group
   // was pulled from — siteLocation/remarks are copied from it at creation,
@@ -973,6 +985,7 @@ model WorkDistributionGroupDriver {
   driverVehicleId String
   driverVehicle   DriverVehicle         @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
   order           Int                   @default(0)
+  remarks         String? // e.g. "pick up at Store 8 AM" — printed under this driver in the PDF
 
   @@unique([groupId, driverVehicleId])
   @@map("work_distribution_group_drivers")
@@ -1110,4 +1123,34 @@ model WorkDistributionVehicleStatus {
 
   @@unique([workDistributionId, driverVehicleId])
   @@map("work_distribution_vehicle_statuses")
+}
+
+// Monthly Muster Roll (MR) for one category of workers (MSW, Technician, OJT,
+// Assistant, Foreign, Drivers). Days and OT come live from the month's
+// day-end entries and LP/Absent from Daily Attendance (src/lib/musterRoll.ts);
+// HR fills Advance / Rental / Remarks. Signing "Prepared by" freezes the
+// figures into `snapshot`; then Verified by (Project Engineer head) and
+// Approved for payment by (Director). Sending back clears the signatures.
+model MusterRoll {
+  id           String    @id @default(cuid())
+  month        String // 'YYYY-MM'
+  category     String // MSW | TECHNICIAN | OJT | ASSISTANT | FOREIGN | DRIVER
+  status       String    @default("DRAFT") // DRAFT | PREPARED | VERIFIED | APPROVED
+  // { "W:<workerId>" | "D:<driverVehicleId>": { advance, rental, remarks } }
+  adjustments  Json      @default("{}")
+  // Rows + totals frozen when prepared (null while a draft).
+  snapshot     Json?
+  preparedById String?
+  preparedAt   DateTime?
+  verifiedById String?
+  verifiedAt   DateTime?
+  approvedById String?
+  approvedAt   DateTime?
+  // Why it was last sent back, and by whom.
+  returnNote   String?
+  updatedAt    DateTime  @updatedAt
+  createdAt    DateTime  @default(now())
+
+  @@unique([month, category])
+  @@map("muster_rolls")
 }

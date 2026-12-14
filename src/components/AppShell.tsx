@@ -13,6 +13,7 @@ import {
   FileText,
   Gauge,
   Wallet,
+  ScrollText,
   KeyRound,
   LogOut,
   Menu,
@@ -60,6 +61,7 @@ const ALL_NAV: NavItem[] = [
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
   { href: '/dashboard', label: 'Dashboard', icon: Gauge },
   { href: '/expense-statement', label: 'Expense & Income', icon: Wallet },
+  { href: '/muster-roll', label: 'Muster Roll', icon: ScrollText },
   { href: '/account', label: 'Account', icon: KeyRound },
   ...ADMIN_NAV,
 ];
@@ -81,6 +83,15 @@ function useNavAccess() {
   // Real Store & Procurement / Mechanical heads manage parts of Master Data.
   const [isRealStoreHead, setIsRealStoreHead] = useState(false);
   const [isRealMechanicalHead, setIsRealMechanicalHead] = useState(false);
+  // Muster Roll: HR & Admin head, Project Engineer head, Director, Admin.
+  const [canMusterRoll, setCanMusterRoll] = useState(false);
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/muster-rolls?access=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setCanMusterRoll(!!d?.access?.canView))
+      .catch(() => {});
+  }, [session?.user]);
   // Any division/section/unit head gets their own Expense Dashboard.
   const [isHead, setIsHead] = useState(false);
   const [siteName, setSiteName] = useState('');
@@ -158,6 +169,7 @@ function useNavAccess() {
   if (isProcurementHead)
     operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
+  if (canMusterRoll) operations.push({ href: '/muster-roll', label: 'Muster Roll', icon: ScrollText });
   if (!isAdmin && (isRealStoreHead || isRealMechanicalHead)) operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
   return { session, isAdmin, operations, siteName };

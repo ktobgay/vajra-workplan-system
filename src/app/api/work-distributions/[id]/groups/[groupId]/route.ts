@@ -29,9 +29,20 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   const data: Record<string, any> = {};
 
   if (body.outOfArea !== undefined) data.outOfArea = !!body.outOfArea;
-  if (body.driverRemarks !== undefined) {
-    const text = typeof body.driverRemarks === 'string' ? body.driverRemarks.trim().slice(0, 300) : '';
-    data.driverRemarks = text || null;
+  // { driverRemark: { driverVehicleId, remarks } } — one note per Driver & Vehicle.
+  if (body.driverRemark && typeof body.driverRemark.driverVehicleId === 'string') {
+    const text = typeof body.driverRemark.remarks === 'string' ? body.driverRemark.remarks.trim().slice(0, 300) : '';
+    await prisma.workDistributionGroupDriver.updateMany({
+      where: { groupId: params.groupId, driverVehicleId: body.driverRemark.driverVehicleId },
+      data: { remarks: text || null },
+    });
+  }
+
+  if (body.addDriverVehicleId) {
+    const inWorkshop = await prisma.workDistributionVehicleStatus.findUnique({
+      where: { workDistributionId_driverVehicleId: { workDistributionId: params.id, driverVehicleId: body.addDriverVehicleId } },
+    });
+    if (inWorkshop) return NextResponse.json({ error: 'That vehicle is under maintenance today.' }, { status: 409 });
   }
 
   if (body.addDriverVehicleId || body.removeDriverVehicleId) {

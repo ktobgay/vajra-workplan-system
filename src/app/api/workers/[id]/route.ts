@@ -25,6 +25,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
     if (body[key] !== undefined) data[key] = body[key];
   if (body.category !== undefined) data.category = body.category || null;
+  // Muster Roll payment details
+  for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
+    if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
+  }
   // Long leave for a period: From required, To optional (open-ended).
   if (body.longLeaveFrom !== undefined || body.longLeaveTo !== undefined) {
     const from = body.longLeaveFrom !== undefined ? parseLeaveDate(body.longLeaveFrom) : row.longLeaveFrom;

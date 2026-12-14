@@ -24,6 +24,13 @@ export type MrStatus = 'DRAFT' | 'PREPARED' | 'VERIFIED' | 'APPROVED';
 export const FREE_LP_PER_MONTH = 2;
 export const HC_RATE = 0.01;
 
+/** Regular employees: paid the full month (every calendar day) as Regular Wage; OT and fines still apply. */
+export const FULL_MONTH_CATEGORIES: MrCategory[] = ['TECHNICIAN', 'DRIVER'];
+export function daysInMonth(month: string) {
+  const r = monthRange(month);
+  return r ? Math.round((r.to.getTime() - r.from.getTime()) / 86400000) : 0;
+}
+
 export type Adjustment = { advance?: number | null; rental?: number | null; remarks?: string | null };
 
 export type MrRow = {
@@ -132,13 +139,15 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
   const range = monthRange(month);
   if (!range) return [];
   const counts = await attendanceCounts(range.from, range.to);
+  const fullMonth = FULL_MONTH_CATEGORIES.includes(category) ? daysInMonth(month) : null;
   const inMonth = { distributionDate: { gte: range.from, lt: range.to } };
 
   if (category !== 'DRIVER') {
     const [workers, rows] = await Promise.all([
       prisma.worker.findMany({ orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
       prisma.workDistributionWorker.findMany({
-        where: { workDistribution: inMonth, onLeave: false, NOT: { transferStatus: 'PENDING' } },
+        // (transferStatus is null on ordinary rows — "not PENDING" alone would drop them in SQL)
+        where: { workDistribution: inMonth, onLeave: false, OR: [{ transferStatus: null }, { transferStatus: { not: 'PENDING' } }] },
         select: { workerId: true, share: true, halfDay: true, otHours: true, wage: true, otNormalWage: true, otOddWage: true },
       }),
     ]);
@@ -168,7 +177,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
             cidNumber: w.cidNumber,
             tpn: w.tpn,
             designation: w.designation,
-            regular: r2(d.regular),
+            regular: fullMonth ?? r2(d.regular),
             overtime: w.dailyWage ? r2(d.otPay / w.dailyWage) : 0,
             rate: w.dailyWage,
             lpCount: c.lp,
@@ -232,7 +241,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
           cidNumber: d.cidNumber,
           tpn: d.tpn,
           designation: d.vehicle ? `Driver/Operator (${d.vehicle})` : 'Driver/Operator',
-          regular: r2(regular),
+          regular: fullMonth ?? r2(regular),
           overtime: d.dailyWage ? r2(otPay / d.dailyWage) : 0,
           rate: d.dailyWage,
           lpCount: c.lp,

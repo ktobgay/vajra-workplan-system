@@ -25,6 +25,9 @@ type WorkerRow = {
   dailyWage: number | null;
   otNormalWage: number | null;
   otOddWage: number | null;
+  accountNumber?: string | null;
+  cidNumber?: string | null;
+  tpn?: string | null;
   active: boolean;
 };
 type DriverRow = {
@@ -36,8 +39,18 @@ type DriverRow = {
   dailyWage: number | null;
   otNormalWage?: number | null;
   otOddWage?: number | null;
+  accountNumber?: string | null;
+  cidNumber?: string | null;
+  tpn?: string | null;
   active: boolean;
 };
+
+// Muster Roll payment details — Account #, CID Number, TPN.
+const PAY_FIELDS = [
+  { key: 'accountNumber', label: 'Account #', width: 110 },
+  { key: 'cidNumber', label: 'CID Number', width: 115 },
+  { key: 'tpn', label: 'TPN', width: 90 },
+] as const;
 
 type ToolRow = {
   id: string;
@@ -1076,6 +1089,9 @@ function WorkerTab({
             <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
             <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
             <th>Long Leave</th>
+            {PAY_FIELDS.map((f) => (
+              <th key={f.key}>{f.label}</th>
+            ))}
             <th></th>
           </tr>
         </thead>
@@ -1151,6 +1167,16 @@ function WorkerTab({
               <td>
                 <LongLeaveCell row={r} api={api} />
               </td>
+              {PAY_FIELDS.map((f) => (
+                <td key={f.key}>
+                  <EditableText
+                    value={r[f.key] || ''}
+                    placeholder="—"
+                    width={f.width}
+                    onCommit={(v) => (v.trim() || null) !== (r[f.key] || null) && api(`/api/workers/${r.id}`, 'PATCH', { [f.key]: v.trim() || null })}
+                  />
+                </td>
+              ))}
               <td>
                 <RowActions
                   id={r.id}
@@ -1163,7 +1189,7 @@ function WorkerTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={14} style={{ color: 'var(--text-muted)' }}>
                 {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
               </td>
             </tr>
@@ -1268,6 +1294,9 @@ function DriverTab({
             <th title="This driver/operator's own salary — always counted in the Daily Work Report's Drivers/Operators PIU row (and in a Work Distribution group's hours/OT when named as labour there)">Daily Wage</th>
             <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
             <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
+            {PAY_FIELDS.map((f) => (
+              <th key={f.key}>{f.label}</th>
+            ))}
             <th></th>
           </tr>
         </thead>
@@ -1309,6 +1338,16 @@ function DriverTab({
                   <EditableNumber value={r[field] ?? null} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { [field]: v })} />
                 </td>
               ))}
+              {PAY_FIELDS.map((f) => (
+                <td key={f.key}>
+                  <EditableText
+                    value={r[f.key] || ''}
+                    placeholder="—"
+                    width={f.width}
+                    onCommit={(v) => (v.trim() || null) !== (r[f.key] || null) && api(`/api/drivers/${r.id}`, 'PATCH', { [f.key]: v.trim() || null })}
+                  />
+                </td>
+              ))}
               <td>
                 <RowActions
                   id={r.id}
@@ -1321,7 +1360,7 @@ function DriverTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={12} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
               </td>
             </tr>

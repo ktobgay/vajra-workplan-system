@@ -18,6 +18,10 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const body = await req.json();
   const data: Record<string, any> = {};
   for (const key of ['driverName', 'vehicle', 'vehicleNumberPlate', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
+  // Muster Roll payment details
+  for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
+    if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
+  }
   if (body.rate !== undefined) data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
   if (body.dailyWage !== undefined) data.dailyWage = body.dailyWage === '' || body.dailyWage == null ? null : Number(body.dailyWage);
   for (const key of ['otNormalWage', 'otOddWage'] as const) {

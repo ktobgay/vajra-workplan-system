@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { plannedDriversByGroup } from './plannedDrivers';
 
 export type VehicleDayStatus = 'DEPLOYED' | 'MAINTENANCE' | 'IDLE';
 export type VehicleStatusRow = {
@@ -20,7 +21,9 @@ export type VehicleStatusRow = {
  * deployed (a vehicle sent to the workshop isn't out on site).
  */
 export async function vehicleStatusList(workDistributionId: string): Promise<VehicleStatusRow[]> {
-  const [vehicles, groupDrivers, marks] = await Promise.all([
+  const dist = await prisma.workDistribution.findUnique({ where: { id: workDistributionId }, select: { distributionDate: true } });
+  const day = dist ? new Date(dist.distributionDate.toISOString().slice(0, 10)) : null;
+  const [vehicles, groupDrivers, marks, groups, engaged] = await Promise.all([
     prisma.driverVehicle.findMany({
       where: { active: true, OR: [{ vehicle: { not: null } }, { vehicleNumberPlate: { not: null } }] },
       orderBy: [{ order: 'asc' }, { driverName: 'asc' }],
@@ -33,6 +36,23 @@ export async function vehicleStatusList(workDistributionId: string): Promise<Veh
       },
     }),
     prisma.workDistributionVehicleStatus.findMany({ where: { workDistributionId } }),
+    // Mechanical also deploys drivers by naming them in a Work Plan entry.
+    prisma.workDistributionGroup.findMany({
+      where: { workDistributionId },
+      select: {
+        id: true,
+        siteLocation: true,
+        sourceEntry: { select: { manpowerLines: true, topic: true, linkedTopic: { select: { name: true } } } },
+        workers: { select: { worker: { select: { name: true } } } },
+      },
+    }),
+    // …and logs the day's Vehicle Engagement.
+    day
+      ? prisma.vehicleEngagementRecord.findMany({
+          where: { date: { gte: day, lt: new Date(day.getTime() + 86400000) } },
+          select: { driverVehicleId: true, site: true },
+        })
+      : Promise.resolve([]),
   ]);
   const sitesOf = new Map<string, string[]>();
   for (const gd of groupDrivers) {
@@ -41,6 +61,17 @@ export async function vehicleStatusList(workDistributionId: string): Promise<Veh
     if (site && !list.includes(site)) list.push(site);
     sitesOf.set(gd.driverVehicleId, list);
   }
+  const addSite = (id: string, site: string) => {
+    const list = sitesOf.get(id) ?? [];
+    if (site && !list.includes(site)) list.push(site);
+    sitesOf.set(id, list);
+  };
+  const planned = await plannedDriversByGroup(groups);
+  for (const g of groups) {
+    const site = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : g.siteLocation;
+    for (const p of planned.get(g.id) ?? []) addSite(p.id, site);
+  }
+  for (const e of engaged) addSite(e.driverVehicleId, e.site);
   const markOf = new Map(marks.map((m) => [m.driverVehicleId, m]));
   return vehicles
     .filter((v) => (v.vehicle ?? '').trim() || (v.vehicleNumberPlate ?? '').trim())

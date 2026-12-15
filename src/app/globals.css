@@ -1711,7 +1711,7 @@ table.plan-table tbody tr:hover td:first-child {
   width: min(920px, 130vw);
   height: min(920px, 130vw);
   transform: translate(-50%, -50%);
-  background-image: url('/branding/logo-green.png');
+  background-image: url('/branding/logo-green-light.png');
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
@@ -1721,7 +1721,7 @@ table.plan-table tbody tr:hover td:first-child {
 }
 
 html[data-logo='brown'] .login-backdrop::before {
-  background-image: url('/branding/logo-brown.png');
+  background-image: url('/branding/logo-brown-light.png');
 }
 
 @keyframes loginBgDrift {

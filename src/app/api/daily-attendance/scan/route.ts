@@ -6,7 +6,6 @@ import { siteLabel } from '@/lib/sites';
 import { bhutanNow, parseAttendanceCode } from '@/lib/attendanceQr';
 import { parseAttendanceDate, STATUS_LABEL, type DailyStatus } from '@/lib/dailyAttendance';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
-import { evaluateAttendanceGeofence } from '@/lib/geofence';
 
 /**
  * QR scan from a person's ID card, for today (Bhutan date).
@@ -19,7 +18,7 @@ export async function POST(req: Request) {
   if (!session) return NextResponse.json({ error: 'Please sign in first.' }, { status: 401 });
   const userId = (session.user as any).id as string;
 
-  const { code, status: wanted, auto, latitude, longitude, gpsAccuracy } = await req.json().catch(() => ({}));
+  const { code, status: wanted } = await req.json().catch(() => ({}));
   if (wanted !== undefined && wanted !== 'PRESENT' && wanted !== 'LATE_PRESENT') {
     return NextResponse.json({ error: 'Choose Present or LP.' }, { status: 400 });
   }
@@ -33,19 +32,10 @@ export async function POST(req: Request) {
 
   const person =
     parsed.kind === 'USER'
-      ? await prisma.user
-          .findUnique({
-            where: { id: parsed.id },
-            select: { name: true, eid: true, designation: true, active: true, headOf: { take: 1, select: { orgNodeId: true } } },
-          })
-          .then((u) => u && { name: u.name, eid: u.eid, detail: u.designation ?? '', active: u.active, orgNodeId: u.headOf[0]?.orgNodeId ?? null })
+      ? await prisma.user.findUnique({ where: { id: parsed.id }, select: { name: true, eid: true, designation: true, active: true } }).then((u) => u && { name: u.name, eid: u.eid, detail: u.designation ?? '', active: u.active })
       : parsed.kind === 'WORKER'
-        ? await prisma.worker
-            .findUnique({ where: { id: parsed.id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true } })
-            .then((w) => w && { name: w.name, eid: w.eid, detail: w.designation, active: w.active, orgNodeId: w.orgNodeId })
-        : await prisma.driverVehicle
-            .findUnique({ where: { id: parsed.id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true } })
-            .then((d) => d && { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', active: d.active, orgNodeId: d.orgNodeId });
+        ? await prisma.worker.findUnique({ where: { id: parsed.id }, select: { name: true, eid: true, designation: true, active: true } }).then((w) => w && { name: w.name, eid: w.eid, detail: w.designation, active: w.active })
+        : await prisma.driverVehicle.findUnique({ where: { id: parsed.id }, select: { driverName: true, eid: true, vehicle: true, active: true } }).then((d) => d && { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', active: d.active });
   if (!person) return NextResponse.json({ error: 'No one with this card was found — it may have been removed from Master Data.' }, { status: 404 });
   if (!person.active) return NextResponse.json({ error: `${person.name} is marked inactive in Master Data.` }, { status: 409 });
 
@@ -59,21 +49,7 @@ export async function POST(req: Request) {
   const base = { name: person.name, detail: [person.eid, person.detail].filter(Boolean).join(' · '), kind: parsed.kind, date: now.date, time: now.time };
   const label = (st: string) => STATUS_LABEL[st as DailyStatus] ?? st;
 
-  // Check if person's OrgNode has a shift configured for automatic PRESENT vs LATE_PRESENT
-  let resolvedStatus: 'PRESENT' | 'LATE_PRESENT' | undefined = wanted;
-  let autoDetected = false;
-  if (!resolvedStatus && auto && person.orgNodeId) {
-    const node = await prisma.orgNode.findUnique({
-      where: { id: person.orgNodeId },
-      select: { shiftStartTime: true, shiftLateAfter: true },
-    });
-    if (node?.shiftLateAfter) {
-      resolvedStatus = now.time > node.shiftLateAfter ? 'LATE_PRESENT' : 'PRESENT';
-      autoDetected = true;
-    }
-  }
-
-  if (!resolvedStatus) {
+  if (!wanted) {
     return NextResponse.json({
       ...base,
       saved: false,
@@ -83,46 +59,12 @@ export async function POST(req: Request) {
     });
   }
 
-  const scanner = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { canBypassGeofence: true },
-  });
-  const bypassAllowed = Boolean(scanner?.canBypassGeofence);
-  const geo = await evaluateAttendanceGeofence({
-    latitude: typeof latitude === 'number' ? latitude : null,
-    longitude: typeof longitude === 'number' ? longitude : null,
-    gpsAccuracy: typeof gpsAccuracy === 'number' ? gpsAccuracy : null,
-    orgNodeId: person.orgNodeId,
-    bypassAllowed,
-  });
-
-  if (!geo.allowed) {
-    return NextResponse.json({ error: geo.error || 'Outside allowed site zone.' }, { status: 403 });
-  }
-
-  await saveDailyAttendance(
-    date,
-    [
-      {
-        kind: parsed.kind,
-        id: parsed.id,
-        status: resolvedStatus,
-        zoneName: geo.zoneName,
-        distanceMeters: geo.distanceMeters,
-        latitude: typeof latitude === 'number' ? latitude : null,
-        longitude: typeof longitude === 'number' ? longitude : null,
-      },
-    ],
-    userId
-  );
+  await saveDailyAttendance(date, [{ kind: parsed.kind, id: parsed.id, status: wanted }], userId);
   return NextResponse.json({
     ...base,
     saved: true,
-    autoDetected,
     previous: existing?.status ?? null,
-    status: resolvedStatus,
-    statusLabel: resolvedStatus === 'LATE_PRESENT' ? 'Late Present (LP)' : 'Present',
-    zoneName: geo.zoneName,
-    distanceMeters: geo.distanceMeters,
+    status: wanted,
+    statusLabel: wanted === 'LATE_PRESENT' ? 'Late Present (LP)' : 'Present',
   });
 }

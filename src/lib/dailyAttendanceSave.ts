@@ -12,32 +12,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function saveDailyAttendance(date: Date, rawEntries: unknown[], userId: string) {
   const body = { entries: rawEntries } as { entries: any[] };
-  type Entry = {
-    kind: AttendanceKind;
-    id: string;
-    field: 'workerId' | 'driverVehicleId' | 'userId';
-    status: string | null;
-    zoneName?: string | null;
-    distanceMeters?: number | null;
-    latitude?: number | null;
-    longitude?: number | null;
-  };
+  type Entry = { kind: AttendanceKind; id: string; field: 'workerId' | 'driverVehicleId' | 'userId'; status: string | null };
   const entries: Entry[] = [];
   for (const e of body.entries) {
     const field = e?.kind === 'WORKER' ? 'workerId' : e?.kind === 'DRIVER' ? 'driverVehicleId' : e?.kind === 'USER' ? 'userId' : null;
     if (!field || !e?.id) continue;
     const status = e.status === null || e.status === '' ? null : e.status;
     if (status !== null && !(DAILY_STATUSES as readonly string[]).includes(status)) continue;
-    entries.push({
-      kind: e.kind,
-      id: String(e.id),
-      field,
-      status,
-      zoneName: typeof e.zoneName === 'string' ? e.zoneName : null,
-      distanceMeters: typeof e.distanceMeters === 'number' ? e.distanceMeters : null,
-      latitude: typeof e.latitude === 'number' ? e.latitude : null,
-      longitude: typeof e.longitude === 'number' ? e.longitude : null,
-    });
+    entries.push({ kind: e.kind, id: String(e.id), field, status });
   }
   if (entries.length === 0) return;
 
@@ -78,42 +60,14 @@ export async function saveDailyAttendance(date: Date, rawEntries: unknown[], use
       ops.push(
         prisma.dailyAttendance.upsert({
           where,
-          create: {
-            date,
-            status: e.status as any,
-            [e.field]: e.id,
-            markedById: userId,
-            zoneName: e.zoneName ?? null,
-            distanceMeters: e.distanceMeters ?? null,
-            latitude: e.latitude ?? null,
-            longitude: e.longitude ?? null,
-          },
-          update: {
-            status: e.status as any,
-            markedById: userId,
-            zoneName: e.zoneName ?? null,
-            distanceMeters: e.distanceMeters ?? null,
-            latitude: e.latitude ?? null,
-            longitude: e.longitude ?? null,
-          },
+          create: { date, status: e.status as any, [e.field]: e.id, markedById: userId },
+          update: { status: e.status as any, markedById: userId },
         })
       );
     }
     ops.push(
       prisma.dailyAttendanceLog.create({
-        data: {
-          date,
-          kind: e.kind,
-          subjectId: e.id,
-          subjectName: names.get(key)!,
-          fromStatus: from,
-          toStatus: e.status,
-          changedById: userId,
-          zoneName: e.zoneName ?? null,
-          distanceMeters: e.distanceMeters ?? null,
-          latitude: e.latitude ?? null,
-          longitude: e.longitude ?? null,
-        },
+        data: { date, kind: e.kind, subjectId: e.id, subjectName: names.get(key)!, fromStatus: from, toStatus: e.status, changedById: userId },
       })
     );
 

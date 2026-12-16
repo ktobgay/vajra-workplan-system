@@ -4,7 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { parseLeaveDate } from '@/lib/longLeave';
 import { ojtRatesFrom5h } from '@/lib/otWages';
-import { assignWorkerEid, cleanEid, duplicateEidError } from '@/lib/eid';
+import { assignWorkerEid, cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -58,6 +58,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     data.otOddWage = null;
   }
 
+  const taken = await eidInUse(data.eid, { kind: 'WORKER', id: params.id });
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 });
   let updated;
   try {
     updated = await prisma.worker.update({ where: { id: params.id }, data });

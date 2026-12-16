@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { cleanEid, duplicateEidError } from '@/lib/eid';
+import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 import { getDriverOwnerNode, canManageDriverVehicleMasterData } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 
@@ -44,6 +44,8 @@ export async function POST(req: Request) {
   }
 
   const count = await prisma.driverVehicle.count();
+  const taken = await eidInUse(cleanEid(eid), { kind: 'DRIVER' });
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 });
   let row;
   try {
   row = await prisma.driverVehicle.create({

@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { cleanEid, duplicateEidError } from '@/lib/eid';
+import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -54,6 +54,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     if (body.password) data.passwordHash = await bcrypt.hash(body.password, 10);
     if (body.eid !== undefined) data.eid = cleanEid(body.eid);
 
+    const taken = await eidInUse(data.eid, { kind: 'USER', id: params.id });
+    if (taken) return NextResponse.json({ error: taken }, { status: 409 });
     let updated;
     try {
     updated = await prisma.user.update({

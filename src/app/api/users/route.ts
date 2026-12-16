@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { cleanEid, duplicateEidError } from '@/lib/eid';
+import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -49,6 +49,8 @@ export async function POST(req: Request) {
 
   const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
   if (existing) return NextResponse.json({ error: 'Email already in use' }, { status: 409 });
+  const taken = await eidInUse(cleanEid(eid), { kind: 'USER' });
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 });
 
   const user = await prisma.user.create({
     data: {

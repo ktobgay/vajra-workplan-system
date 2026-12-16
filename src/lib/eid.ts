@@ -41,9 +41,35 @@ export const isGeneratedEid = (eid: string | null | undefined) => !!eid && /^(MS
 export const cleanEid = (v: unknown): string | null => (typeof v === 'string' ? v.trim().slice(0, 40) || null : null);
 
 type Tx = Prisma.TransactionClient | typeof prisma;
+type Owner = { kind: 'USER' | 'WORKER' | 'DRIVER'; id?: string };
+
+// EIDs are kept unique by the app, across users, workers and drivers (the
+// database has no unique index on them: adding one would need a data-loss
+// flag on deploy).
+async function eidOwners(eid: string) {
+  const [u, w, d] = await Promise.all([
+    prisma.user.findMany({ where: { eid }, select: { id: true } }),
+    prisma.worker.findMany({ where: { eid }, select: { id: true } }),
+    prisma.driverVehicle.findMany({ where: { eid }, select: { id: true } }),
+  ]);
+  return [...u.map((r) => ({ kind: 'USER', id: r.id })), ...w.map((r) => ({ kind: 'WORKER', id: r.id })), ...d.map((r) => ({ kind: 'DRIVER', id: r.id }))];
+}
+
+/** Error message if this EID already belongs to someone other than `self`, else null. */
+export async function eidInUse(eid: string | null | undefined, self: Owner): Promise<string | null> {
+  if (!eid) return null;
+  const others = (await eidOwners(eid)).filter((o) => !(o.kind === self.kind && o.id === self.id));
+  return others.length > 0 ? `EID ${eid} is already used by someone else.` : null;
+}
 
 async function nextEid(db: Tx, prefix: string): Promise<string> {
   const taken = await db.worker.findMany({ where: { eid: { startsWith: prefix } }, select: { eid: true } });
+  // Hand-typed EIDs elsewhere could use the same pattern.
+  const typed = await Promise.all([
+    db.user.findMany({ where: { eid: { startsWith: prefix } }, select: { eid: true } }),
+    db.driverVehicle.findMany({ where: { eid: { startsWith: prefix } }, select: { eid: true } }),
+  ]);
+  taken.push(...typed.flat());
   let max = 0;
   for (const t of taken) {
     const n = Number(t.eid!.slice(prefix.length));
@@ -68,13 +94,14 @@ export async function assignWorkerEid(workerId: string): Promise<string | null> 
     const prefix = eidPrefix(w.category, w.designation);
     if (w.eid && w.eid.startsWith(prefix)) return w.eid; // already matches
     const eid = await nextEid(prisma, prefix);
-    try {
-      await prisma.worker.update({ where: { id: workerId }, data: { eid } });
-      return eid;
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue; // number taken meanwhile
-      throw e;
-    }
+    await prisma.worker.update({ where: { id: workerId }, data: { eid } });
+    // Another save may have picked the same number at the same moment: the
+    // later one (by id order) steps aside and takes the next number.
+    const owners = await eidOwners(eid);
+    if (owners.length === 1) return eid;
+    const keeper = owners.map((o) => o.id).sort()[0];
+    if (keeper === workerId) return eid;
+    await prisma.worker.update({ where: { id: workerId }, data: { eid: null } });
   }
   throw new Error('Could not assign an EID — please try again.');
 }

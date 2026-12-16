@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { cleanEid, duplicateEidError } from '@/lib/eid';
+import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 import { canManageDriverVehicleMasterData } from '@/lib/org';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -30,6 +30,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     if (body[key] !== undefined) data[key] = body[key] === '' || body[key] == null ? null : Number(body[key]);
   }
 
+  const taken = await eidInUse(data.eid, { kind: 'DRIVER', id: params.id });
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 });
   let updated;
   try {
     updated = await prisma.driverVehicle.update({ where: { id: params.id }, data });

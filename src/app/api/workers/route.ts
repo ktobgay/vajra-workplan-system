@@ -6,7 +6,7 @@ import { getAncestorIds } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 import { isOnLongLeave } from '@/lib/longLeave';
 import { ojtRatesFrom5h } from '@/lib/otWages';
-import { assignWorkerEid, cleanEid, duplicateEidError, ensureWorkerEids } from '@/lib/eid';
+import { assignWorkerEid, cleanEid, duplicateEidError, eidInUse, ensureWorkerEids } from '@/lib/eid';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -102,6 +102,8 @@ export async function POST(req: Request) {
   }
 
   const count = await prisma.worker.count();
+  const taken = await eidInUse(cleanEid(eid), { kind: 'WORKER' });
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 });
   let row;
   try {
   row = await prisma.worker.create({

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { QrCode } from 'lucide-react';
+import { MapPin, QrCode } from 'lucide-react';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
 
@@ -48,18 +48,24 @@ export default function DailyAttendancePage() {
   const [openSection, setOpenSection] = useState<string>('management');
   const [exportType, setExportType] = useState<'daily' | 'monthly'>('daily');
   const [exportMonth, setExportMonth] = useState(toLocalISODate(new Date()).slice(0, 7));
+  const [qrPerson, setQrPerson] = useState<Person | null>(null);
 
-  const load = useCallback(async () => {
-    setError('');
-    const res = await fetch(`/api/daily-attendance?date=${date}`);
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      setError(d.error || 'Failed to load attendance.');
-      return;
-    }
-    setData(await res.json());
-    setEdits({});
-  }, [date]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setError('');
+      const res = await fetch(`/api/daily-attendance?date=${date}`);
+      if (!res.ok) {
+        if (!silent) {
+          const d = await res.json().catch(() => ({}));
+          setError(d.error || 'Failed to load attendance.');
+        }
+        return;
+      }
+      setData(await res.json());
+      if (!silent) setEdits({});
+    },
+    [date]
+  );
 
   useEffect(() => {
     setData(null);
@@ -68,6 +74,17 @@ export default function DailyAttendancePage() {
     load();
   }, [load, date]);
 
+  // Live auto-refresh every 3s when tab is visible and no unsaved manual edits
+  const hasUnsaved = Object.keys(edits).length > 0;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !hasUnsaved && !saving) {
+        load(true);
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [load, hasUnsaved, saving]);
+
   if (!data) return <p>{error || 'Loading…'}</p>;
 
   const keyOf = (p: Person) => `${p.kind}:${p.id}`;
@@ -75,14 +92,33 @@ export default function DailyAttendancePage() {
     const e = edits[keyOf(p)];
     return e === undefined ? p.status : e || null;
   };
-  const setStatus = (p: Person, status: Status | '') => {
+  const setStatus = async (p: Person, status: Status | '', bulk = false) => {
     setSaved(false);
-    setEdits((e) => {
-      const next = { ...e };
-      if ((status || null) === p.status) delete next[keyOf(p)];
-      else next[keyOf(p)] = status;
-      return next;
+    if (bulk) {
+      setEdits((e) => {
+        const next = { ...e };
+        if ((status || null) === p.status) delete next[keyOf(p)];
+        else next[keyOf(p)] = status;
+        return next;
+      });
+      return;
+    }
+    // Single row dropdown change: save immediately so user doesn't have to click Save!
+    setSaving(true);
+    setError('');
+    const res = await fetch('/api/daily-attendance', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, entries: [{ kind: p.kind, id: p.id, status: status || null }] }),
     });
+    setSaving(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Failed to save attendance.');
+      return;
+    }
+    await load(true);
+    setSaved(true);
   };
   const dirty = Object.keys(edits).length;
 
@@ -129,6 +165,9 @@ export default function DailyAttendancePage() {
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <Link href="/daily-attendance/scan" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title="Mark today’s attendance by scanning ID-card QR codes">
             <QrCode size={16} /> Scan QR
+          </Link>
+          <Link href="/daily-attendance/zones" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title="Configure GPS geofence site zones">
+            <MapPin size={16} /> Site Zones
           </Link>
           <DateField value={date} onChange={(v) => v && setDate(v)} />
           <input type="text" placeholder="Search name or EID…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
@@ -215,7 +254,7 @@ export default function DailyAttendancePage() {
               <div className="meta" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                 {count('PRESENT')} present · {count('LATE_PRESENT')} LP · {count('LEAVE')} leave · {count('ON_TOUR')} tour · {count('ABSENT')} absent · {count(null)} blank
                 {blanks.length > 0 && (
-                  <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => blanks.forEach((p) => setStatus(p, 'PRESENT'))}>
+                  <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => blanks.forEach((p) => setStatus(p, 'PRESENT', true))}>
                     Mark blanks Present
                   </button>
                 )}
@@ -230,10 +269,11 @@ export default function DailyAttendancePage() {
                     <tr>
                       <th style={{ width: 40 }}>Sl</th>
                       <th style={{ width: 120 }}>EID</th>
-                      <th>Name</th>
-                      <th>{sec.kind === 'DRIVER' ? 'Vehicle' : 'Designation'}</th>
-                      <th style={{ width: 150 }}>Status</th>
-                      <th style={{ width: 200 }}>Marked by</th>
+                      <th style={{ minWidth: 140 }}>Name</th>
+                      <th style={{ minWidth: 120 }}>{sec.kind === 'DRIVER' ? 'Vehicle' : 'Designation'}</th>
+                      <th style={{ minWidth: 155 }}>Status</th>
+                      <th style={{ minWidth: 170 }}>Marked by</th>
+                      <th style={{ width: 80 }}>QR</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -253,10 +293,17 @@ export default function DailyAttendancePage() {
                               onChange={(e) => setStatus(p, e.target.value as Status | '')}
                               style={{
                                 width: '100%',
-                                fontWeight: cur ? 600 : 400,
+                                minWidth: 135,
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                borderWidth: 1.5,
+                                borderStyle: 'solid',
+                                fontSize: 13,
+                                lineHeight: 1.3,
+                                fontWeight: cur ? 700 : 400,
                                 color: lk?.fg ?? '#67706a',
-                                background: lk?.bg ?? '#fff',
-                                borderColor: lk?.fg ?? undefined,
+                                backgroundColor: lk?.bg ?? '#ffffff',
+                                borderColor: lk?.fg ?? '#d5d9d4',
                               }}
                             >
                               <option value="">—</option>
@@ -269,6 +316,17 @@ export default function DailyAttendancePage() {
                           </td>
                           <td className="meta">
                             {changed ? 'unsaved' : p.markedBy ? `${p.markedBy} · ${fmtTime(p.markedAt!)}` : ''}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', fontSize: 12 }}
+                              onClick={() => setQrPerson(p)}
+                              title={`Show QR for ${p.name}`}
+                            >
+                              <QrCode size={13} /> QR
+                            </button>
                           </td>
                         </tr>
                       );
@@ -320,6 +378,46 @@ export default function DailyAttendancePage() {
             </div>
           ))}
       </div>
+      {/* QR Code Modal */}
+      {qrPerson && (
+        <div
+          onClick={() => setQrPerson(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 60,
+            background: 'rgba(0,0,0,0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 340, width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}
+          >
+            <img
+              src={`/api/daily-attendance/qr?kind=${encodeURIComponent(qrPerson.kind)}&id=${encodeURIComponent(qrPerson.id)}&format=svg`}
+              alt={`QR for ${qrPerson.name}`}
+              style={{ width: 260, height: 'auto', borderRadius: 10 }}
+            />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <a
+                href={`/api/daily-attendance/qr?kind=${encodeURIComponent(qrPerson.kind)}&id=${encodeURIComponent(qrPerson.id)}&format=svg`}
+                download={`${qrPerson.name}-ID-Card.svg`}
+                className="btn btn-primary"
+              >
+                Download Card
+              </a>
+              <button type="button" className="btn btn-secondary" onClick={() => setQrPerson(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

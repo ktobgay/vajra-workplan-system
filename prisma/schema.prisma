@@ -68,8 +68,9 @@ model User {
   signatureImage  Bytes?
   signatureMime   String?
   signatureUrl    String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
-  active          Boolean        @default(true)
-  createdAt       DateTime       @default(now())
+  active            Boolean        @default(true)
+  canBypassGeofence Boolean        @default(false)
+  createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
   sodForPlans             WorkPlanSod[]
@@ -110,10 +111,12 @@ enum OrgNodeType {
 }
 
 model OrgNode {
-  id    String      @id @default(cuid())
-  name  String
-  type  OrgNodeType
-  order Int         @default(0)
+  id             String      @id @default(cuid())
+  name           String
+  type           OrgNodeType
+  order          Int         @default(0)
+  shiftStartTime String? // e.g. "08:00" (Bhutan Time)
+  shiftLateAfter String? // e.g. "08:30" — scans after this auto-mark LP
 
   parentId String?
   parent   OrgNode?  @relation("NodeParent", fields: [parentId], references: [id])
@@ -952,6 +955,10 @@ model DailyAttendance {
   user            User?          @relation("DailyAttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
   markedById      String
   markedBy        User           @relation("DailyAttendanceMarkedBy", fields: [markedById], references: [id])
+  zoneName        String?
+  distanceMeters  Int?
+  latitude        Float?
+  longitude       Float?
   updatedAt       DateTime       @updatedAt
 
   @@unique([date, workerId])
@@ -970,12 +977,33 @@ model DailyAttendanceLog {
   subjectName String
   fromStatus  String?
   toStatus    String?
-  changedById String
-  changedBy   User     @relation("DailyAttendanceLogBy", fields: [changedById], references: [id])
-  changedAt   DateTime @default(now())
+  changedById    String
+  changedBy      User     @relation("DailyAttendanceLogBy", fields: [changedById], references: [id])
+  zoneName       String?
+  distanceMeters Int?
+  latitude       Float?
+  longitude      Float?
+  changedAt      DateTime @default(now())
 
   @@index([date])
   @@map("daily_attendance_log")
+}
+
+// Geofenced site zones for QR attendance scanning (e.g. Main Gate, Batching Plant).
+model AttendanceZone {
+  id            String   @id @default(cuid())
+  name          String
+  description   String   @default("")
+  latitude      Float
+  longitude     Float
+  radiusMeters  Int      @default(150)
+  polygonPoints Json? // optional array of { lat, lng } for irregular/walked site boundaries
+  active        Boolean  @default(true)
+  orgNodeIds    String[] @default([])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("attendance_zones")
 }
 
 // A Work Distribution group's Driver(s) & Vehicle(s) — a group can hold several

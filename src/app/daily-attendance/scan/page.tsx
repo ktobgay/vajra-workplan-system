@@ -3,11 +3,58 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import jsQR from 'jsqr';
-import { ArrowLeft, Camera, CameraOff, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { ArrowLeft, Camera, CameraOff, CheckCircle2, Clock, MapPin, XCircle } from 'lucide-react';
 
 type Choice = 'PRESENT' | 'LATE_PRESENT';
 type Person = { code: string; name: string; detail: string; status: string | null; statusLabel: string | null; markedBy: string | null };
 type Done = { ok: true; name: string; status: Choice; time: string; changed: boolean } | { ok: false; error: string };
+type Zone = {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  polygonPoints?: { lat: number; lng: number }[] | null;
+  active: boolean;
+};
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function distToPolygon(lat: number, lng: number, poly: { lat: number; lng: number }[]): number {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].lat;
+    const yi = poly[i].lng;
+    const xj = poly[j].lat;
+    const yj = poly[j].lng;
+    if (yi > lng !== yj > lng && lat < ((xj - xi) * (lng - yi)) / (yj - yi || 1e-12) + xi) inside = !inside;
+  }
+  if (inside) return 0;
+  const mLat = 111320;
+  const mLng = 111320 * Math.cos((lat * Math.PI) / 180);
+  let minD = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ax = (a.lng - lng) * mLng;
+    const ay = (a.lat - lat) * mLat;
+    const bx = (b.lng - lng) * mLng;
+    const by = (b.lat - lat) * mLat;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
 
 const SAME_CODE_PAUSE_MS = 4000; // ignore the same card still held in front of the camera
 const SHOW_DONE_MS = 1600; // how long the "marked" confirmation stays before scanning again
@@ -25,12 +72,47 @@ export default function AttendanceScanPage() {
   const pausedRef = useRef(false); // true while a person is on screen waiting for Present/LP
   const lastRef = useRef<{ code: string; at: number }>({ code: '', at: 0 });
   const [camera, setCamera] = useState<'off' | 'starting' | 'on' | 'denied' | 'unsupported'>('off');
+  const [camErr, setCamErr] = useState('');
   const [person, setPerson] = useState<Person | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [recent, setRecent] = useState<{ at: number; name: string; status: Choice; time: string }[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [gps, setGps] = useState<{ latitude: number; longitude: number; accuracy: number; ts: number } | null>(null);
+  const gpsRef = useRef<{ latitude: number; longitude: number; accuracy: number; ts: number } | null>(null);
+  const [gpsError, setGpsError] = useState('');
 
-  const post = async (body: Record<string, string>) => {
+  useEffect(() => {
+    fetch('/api/daily-attendance/zones')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.zones && setZones(d.zones.filter((z: Zone) => z.active)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsError('GPS not supported on this device.');
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        const acc = Math.round(pos.coords.accuracy || 999);
+        const now = Date.now();
+        setGps((prev) => {
+          if (prev && prev.accuracy <= 25 && acc > 60 && now - prev.ts < 60000) return prev;
+          const next = { latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: acc, ts: now };
+          gpsRef.current = next;
+          return next;
+        });
+        setGpsError('');
+      },
+      (err) => setGpsError(err.message),
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, []);
+
+  const post = async (body: Record<string, any>) => {
     const res = await fetch('/api/daily-attendance/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.error || 'Something went wrong.');
@@ -44,13 +126,29 @@ export default function AttendanceScanPage() {
     }, afterMs);
   }, []);
 
-  // A card was read: show who it is and wait for Present / LP.
+  // A card was read: auto-mark if department shift is configured, otherwise wait for Present / LP.
   const identify = useCallback(
     async (code: string) => {
       pausedRef.current = true;
       setDone(null);
       try {
-        const d = await post({ code });
+        const curGps = gpsRef.current;
+        const d = await post({
+          code,
+          auto: true,
+          latitude: curGps?.latitude ?? null,
+          longitude: curGps?.longitude ?? null,
+          gpsAccuracy: curGps?.accuracy ?? null,
+        });
+        if (d.saved) {
+          setPerson(null);
+          const st: Choice = d.status;
+          setDone({ ok: true, name: d.name, status: st, time: d.time, changed: !!d.previous && d.previous !== st });
+          setRecent((list) => [{ at: Date.now(), name: d.name, status: st, time: d.time }, ...list.filter((r) => r.name !== d.name)].slice(0, 40));
+          buzz(80);
+          resume(1200);
+          return;
+        }
         setPerson({ code, name: d.name, detail: d.detail, status: d.status, statusLabel: d.statusLabel, markedBy: d.markedBy });
         buzz(60);
       } catch (e: any) {
@@ -67,7 +165,13 @@ export default function AttendanceScanPage() {
     if (!person) return;
     setSaving(true);
     try {
-      const d = await post({ code: person.code, status });
+      const d = await post({
+        code: person.code,
+        status,
+        latitude: gps?.latitude ?? null,
+        longitude: gps?.longitude ?? null,
+        gpsAccuracy: gps?.accuracy ?? null,
+      });
       setDone({ ok: true, name: d.name, status, time: d.time, changed: !!d.previous && d.previous !== status });
       setRecent((list) => [{ at: Date.now(), name: d.name, status, time: d.time }, ...list.filter((r) => r.name !== d.name)].slice(0, 40));
       buzz(80);
@@ -96,14 +200,24 @@ export default function AttendanceScanPage() {
       return;
     }
     setCamera('starting');
+    setCamErr('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      } catch {
+        // Fallback to any available camera (e.g. laptop webcam or phones that reject facingMode)
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       streamRef.current = stream;
-      const v = videoRef.current!;
-      v.srcObject = stream;
-      await v.play();
+      const v = videoRef.current;
+      if (v) {
+        v.srcObject = stream;
+        await v.play().catch(() => {});
+      }
       setCamera('on');
-    } catch {
+    } catch (err: any) {
+      setCamErr(err?.message || err?.name || 'Camera permission denied or camera is busy.');
       setCamera('denied');
     }
   }, []);
@@ -111,6 +225,12 @@ export default function AttendanceScanPage() {
   // Read frames while the camera is on (paused while a person is on screen).
   useEffect(() => {
     if (camera !== 'on') return;
+    if (videoRef.current && streamRef.current && videoRef.current.srcObject !== streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+    if (videoRef.current && videoRef.current.paused) {
+      videoRef.current.play().catch(() => {});
+    }
     let raf = 0;
     let lastScan = 0;
     const tick = (t: number) => {
@@ -146,8 +266,12 @@ export default function AttendanceScanPage() {
       identify(c);
       window.history.replaceState(null, '', '/daily-attendance/scan');
     }
-    return () => streamRef.current?.getTracks().forEach((t) => t.stop());
   }, [identify]);
+
+  // Stop camera ONLY when leaving the page
+  useEffect(() => {
+    return () => streamRef.current?.getTracks().forEach((t) => t.stop());
+  }, []);
 
 
   return (
@@ -158,10 +282,87 @@ export default function AttendanceScanPage() {
         </Link>
         <h1>Scan attendance</h1>
         <p className="meta">Scan each person’s ID card, then choose Present or LP. You can still change anyone’s status on Daily Attendance.</p>
+        {(() => {
+          if (gpsError) {
+            return (
+              <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 6, background: '#f8d7d7', color: '#8e1b1b', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <MapPin size={14} /> GPS Error: {gpsError}
+              </div>
+            );
+          }
+          if (!gps) {
+            return (
+              <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 6, background: '#fce6c4', color: '#8a4b00', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <MapPin size={14} /> Checking GPS location…
+              </div>
+            );
+          }
+          if (zones.length === 0) {
+            return (
+              <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 6, background: '#d7edd8', color: '#1b5e20', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <MapPin size={14} /> Location Ready (no site zone restrictions active)
+              </div>
+            );
+          }
+          const buffer = Math.min(Math.max(0, gps.accuracy), 50);
+          let best = zones[0];
+          let bestOutside = Infinity;
+          let insideZone: Zone | null = null;
+          let insideDist = 0;
+
+          for (const z of zones) {
+            const poly = Array.isArray(z.polygonPoints) ? z.polygonPoints : [];
+            if (poly.length >= 3) {
+              const ed = distToPolygon(gps.latitude, gps.longitude, poly);
+              if (ed <= buffer && !insideZone) {
+                insideZone = z;
+                insideDist = ed;
+              }
+              if (ed < bestOutside) {
+                bestOutside = ed;
+                best = z;
+              }
+            } else {
+              const d = haversineMeters(gps.latitude, gps.longitude, z.latitude, z.longitude);
+              if (d <= z.radiusMeters + buffer && !insideZone) {
+                insideZone = z;
+                insideDist = d;
+              }
+              const outBy = Math.max(0, d - z.radiusMeters);
+              if (outBy < bestOutside) {
+                bestOutside = outBy;
+                best = z;
+              }
+            }
+          }
+          const inside = Boolean(insideZone);
+          const distLabel = insideDist >= 1000 ? `${(insideDist / 1000).toFixed(2)} km` : `${Math.round(insideDist)}m`;
+          const moveCloser = Math.max(1, Math.round(bestOutside));
+          return (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: inside ? '#d7edd8' : '#f8d7d7',
+                color: inside ? '#1b5e20' : '#8e1b1b',
+                fontSize: 12,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <MapPin size={14} />
+              {inside && insideZone
+                ? `✓ Ready to Scan · Inside ${insideZone.name}${insideDist > 0 ? ` (${distLabel})` : ''}`
+                : `✗ Outside ${best.name} · Move ${moveCloser >= 1000 ? `${(moveCloser / 1000).toFixed(2)} km` : `${moveCloser}m`} closer`}
+            </div>
+          );
+        })()}
       </div>
 
       <div className={`scan-viewport${camera === 'on' ? ' on' : ''}`}>
-        <video ref={videoRef} playsInline muted />
+        <video ref={videoRef} autoPlay playsInline muted />
         <canvas ref={canvasRef} hidden />
         {camera === 'on' && !person && <div className="scan-frame" aria-hidden />}
         {camera !== 'on' && !person && (
@@ -169,8 +370,8 @@ export default function AttendanceScanPage() {
             {camera === 'denied' ? (
               <>
                 <CameraOff size={30} />
-                <strong>Camera blocked</strong>
-                <span>Allow camera access for this site in your browser settings, then try again.</span>
+                <strong>Camera unavailable</strong>
+                <span>{camErr || 'Allow camera access for this site in your browser settings, then try again.'}</span>
               </>
             ) : camera === 'unsupported' ? (
               <>

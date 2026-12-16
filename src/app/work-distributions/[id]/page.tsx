@@ -10,7 +10,8 @@ import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
 import { DRIVER_OWNER_UNIT_NAME, driverVehicleLabel } from '@/lib/driverVehicle';
 import { toLocalISODate } from '@/lib/format';
-import { REGULAR_DAY_HOURS, ojtRatePer5h, rowHours, shareToHours, workerPay } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, rowHours, shareToHours, workerPay } from '@/lib/otWages';
+import OtCells, { type OtParts } from '@/components/OtCells';
 import SendWorkerButton from '@/components/SendWorkerButton';
 import { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import UnitSiteBar, { type UnitOption } from '@/components/UnitSiteBar';
@@ -49,6 +50,7 @@ type GroupWorker = {
   otNormalWage: number | null;
   otOddWage: number | null;
   otHours: number | null;
+  otOddHours: number | null;
   halfDay: boolean;
   requisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
@@ -87,6 +89,7 @@ type Group = {
     designation: string;
     hours: number;
     otHours: number | null;
+    otOddHours: number | null;
     wage: number | null;
     otNormalWage: number | null;
     otOddWage: number | null;
@@ -127,8 +130,8 @@ function itemLabel(t: { code?: string | null; name: string; specification?: stri
 }
 
 /** A driver named as labour, in the shape the worker pay rule takes. */
-function driverPayInput(d: { hours: number; otHours: number | null; wage: number | null; otNormalWage: number | null; otOddWage: number | null }) {
-  return { wage: d.wage, otNormalWage: d.otNormalWage, otOddWage: d.otOddWage, otHours: d.otHours, halfDay: false, share: d.hours / REGULAR_DAY_HOURS };
+function driverPayInput(d: { hours: number; otHours: number | null; otOddHours: number | null; wage: number | null; otNormalWage: number | null; otOddWage: number | null }) {
+  return { wage: d.wage, otNormalWage: d.otNormalWage, otOddWage: d.otOddWage, otHours: d.otHours, otOddHours: d.otOddHours, halfDay: false, share: d.hours / REGULAR_DAY_HOURS };
 }
 
 function workerExpenseAmount(w: GroupWorker): number | null {
@@ -664,8 +667,8 @@ function GroupCard({
   onAddWorker: (workerId: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
-  onUpdateWorkerExpense: (rowId: string, data: { otHours?: string; hours?: string }) => void;
-  onUpdateDriverDay: (driverVehicleId: string, data: { otHours?: string; hours?: string }) => void;
+  onUpdateWorkerExpense: (rowId: string, data: Partial<OtParts> & { hours?: string }) => void;
+  onUpdateDriverDay: (driverVehicleId: string, data: Partial<OtParts> & { hours?: string }) => void;
   onAddTool: (toolId: string, quantityRequested: number) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
@@ -756,14 +759,13 @@ function GroupCard({
                 <th style={headerStyle} title={`Regular hours worked at this site — ${REGULAR_DAY_HOURS} h is the full daily wage; fewer hours are paid pro-rata (e.g. 4 h = half day)`}>
                   Regular Hours
                 </th>
-                <th style={headerStyle} title="Daily wage from Master Data">Wage</th>
-                <th style={headerStyle} title="Technicians only — per-hour rate for OT hours 1 to 5, from Master Data">
+                <th style={headerStyle} title="Normal OT hours worked today — paid at the Normal OT rate from Master Data">
                   Normal OT / hr
                 </th>
-                <th style={headerStyle} title="Technicians only — per-hour rate for OT hours after the 5th, from Master Data">
+                <th style={headerStyle} title="Odd OT hours worked today — paid at the Odd OT rate from Master Data">
                   Odd OT / hr
                 </th>
-                <th style={headerStyle} title="OT hours worked today — hours 1 to 5 at the Normal OT rate, every hour after at the Odd OT rate">
+                <th style={headerStyle} title="Total OT hours today — Normal OT + Odd OT">
                   OT Hrs
                 </th>
                 <th style={headerStyle}>Amount</th>
@@ -821,31 +823,12 @@ function GroupCard({
                     `${rowHours(w)} h`
                   )}
                 </td>
-                <td>{w.wage != null ? money(w.wage) : '—'}</td>
-                {w.worker.category === 'OJT' ? (
-                  <td colSpan={2} title="OJT: one OT rate for 5 OT hours, pro-rata for other hours">
-                    {w.otNormalWage != null ? `${money(ojtRatePer5h(w.otNormalWage)!)} per 5 h` : '—'}
-                  </td>
-                ) : (
-                  (['otNormalWage', 'otOddWage'] as const).map((field) => (
-                    <td key={field}>{w.worker.category !== 'TECHNICIAN' || w[field] == null ? '—' : money(w[field]!)}</td>
-                  ))
-                )}
-                <td>
-                  {!locked && canEditPay ? (
-                    <input
-                      type="number"
-                      min={0}
-                      step="any"
-                      defaultValue={w.otHours ?? ''}
-                      key={`${w.id}-ot-${w.otHours}`}
-                      onBlur={(e) => onUpdateWorkerExpense(w.id, { otHours: e.target.value })}
-                      style={{ width: 65 }}
-                    />
-                  ) : (
-                    w.otHours ?? 0
-                  )}
-                </td>
+                <OtCells
+                  otHours={w.otHours}
+                  otOddHours={w.otOddHours}
+                  editable={!locked && canEditPay}
+                  onSave={(parts) => onUpdateWorkerExpense(w.id, parts)}
+                />
                 <td>{amount != null ? money(amount) : '—'}</td>
                   </>
                 )}
@@ -921,26 +904,12 @@ function GroupCard({
                       `${d.hours} h`
                     )}
                   </td>
-                  <td>{d.wage != null ? money(d.wage) : '—'}</td>
-                  <td>{d.otNormalWage != null ? money(d.otNormalWage) : '—'}</td>
-                  <td>{d.otOddWage != null ? money(d.otOddWage) : '—'}</td>
-                  <td>
-                    {!locked && canEdit ? (
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        defaultValue={d.otHours ?? ''}
-                        key={`${d.id}-ot-${d.otHours}`}
-                        onBlur={(e) => {
-                          if (e.target.value !== String(d.otHours ?? '')) onUpdateDriverDay(d.id, { otHours: e.target.value });
-                        }}
-                        style={{ width: 65 }}
-                      />
-                    ) : (
-                      d.otHours ?? 0
-                    )}
-                  </td>
+                  <OtCells
+                    otHours={d.otHours}
+                    otOddHours={d.otOddHours}
+                    editable={!locked && canEdit}
+                    onSave={(parts) => onUpdateDriverDay(d.id, parts)}
+                  />
                   <td>{(() => { const a = workerPay(driverPayInput(d)); return a != null ? money(a) : '—'; })()}</td>
                 </>
               )}
@@ -958,7 +927,7 @@ function GroupCard({
             <tr style={{ fontWeight: 700 }}>
               <td colSpan={2}>Manpower Expense</td>
               <td>{group.workers.filter((w) => !w.onLeave && w.share > 0 && w.transferStatus !== 'PENDING').length + group.plannedDrivers.length} working</td>
-              <td colSpan={5}></td>
+              <td colSpan={4}></td>
               <td>
                 {money(
                   group.workers

@@ -9,6 +9,8 @@ export type PlannedDriver = {
   // daily wage × hours ÷ 8 + OT hours at the driver's own OT rates.
   hours: number;
   otHours: number | null;
+  /** Of otHours, the Odd OT hours (null = automatic split). */
+  otOddHours: number | null;
   wage: number | null;
   otNormalWage: number | null;
   otOddWage: number | null;
@@ -57,6 +59,7 @@ export async function plannedDriversByGroup(
         designation: d.vehicle ? `Driver/Operator (${d.vehicle})` : 'Driver/Operator',
         hours: day?.hours ?? REGULAR_DAY_HOURS,
         otHours: day?.otHours ?? null,
+        otOddHours: day?.otOddHours ?? null,
         wage: d.dailyWage,
         otNormalWage: d.otNormalWage,
         otOddWage: d.otOddWage,
@@ -75,6 +78,7 @@ export function driverAsPayRow(d: PlannedDriver) {
     otNormalWage: d.otNormalWage,
     otOddWage: d.otOddWage,
     otHours: d.otHours,
+    otOddHours: d.otOddHours,
     halfDay: false,
     share: d.hours / REGULAR_DAY_HOURS,
     transferStatus: null as string | null,

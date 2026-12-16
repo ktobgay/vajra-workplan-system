@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
-import { REGULAR_DAY_HOURS } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, parseOtParts } from '@/lib/otWages';
 
 /**
  * A worker dispatched here to fulfill another unit's Manpower Requisition
@@ -86,7 +86,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     return NextResponse.json({ error: 'Wages and OT rates are changed in Master Data, not in Work Distribution.' }, { status: 400 });
   }
 
-  const payFieldsTouched = body.otHours !== undefined || body.halfDay !== undefined || body.hours !== undefined;
+  const otParts = parseOtParts(body);
+  if (typeof otParts === 'string') return NextResponse.json({ error: otParts }, { status: 400 });
+  const payFieldsTouched = body.otHours !== undefined || otParts !== undefined || body.halfDay !== undefined || body.hours !== undefined;
   if (payFieldsTouched) {
     const canEditPay = ctx.row.requisitionId ? isOriginHead : isGroupHead;
     if (!canEditPay) {
@@ -99,7 +101,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
         { status: 403 }
       );
     }
-    if (body.otHours !== undefined) data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
+    if (otParts) {
+      data.otHours = otParts.otHours;
+      data.otOddHours = otParts.otOddHours;
+    } else if (body.otHours !== undefined) {
+      // Total only (legacy callers) — the automatic Normal/Odd split applies.
+      data.otHours = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
+      data.otOddHours = null;
+    }
     if (body.halfDay !== undefined) data.halfDay = !!body.halfDay;
     // Regular hours worked at this site: 8 h = the full daily wage. Across all
     // of the worker's sites that day it can't go past 8 h.

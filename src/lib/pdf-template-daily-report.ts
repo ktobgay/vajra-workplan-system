@@ -12,7 +12,7 @@ type DailyReportForPdf = {
     order: number;
     siteLocation: string;
     remarks: string[];
-    workers: { onLeave: boolean; wage: number | null; otNormalWage?: number | null; otOddWage?: number | null; otHours: number | null; share?: number; transferStatus?: string | null; halfDay: boolean; worker: { name: string } }[];
+    workers: { onLeave: boolean; wage: number | null; otNormalWage?: number | null; otOddWage?: number | null; otHours: number | null; otOddHours?: number | null; share?: number; transferStatus?: string | null; halfDay: boolean; worker: { name: string } }[];
   }[];
 };
 

@@ -26,7 +26,7 @@ function addDays(d: Date, n: number) {
 }
 
 type GroupCostInputs = {
-  workers: { onLeave: boolean; wage: number | null; otNormalWage: number | null; otOddWage: number | null; otHours: number | null; halfDay: boolean; share: number; transferStatus: string | null }[];
+  workers: { onLeave: boolean; wage: number | null; otNormalWage: number | null; otOddWage: number | null; otHours: number | null; otOddHours?: number | null; halfDay: boolean; share: number; transferStatus: string | null }[];
   tools: (ToolRequisitionQty & { rate: number | null })[];
 };
 
@@ -95,6 +95,7 @@ async function fetchGroupsInRange(weekStart: Date, weekEnd: Date): Promise<Group
               otNormalWage: true,
               otOddWage: true,
               otHours: true,
+              otOddHours: true,
               halfDay: true,
               share: true,
               transferStatus: true,
@@ -275,6 +276,7 @@ async function fetchGroupsInRangeWithDate(weekStart: Date, weekEnd: Date) {
               otNormalWage: true,
               otOddWage: true,
               otHours: true,
+              otOddHours: true,
               halfDay: true,
               share: true,
               transferStatus: true,

@@ -148,7 +148,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
       prisma.workDistributionWorker.findMany({
         // (transferStatus is null on ordinary rows — "not PENDING" alone would drop them in SQL)
         where: { workDistribution: inMonth, onLeave: false, OR: [{ transferStatus: null }, { transferStatus: { not: 'PENDING' } }] },
-        select: { workerId: true, share: true, halfDay: true, otHours: true, wage: true, otNormalWage: true, otOddWage: true },
+        select: { workerId: true, share: true, halfDay: true, otHours: true, otOddHours: true, wage: true, otNormalWage: true, otOddWage: true },
       }),
     ]);
     const days = new Map<string, { regular: number; otPay: number }>();
@@ -156,7 +156,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
     for (const r of rows) {
       const d = days.get(r.workerId) ?? { regular: 0, otPay: 0 };
       d.regular += r.share * (r.halfDay ? 0.5 : 1);
-      const { normal, odd } = otHoursSplit(r.otHours);
+      const { normal, odd } = otHoursSplit(r.otHours, r.otOddHours);
       if (normal || odd) {
         const rate = otRates({ wage: r.wage ?? masterWage.get(r.workerId) ?? null, otNormalWage: r.otNormalWage, otOddWage: r.otOddWage });
         d.otPay += normal * rate.normal + odd * rate.odd;
@@ -205,20 +205,26 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
     }),
   ]);
   const planned = await plannedDriversByGroup(groups);
-  // driverId → day → { hours, ot }
-  const byDay = new Map<string, Map<string, { hours: number; ot: number }>>();
-  const add = (driverId: string, day: string, hours: number, ot: number) => {
-    const m = byDay.get(driverId) ?? new Map<string, { hours: number; ot: number }>();
-    const d = m.get(day) ?? { hours: 0, ot: 0 };
+  // driverId → day → { hours, ot (no Normal/Odd split entered), normal, odd }
+  type DriverDay = { hours: number; ot: number; normal: number; odd: number };
+  const byDay = new Map<string, Map<string, DriverDay>>();
+  const add = (driverId: string, day: string, hours: number, ot: number, otOdd: number | null = null) => {
+    const m = byDay.get(driverId) ?? new Map<string, DriverDay>();
+    const d = m.get(day) ?? { hours: 0, ot: 0, normal: 0, odd: 0 };
     d.hours = Math.min(REGULAR_DAY_HOURS, Math.max(d.hours, hours));
-    d.ot += ot;
+    if (otOdd == null) d.ot += ot;
+    else {
+      const s = otHoursSplit(ot, otOdd);
+      d.normal += s.normal;
+      d.odd += s.odd;
+    }
     m.set(day, d);
     byDay.set(driverId, m);
   };
   for (const g of groups) {
     const day = g.workDistribution.distributionDate.toISOString().slice(0, 10);
     for (const d of g.drivers) add(d.driverVehicleId, day, REGULAR_DAY_HOURS, 0);
-    for (const p of planned.get(g.id) ?? []) add(p.id, day, p.hours, p.otHours ?? 0);
+    for (const p of planned.get(g.id) ?? []) add(p.id, day, p.hours, p.otHours ?? 0, p.otOddHours);
   }
   return drivers
     .filter((d) => d.active || byDay.has(d.id))
@@ -230,7 +236,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
       for (const day of Array.from(byDay.get(d.id)?.values() ?? [])) {
         regular += day.hours / REGULAR_DAY_HOURS;
         const { normal, odd } = otHoursSplit(day.ot);
-        otPay += normal * rate.normal + odd * rate.odd;
+        otPay += (normal + day.normal) * rate.normal + (odd + day.odd) * rate.odd;
       }
       const c = counts.get(key) ?? { lp: 0, absent: 0 };
       return finishRow(

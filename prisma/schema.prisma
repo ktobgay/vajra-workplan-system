@@ -860,6 +860,9 @@ model WorkDistributionWorker {
   // OT is entered in hours: 5h (5–10pm) = 1 wage, then 1 more per full 2h after
   // 10pm — see src/lib/otWages.ts. Replaces otCount above.
   otHours      Float?
+  // Of otHours, how many were Odd OT (entered separately at day-end); the rest
+  // are Normal OT. Null on older rows = the automatic split (first 5 h normal).
+  otOddHours   Float?
   halfDay      Boolean @default(false)
 
   // Ad-hoc move (day-end): a worker can end up at several sites in one day, but
@@ -1033,6 +1036,7 @@ model WorkDistributionDriverDay {
   driverVehicle      DriverVehicle         @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
   hours              Float                 @default(8)
   otHours            Float?
+  otOddHours         Float? // see WorkDistributionWorker.otOddHours
 
   @@unique([groupId, driverVehicleId])
   @@index([workDistributionId])

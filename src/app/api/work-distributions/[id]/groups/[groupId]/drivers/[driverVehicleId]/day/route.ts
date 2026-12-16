@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
-import { REGULAR_DAY_HOURS } from '@/lib/otWages';
+import { REGULAR_DAY_HOURS, parseOtParts } from '@/lib/otWages';
 
 /**
  * Day-end Regular Hours / OT Hrs for a driver Mechanical named as labour in
@@ -30,7 +30,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   if (!driver) return NextResponse.json({ error: 'Driver not found' }, { status: 404 });
 
   const body = await req.json();
-  const data: { hours?: number; otHours?: number | null } = {};
+  const data: { hours?: number; otHours?: number | null; otOddHours?: number | null } = {};
   if (body.hours !== undefined) {
     const h = Number(body.hours);
     if (body.hours === '' || !Number.isFinite(h) || h < 0 || h > REGULAR_DAY_HOURS) {
@@ -38,16 +38,22 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     }
     data.hours = h;
   }
-  if (body.otHours !== undefined) {
+  const otParts = parseOtParts(body);
+  if (typeof otParts === 'string') return NextResponse.json({ error: otParts }, { status: 400 });
+  if (otParts) {
+    data.otHours = otParts.otHours;
+    data.otOddHours = otParts.otOddHours;
+  } else if (body.otHours !== undefined) {
     const o = body.otHours === '' || body.otHours == null ? null : Number(body.otHours);
     if (o != null && (!Number.isFinite(o) || o < 0)) return NextResponse.json({ error: 'OT hours must be 0 or more.' }, { status: 400 });
     data.otHours = o;
+    data.otOddHours = null;
   }
   if (Object.keys(data).length === 0) return NextResponse.json({ error: 'Nothing to update.' }, { status: 400 });
 
   const row = await prisma.workDistributionDriverDay.upsert({
     where: { groupId_driverVehicleId: { groupId: params.groupId, driverVehicleId: params.driverVehicleId } },
-    create: { groupId: params.groupId, driverVehicleId: params.driverVehicleId, workDistributionId: params.id, hours: data.hours ?? REGULAR_DAY_HOURS, otHours: data.otHours ?? null },
+    create: { groupId: params.groupId, driverVehicleId: params.driverVehicleId, workDistributionId: params.id, hours: data.hours ?? REGULAR_DAY_HOURS, otHours: data.otHours ?? null, otOddHours: data.otOddHours ?? null },
     update: data,
   });
   return NextResponse.json(row);

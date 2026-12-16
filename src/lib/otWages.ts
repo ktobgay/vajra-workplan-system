@@ -19,9 +19,38 @@ export function ojtRatePer5h(perHour: number | null | undefined) {
   return perHour == null ? null : Math.round(perHour * NORMAL_OT_HOURS * 100) / 100;
 }
 
-export function otHoursSplit(hours: number | null | undefined): { normal: number; odd: number } {
+/**
+ * Normal / Odd OT hours. `hours` is the total OT; `oddHours` is how many of
+ * them were entered as Odd OT at day-end. Older rows have no oddHours and
+ * fall back to the automatic split (hours 1–5 normal, the rest odd).
+ */
+export function otHoursSplit(hours: number | null | undefined, oddHours?: number | null): { normal: number; odd: number } {
   const h = Math.max(0, hours ?? 0);
+  if (oddHours != null) {
+    const odd = Math.min(h, Math.max(0, oddHours));
+    return { normal: h - odd, odd };
+  }
   return { normal: Math.min(h, NORMAL_OT_HOURS), odd: Math.max(0, h - NORMAL_OT_HOURS) };
+}
+
+/**
+ * A day-end request body's { otNormalHours, otOddHours } → the stored
+ * { otHours (total), otOddHours }. undefined when neither was sent; a string
+ * error when either isn't a number ≥ 0. Blank counts as 0 (both blank = no OT).
+ */
+export function parseOtParts(body: { otNormalHours?: unknown; otOddHours?: unknown }):
+  | { otHours: number | null; otOddHours: number | null }
+  | string
+  | undefined {
+  if (body.otNormalHours === undefined && body.otOddHours === undefined) return undefined;
+  const num = (v: unknown) => (v === '' || v == null ? null : Number(v));
+  const n = num(body.otNormalHours);
+  const o = num(body.otOddHours);
+  if ((n != null && (!Number.isFinite(n) || n < 0)) || (o != null && (!Number.isFinite(o) || o < 0))) {
+    return 'OT hours must be 0 or more.';
+  }
+  if (n == null && o == null) return { otHours: null, otOddHours: null };
+  return { otHours: (n ?? 0) + (o ?? 0), otOddHours: o ?? 0 };
 }
 
 export type PayInput = {
@@ -31,6 +60,8 @@ export type PayInput = {
   /** Per-hour rate for OT hours after the 5th (technicians). */
   otOddWage?: number | null;
   otHours: number | null;
+  /** Of otHours, the Odd OT hours (null = automatic split). */
+  otOddHours?: number | null;
   halfDay: boolean;
   /** Fraction of the regular day spent at this site (hours ÷ 8). */
   share?: number | null;
@@ -60,7 +91,7 @@ export function otRates(w: Pick<PayInput, 'wage' | 'otNormalWage' | 'otOddWage'>
 export function workerPay(w: PayInput): number | null {
   if (w.wage == null) return null;
   if (w.transferStatus === 'PENDING') return 0;
-  const { normal, odd } = otHoursSplit(w.otHours);
+  const { normal, odd } = otHoursSplit(w.otHours, w.otOddHours);
   const rate = otRates(w);
   return w.wage * (w.halfDay ? 0.5 : 1) * (w.share ?? 1) + normal * rate.normal + odd * rate.odd;
 }

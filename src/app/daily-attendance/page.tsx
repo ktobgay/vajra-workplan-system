@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { QrCode } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
 
@@ -47,6 +48,11 @@ export default function DailyAttendancePage() {
   const [showHistory, setShowHistory] = useState(false);
   const [openSection, setOpenSection] = useState<string>('management');
   const [exportType, setExportType] = useState<'daily' | 'monthly'>('daily');
+  const { data: session } = useSession();
+  const role = (session?.user as any)?.role;
+  const canQr = role === 'ADMIN' || role === 'DIRECTOR';
+  const [qrSection, setQrSection] = useState('all');
+  const [qrFormat, setQrFormat] = useState<'png' | 'svg'>('png');
   const [exportMonth, setExportMonth] = useState(toLocalISODate(new Date()).slice(0, 7));
 
   const load = useCallback(async () => {
@@ -166,6 +172,32 @@ export default function DailyAttendancePage() {
         </div>
       </div>
 
+      {canQr && (
+        <div className="card att-qr-bar">
+          <div>
+            <strong>ID-card QR codes</strong>
+            <span className="meta">For scanning attendance. One image per person, in a folder per category. Use the QR icon beside a name for one person.</span>
+          </div>
+          <div className="att-qr-controls">
+            <select value={qrSection} onChange={(e) => setQrSection(e.target.value)} aria-label="Whose QR codes">
+              <option value="all">Everyone ({everyone.length})</option>
+              {data.sections.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.title} ({s.people.length})
+                </option>
+              ))}
+            </select>
+            <select value={qrFormat} onChange={(e) => setQrFormat(e.target.value as 'png' | 'svg')} aria-label="Image format" style={{ width: 'auto' }}>
+              <option value="png">PNG</option>
+              <option value="svg">SVG (sharp at any size)</option>
+            </select>
+            <a className="btn btn-primary" href={`/api/daily-attendance/qr?section=${qrSection}&format=${qrFormat}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <QrCode size={16} /> Download ZIP
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* Category cards — pick one to mark it; a search shows matches from every category */}
       <div className="att-cards">
         {data.sections.map((sec) => {
@@ -245,7 +277,21 @@ export default function DailyAttendancePage() {
                         <tr key={p.id} style={changed ? { background: '#fffbea' } : undefined}>
                           <td>{i + 1}</td>
                           <td className="meta" style={{ whiteSpace: 'nowrap' }}>{p.eid || '—'}</td>
-                          <td>{p.name}</td>
+                          <td>
+                            <span className="att-name">
+                              {p.name}
+                              {canQr && (
+                                <a
+                                  className="att-qr-link"
+                                  href={`/api/daily-attendance/qr?kind=${p.kind}&id=${p.id}&format=${qrFormat}`}
+                                  title={`Download ${p.name}’s QR code (${qrFormat.toUpperCase()})`}
+                                  aria-label={`Download ${p.name}’s QR code`}
+                                >
+                                  <QrCode size={14} />
+                                </a>
+                              )}
+                            </span>
+                          </td>
                           <td>{p.detail}</td>
                           <td>
                             <select

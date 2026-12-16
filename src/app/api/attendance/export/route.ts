@@ -43,12 +43,12 @@ export async function GET(req: Request) {
       meetingDate: true,
       attendees: {
         orderBy: { order: 'asc' },
-        select: { name: true, designation: true, status: true, userId: true, user: { select: { name: true, designation: true } } },
+        select: { name: true, designation: true, status: true, userId: true, user: { select: { name: true, eid: true, designation: true } } },
       },
     },
   });
 
-  type Row = { name: string; detail: string; guest: boolean; byDay: Map<number, DailyStatus> };
+  type Row = { name: string; eid: string | null; detail: string; guest: boolean; byDay: Map<number, DailyStatus> };
   const rows = new Map<string, Row>();
   for (const plan of plans) {
     const idx = Math.round((plan.meetingDate.getTime() - DAY_MS - first.getTime()) / DAY_MS);
@@ -56,7 +56,7 @@ export async function GET(req: Request) {
     for (const a of plan.attendees) {
       const key = a.userId || `guest:${a.name}`;
       if (!rows.has(key)) {
-        rows.set(key, { name: a.user?.name ?? a.name, detail: a.user?.designation ?? a.designation ?? '', guest: !a.userId, byDay: new Map() });
+        rows.set(key, { name: a.user?.name ?? a.name, eid: a.user?.eid ?? null, detail: a.user?.designation ?? a.designation ?? '', guest: !a.userId, byDay: new Map() });
       }
       rows.get(key)!.byDay.set(idx, currentAttendeeStatus(a.status) as DailyStatus);
     }
@@ -64,6 +64,7 @@ export async function GET(req: Request) {
 
   const toPerson = (r: Row): ExportPerson => ({
     name: r.name,
+    eid: r.eid,
     detail: r.detail,
     longLeave: false,
     days: dates.map((_, i) => ({ status: r.byDay.get(i) ?? null, by: null, at: null })),

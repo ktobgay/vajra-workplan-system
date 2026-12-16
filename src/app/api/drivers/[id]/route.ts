@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { cleanEid, duplicateEidError } from '@/lib/eid';
 import { canManageDriverVehicleMasterData } from '@/lib/org';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -19,6 +20,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const data: Record<string, any> = {};
   for (const key of ['driverName', 'vehicle', 'vehicleNumberPlate', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
   // Muster Roll payment details
+  if (body.eid !== undefined) data.eid = cleanEid(body.eid);
   for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
     if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
   }
@@ -28,7 +30,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     if (body[key] !== undefined) data[key] = body[key] === '' || body[key] == null ? null : Number(body[key]);
   }
 
-  const updated = await prisma.driverVehicle.update({ where: { id: params.id }, data });
+  let updated;
+  try {
+    updated = await prisma.driverVehicle.update({ where: { id: params.id }, data });
+  } catch (e) {
+    const msg = duplicateEidError(e);
+    if (msg) return NextResponse.json({ error: msg }, { status: 409 });
+    throw e;
+  }
   return NextResponse.json(updated);
 }
 

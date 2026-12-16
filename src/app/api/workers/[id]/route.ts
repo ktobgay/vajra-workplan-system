@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { parseLeaveDate } from '@/lib/longLeave';
 import { ojtRatesFrom5h } from '@/lib/otWages';
+import { assignWorkerEid, cleanEid, duplicateEidError } from '@/lib/eid';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -25,6 +26,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
     if (body[key] !== undefined) data[key] = body[key];
   if (body.category !== undefined) data.category = body.category || null;
+  if (body.eid !== undefined) data.eid = cleanEid(body.eid);
   // Muster Roll payment details
   for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
     if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
@@ -56,7 +58,17 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     data.otOddWage = null;
   }
 
-  const updated = await prisma.worker.update({ where: { id: params.id }, data });
+  let updated;
+  try {
+    updated = await prisma.worker.update({ where: { id: params.id }, data });
+  } catch (e) {
+    const msg = duplicateEidError(e);
+    if (msg) return NextResponse.json({ error: msg }, { status: 409 });
+    throw e;
+  }
+  // New category or designation → new generated EID (MSW / Foreign / Assistant / OJT).
+  const regroup = (data.category !== undefined && data.category !== row.category) || (data.designation !== undefined && data.designation !== row.designation);
+  if (regroup && body.eid === undefined) updated = { ...updated, eid: await assignWorkerEid(params.id) };
 
   // Wages are only ever changed here in Master Data. Rosters that are still
   // open (DRAFT) pick up the new rates; published (locked) days keep the

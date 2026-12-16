@@ -17,6 +17,7 @@ const TZ = 'Asia/Thimphu';
 
 export type ExportPerson = {
   name: string;
+  eid: string | null;
   detail: string;
   longLeave: boolean;
   /** One entry per day of the period (a single day for the daily export). */
@@ -60,6 +61,7 @@ export async function buildAttendanceExport(type: 'daily' | 'monthly', start: Da
         const byDay = rows.get(subjectKey(p.kind, p.id));
         return {
           name: p.name,
+          eid: p.eid,
           detail: p.detail,
           longLeave: p.longLeave,
           days: dates.map((d) => {
@@ -139,18 +141,20 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
   const nDays = x.dates.length;
   const codes = x.codes ?? DEFAULT_CODES;
   const totalsCols = monthly ? [...codes.map((s) => STATUS_CODE[s]), 'Days'] : [];
-  const colCount = monthly ? 3 + nDays + totalsCols.length : 6;
+  const FIXED = 4; // Sl, EID, Name, Designation/Vehicle
+  const colCount = monthly ? FIXED + nDays + totalsCols.length : 7;
 
   if (monthly) {
     ws.columns = [
       { width: 5 },
+      { width: 13 },
       { width: 26 },
       { width: 22 },
       ...x.dates.map(() => ({ width: 4.2 })),
       ...totalsCols.map(() => ({ width: 6 })),
     ];
   } else {
-    ws.columns = [{ width: 6 }, { width: 30 }, { width: 28 }, { width: 14 }, { width: 22 }, { width: 20 }];
+    ws.columns = [{ width: 6 }, { width: 14 }, { width: 30 }, { width: 28 }, { width: 14 }, { width: 22 }, { width: 20 }];
   }
 
   // Title block
@@ -206,13 +210,13 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
     band.getCell(1).alignment = { vertical: 'middle', indent: 1 };
 
     const headers = monthly
-      ? ['Sl', 'Name', sec.detailLabel, ...x.dates.map((d) => String(d.getUTCDate())), ...totalsCols]
-      : ['Sl', 'Name', sec.detailLabel, 'Status', 'Marked by', 'Time'];
+      ? ['Sl', 'EID', 'Name', sec.detailLabel, ...x.dates.map((d) => String(d.getUTCDate())), ...totalsCols]
+      : ['Sl', 'EID', 'Name', sec.detailLabel, 'Status', 'Marked by', 'Time'];
     const hr = ws.addRow(headers);
     hr.eachCell((cell, i) => {
       cell.font = { bold: true, size: 9, color: { argb: 'FF' + FOREST } };
-      cell.fill = fill(monthly && i > 3 && i <= 3 + nDays && isSunday(x.dates[i - 4]) ? 'E3D6C2' : SAND);
-      cell.alignment = { horizontal: i <= 3 && i > 1 ? 'left' : 'center', vertical: 'middle' };
+      cell.fill = fill(monthly && i > FIXED && i <= FIXED + nDays && isSunday(x.dates[i - FIXED - 1]) ? 'E3D6C2' : SAND);
+      cell.alignment = { horizontal: i <= FIXED && i > 1 ? 'left' : 'center', vertical: 'middle' };
       cell.border = thin;
     });
 
@@ -221,6 +225,7 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
         const pc = counts([p]);
         const row = ws.addRow([
           idx + 1,
+          p.eid ?? '',
           p.name,
           p.detail,
           ...p.days.map((d) => code(d.status)),
@@ -230,14 +235,14 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
         row.eachCell({ includeEmpty: true }, (cell, i) => {
           cell.border = thin;
           cell.font = { size: 9 };
-          if (i > 3 && i <= 3 + nDays) {
-            const st = p.days[i - 4].status;
+          if (i > FIXED && i <= FIXED + nDays) {
+            const st = p.days[i - FIXED - 1].status;
             cell.alignment = { horizontal: 'center' };
             if (st) {
               cell.fill = fill(colorOf(st).bg);
               cell.font = { size: 8, bold: true, color: { argb: 'FF' + colorOf(st).fg } };
-            } else if (isSunday(x.dates[i - 4])) cell.fill = fill('F6F1E8');
-          } else if (i > 3 + nDays) {
+            } else if (isSunday(x.dates[i - FIXED - 1])) cell.fill = fill('F6F1E8');
+          } else if (i > FIXED + nDays) {
             cell.alignment = { horizontal: 'center' };
             cell.font = { size: 9, bold: i === colCount };
             if (i === colCount) cell.fill = fill('EEF6EE');
@@ -245,18 +250,19 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
         });
       } else {
         const d = p.days[0];
-        const row = ws.addRow([idx + 1, p.name, p.detail, label(d.status), d.by ?? '', fmtTime(d.at)]);
+        const row = ws.addRow([idx + 1, p.eid ?? '', p.name, p.detail, label(d.status), d.by ?? '', fmtTime(d.at)]);
         row.eachCell({ includeEmpty: true }, (cell, i) => {
           cell.border = thin;
           cell.font = { size: 10 };
           if (idx % 2 === 1) cell.fill = fill('FAFBF8');
           if (i === 1) cell.alignment = { horizontal: 'center' };
-          if (i === 4) {
+          if (i === 2) cell.font = { size: 9, color: { argb: 'FF67706A' } };
+          if (i === 5) {
             cell.alignment = { horizontal: 'center' };
             cell.fill = fill(colorOf(d.status).bg);
             cell.font = { size: 10, bold: true, color: { argb: 'FF' + colorOf(d.status).fg } };
           }
-          if (i >= 5) cell.font = { size: 9, color: { argb: 'FF67706A' } };
+          if (i >= 6) cell.font = { size: 9, color: { argb: 'FF67706A' } };
         });
       }
     });
@@ -315,27 +321,27 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
                 return `<td class="day mark" style="background:${hex(col.bg)};color:${hex(col.fg)}">${code(d.status)}</td>`;
               })
               .join('');
-            return `<tr><td class="c">${i + 1}</td><td class="name">${esc(p.name)}</td><td class="det">${esc(p.detail)}</td>${cells}${codes
+            return `<tr><td class="c">${i + 1}</td><td class="eid">${esc(p.eid ?? '')}</td><td class="name">${esc(p.name)}</td><td class="det">${esc(p.detail)}</td>${cells}${codes
               .map((s) => `<td class="t">${pc[s]}</td>`)
               .join('')}<td class="t days">${
               pc.PRESENT + pc.LATE_PRESENT
             }</td></tr>`;
           })
           .join('');
-        table = `<table class="grid"><thead><tr><th class="c">Sl</th><th class="name">Name</th><th class="det">${sec.detailLabel}</th>${head}${codes.map((s) => `<th class="t">${STATUS_CODE[s]}</th>`).join('')}<th class="t days">Days</th></tr></thead><tbody>${body}</tbody></table>`;
+        table = `<table class="grid"><thead><tr><th class="c">Sl</th><th class="eid">EID</th><th class="name">Name</th><th class="det">${sec.detailLabel}</th>${head}${codes.map((s) => `<th class="t">${STATUS_CODE[s]}</th>`).join('')}<th class="t days">Days</th></tr></thead><tbody>${body}</tbody></table>`;
       } else {
         const body = sec.people
           .map((p, i) => {
             const d = p.days[0];
             const col = colorOf(d.status);
-            return `<tr><td class="c">${i + 1}</td><td>${esc(p.name)}</td><td>${esc(
+            return `<tr><td class="c">${i + 1}</td><td class="muted">${esc(p.eid ?? '')}</td><td>${esc(p.name)}</td><td>${esc(
               p.detail
             )}</td><td class="c"><span class="pill" style="background:${hex(col.bg)};color:${hex(col.fg)}">${label(d.status)}</span></td><td class="muted">${esc(
               d.by ?? ''
             )}</td><td class="muted">${fmtTime(d.at)}</td></tr>`;
           })
           .join('');
-        table = `<table class="list"><thead><tr><th class="c" style="width:28px">Sl</th><th style="width:30%">Name</th><th style="width:24%">${sec.detailLabel}</th><th class="c" style="width:90px">Status</th><th>Marked by</th><th style="width:105px">Time</th></tr></thead><tbody>${body}</tbody></table>`;
+        table = `<table class="list"><thead><tr><th class="c" style="width:28px">Sl</th><th style="width:95px">EID</th><th style="width:26%">Name</th><th style="width:21%">${sec.detailLabel}</th><th class="c" style="width:90px">Status</th><th>Marked by</th><th style="width:105px">Time</th></tr></thead><tbody>${body}</tbody></table>`;
       }
       return `<section><div class="band"><span>${esc(sec.title)} <small>(${sec.people.length})</small></span><span class="bs">${secSummary}</span></div>${table}</section>`;
     })
@@ -378,6 +384,7 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
   .pill { display: inline-block; min-width: 60px; padding: 2px 8px; border-radius: 10px; font-weight: 700; font-size: .9em; }
   .grid th, .grid td { padding: 2px 3px; }
   .grid .c { width: 20px; }
+  .grid .eid { width: 62px; color: #67706a; white-space: nowrap; font-size: 6.5pt; }
   .grid .name { width: 135px; white-space: nowrap; }
   .grid .det { width: 95px; color: #67706a; white-space: nowrap; }
   .grid th.day { text-align: center; font-size: 7pt; padding: 2px 0; }

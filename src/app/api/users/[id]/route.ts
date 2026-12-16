@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { cleanEid, duplicateEidError } from '@/lib/eid';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -51,13 +52,17 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
       data.salaryPerDay = body.salaryPerDay === '' || body.salaryPerDay === null ? null : Number(body.salaryPerDay);
     }
     if (body.password) data.passwordHash = await bcrypt.hash(body.password, 10);
+    if (body.eid !== undefined) data.eid = cleanEid(body.eid);
 
-    const updated = await prisma.user.update({
+    let updated;
+    try {
+    updated = await prisma.user.update({
       where: { id: params.id },
       data,
       select: {
         id: true,
         name: true,
+        eid: true,
         email: true,
         designation: true,
         systemRole: true,
@@ -68,6 +73,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         active: true,
       },
     });
+    } catch (e) {
+      const msg = duplicateEidError(e);
+      if (msg) return NextResponse.json({ error: msg }, { status: 409 });
+      throw e;
+    }
     return NextResponse.json(updated);
   }
 

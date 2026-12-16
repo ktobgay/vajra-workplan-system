@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { cleanEid, duplicateEidError } from '@/lib/eid';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -18,6 +19,7 @@ export async function GET(req: Request) {
     select: {
       id: true,
       name: true,
+      eid: true,
       email: true,
       designation: true,
       systemRole: true,
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json();
-  const { name, email, password, designation, systemRole } = body;
+  const { name, email, password, designation, systemRole, eid } = body;
   if (!name || !email || !password) {
     return NextResponse.json({ error: 'name, email, password are required' }, { status: 400 });
   }
@@ -55,9 +57,14 @@ export async function POST(req: Request) {
       passwordHash: await bcrypt.hash(password, 10),
       designation: designation || null,
       systemRole: systemRole || 'STAFF',
+      eid: cleanEid(eid),
     },
-    select: { id: true, name: true, email: true, designation: true, systemRole: true },
+    select: { id: true, name: true, eid: true, email: true, designation: true, systemRole: true },
+  }).catch((e) => {
+    if (duplicateEidError(e)) return null;
+    throw e;
   });
+  if (!user) return NextResponse.json({ error: 'That EID is already used by someone else.' }, { status: 409 });
 
   return NextResponse.json(user, { status: 201 });
 }

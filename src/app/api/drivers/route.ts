@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { cleanEid, duplicateEidError } from '@/lib/eid';
 import { getDriverOwnerNode, canManageDriverVehicleMasterData } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage } = await req.json();
+  const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage, eid } = await req.json();
   if (!driverName) return NextResponse.json({ error: 'driverName is required' }, { status: 400 });
 
   if (!(await canManageDriverVehicleMasterData({ id: (session.user as any).id, systemRole: (session.user as any).role }))) {
@@ -43,9 +44,12 @@ export async function POST(req: Request) {
   }
 
   const count = await prisma.driverVehicle.count();
-  const row = await prisma.driverVehicle.create({
+  let row;
+  try {
+  row = await prisma.driverVehicle.create({
     data: {
       driverName,
+      eid: cleanEid(eid),
       vehicle: vehicle || null,
       vehicleNumberPlate: vehicleNumberPlate || null,
       rate: rate === '' || rate == null ? null : Number(rate),
@@ -53,5 +57,10 @@ export async function POST(req: Request) {
       order: count,
     },
   });
+  } catch (e) {
+    const msg = duplicateEidError(e);
+    if (msg) return NextResponse.json({ error: msg }, { status: 409 });
+    throw e;
+  }
   return NextResponse.json(row, { status: 201 });
 }

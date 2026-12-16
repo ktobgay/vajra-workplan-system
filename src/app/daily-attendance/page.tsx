@@ -12,6 +12,7 @@ type Person = {
   kind: Kind;
   id: string;
   name: string;
+  eid: string | null;
   detail: string;
   longLeave: boolean;
   status: Status | null;
@@ -130,7 +131,7 @@ export default function DailyAttendancePage() {
             <QrCode size={16} /> Scan QR
           </Link>
           <DateField value={date} onChange={(v) => v && setDate(v)} />
-          <input type="text" placeholder="Search name…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
+          <input type="text" placeholder="Search name or EID…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 180 }} />
           <button className="btn btn-primary" type="button" disabled={!dirty || saving} onClick={save}>
             {saving ? 'Saving…' : saved && !dirty ? 'Saved ✓' : dirty ? `Save attendance (${dirty})` : 'Save attendance'}
           </button>
@@ -201,7 +202,7 @@ export default function DailyAttendancePage() {
       {data.sections.map((sec) => {
         const people = sec.people;
         if (!q && sec.key !== openSection) return null;
-        const shown = q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people;
+        const shown = q ? people.filter((p) => p.name.toLowerCase().includes(q) || (p.eid || '').toLowerCase().includes(q)) : people;
         if (q && shown.length === 0) return null;
         const count = (s: Status | null) => people.filter((p) => statusOf(p) === s).length;
         const blanks = people.filter((p) => !statusOf(p));
@@ -228,6 +229,7 @@ export default function DailyAttendancePage() {
                   <thead>
                     <tr>
                       <th style={{ width: 40 }}>Sl</th>
+                      <th style={{ width: 120 }}>EID</th>
                       <th>Name</th>
                       <th>{sec.kind === 'DRIVER' ? 'Vehicle' : 'Designation'}</th>
                       <th style={{ width: 150 }}>Status</th>
@@ -242,6 +244,7 @@ export default function DailyAttendancePage() {
                       return (
                         <tr key={p.id} style={changed ? { background: '#fffbea' } : undefined}>
                           <td>{i + 1}</td>
+                          <td className="meta" style={{ whiteSpace: 'nowrap' }}>{p.eid || '—'}</td>
                           <td>{p.name}</td>
                           <td>{p.detail}</td>
                           <td>

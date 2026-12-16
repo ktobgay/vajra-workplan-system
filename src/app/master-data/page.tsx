@@ -28,11 +28,13 @@ type WorkerRow = {
   accountNumber?: string | null;
   cidNumber?: string | null;
   tpn?: string | null;
+  eid?: string | null;
   active: boolean;
 };
 type DriverRow = {
   id: string;
   driverName: string;
+  eid?: string | null;
   vehicle: string | null;
   vehicleNumberPlate: string | null;
   rate: number | null;
@@ -944,7 +946,7 @@ function WorkerTab({
       }
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
-      return r.name.toLowerCase().includes(q) || r.designation.toLowerCase().includes(q) || natLabel(r).toLowerCase().includes(q);
+      return r.name.toLowerCase().includes(q) || (r.eid || '').toLowerCase().includes(q) || r.designation.toLowerCase().includes(q) || natLabel(r).toLowerCase().includes(q);
     })
     // Long-leave workers sink to the bottom of the list (stable otherwise) so they stay
     // visible but out of the way of the active roster.
@@ -1080,6 +1082,7 @@ function WorkerTab({
         <thead>
           <tr>
             <th>Sl. No.</th>
+            <th title="Employee ID. Generated for MSW, Foreign Workers, Assistants and OJTs (e.g. MSW-CAR-001); type it in for Technicians.">EID</th>
             <th>Name</th>
             <th>National</th>
             <th>Designation</th>
@@ -1099,6 +1102,14 @@ function WorkerTab({
           {filteredRows.map((r, i) => (
             <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
               <td>{i + 1}</td>
+              <td>
+                <EditableText
+                  value={r.eid || ''}
+                  placeholder="—"
+                  width={105}
+                  onCommit={(v) => (v.trim() || null) !== (r.eid || null) && api(`/api/workers/${r.id}`, 'PATCH', { eid: v.trim() || null })}
+                />
+              </td>
               <td>
                 <EditableText value={r.name} width={130} onCommit={(v) => v.trim() && api(`/api/workers/${r.id}`, 'PATCH', { name: v.trim() })} />
               </td>
@@ -1189,7 +1200,7 @@ function WorkerTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={14} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={15} style={{ color: 'var(--text-muted)' }}>
                 {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
               </td>
             </tr>
@@ -1223,6 +1234,7 @@ function DriverTab({
     ? rows.filter(
         (r) =>
           r.driverName.toLowerCase().includes(q) ||
+          (r.eid || '').toLowerCase().includes(q) ||
           (r.vehicle || '').toLowerCase().includes(q) ||
           (r.vehicleNumberPlate || '').toLowerCase().includes(q)
       )
@@ -1287,6 +1299,7 @@ function DriverTab({
         <thead>
           <tr>
             <th>Sl. No.</th>
+            <th>EID</th>
             <th>Driver Name</th>
             <th>Vehicle</th>
             <th>Number Plate</th>
@@ -1304,6 +1317,14 @@ function DriverTab({
           {filteredRows.map((r, i) => (
             <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
               <td>{i + 1}</td>
+              <td>
+                <EditableText
+                  value={r.eid || ''}
+                  placeholder="—"
+                  width={105}
+                  onCommit={(v) => (v.trim() || null) !== (r.eid || null) && api(`/api/drivers/${r.id}`, 'PATCH', { eid: v.trim() || null })}
+                />
+              </td>
               <td>
                 <EditableText
                   value={r.driverName}
@@ -1360,7 +1381,7 @@ function DriverTab({
           ))}
           {filteredRows.length === 0 && (
             <tr>
-              <td colSpan={12} style={{ color: 'var(--text-muted)' }}>
+              <td colSpan={13} style={{ color: 'var(--text-muted)' }}>
                 {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
               </td>
             </tr>

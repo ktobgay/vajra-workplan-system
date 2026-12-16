@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { isOnLongLeave } from '@/lib/longLeave';
+import { ensureWorkerEids } from '@/lib/eid';
 
 /** Parses "YYYY-MM-DD" into that calendar day's UTC midnight (how dates are stored app-wide); null if malformed. */
 export function parseAttendanceDate(s: string | null | undefined): Date | null {
@@ -45,7 +46,7 @@ export async function unavailableForDate(date: Date) {
 // ---------------------------------------------------------------------------
 export type AttendanceKind = 'USER' | 'WORKER' | 'DRIVER';
 export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'assistants' | 'foreign' | 'ojt' | 'otherWorkers';
-export type RosterPerson = { kind: AttendanceKind; id: string; name: string; detail: string; longLeave: boolean };
+export type RosterPerson = { kind: AttendanceKind; id: string; name: string; eid: string | null; detail: string; longLeave: boolean };
 export type RosterSection = { key: SectionKey; title: string; kind: AttendanceKind; people: RosterPerson[] };
 
 const SECTION_TITLES: Record<SectionKey, string> = {
@@ -75,8 +76,9 @@ function groupByDetail(people: RosterPerson[]): RosterPerson[] {
 
 /** Everyone on the attendance roster on `day`, by section. Empty OJT / Other sections are left out. */
 export async function attendanceRoster(day: Date = new Date()): Promise<RosterSection[]> {
+  await ensureWorkerEids();
   const [users, workers, drivers] = await Promise.all([
-    prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, designation: true } }),
+    prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, eid: true, designation: true } }),
     prisma.worker.findMany({ where: { active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
     prisma.driverVehicle.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
   ]);
@@ -92,9 +94,9 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     ojt: [],
     otherWorkers: [],
   };
-  for (const u of users) buckets.management.push({ kind: 'USER', id: u.id, name: u.name, detail: u.designation || '', longLeave: false });
+  for (const u of users) buckets.management.push({ kind: 'USER', id: u.id, name: u.name, eid: u.eid, detail: u.designation || '', longLeave: false });
   for (const w of workers) {
-    const person: RosterPerson = { kind: 'WORKER', id: w.id, name: w.name, detail: w.designation || '', longLeave: isOnLongLeave(w, day) };
+    const person: RosterPerson = { kind: 'WORKER', id: w.id, name: w.name, eid: w.eid, detail: w.designation || '', longLeave: isOnLongLeave(w, day) };
     // "MSW General" = workers whose designation is MSW itself.
     if (w.category === 'FOREIGN') buckets.foreign.push(person);
     else if (w.category === 'ASSISTANT') buckets.assistants.push(person);
@@ -109,6 +111,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       kind: 'DRIVER',
       id: d.id,
       name: d.driverName,
+      eid: d.eid,
       detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '),
       longLeave: false,
     });

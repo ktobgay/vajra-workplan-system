@@ -6,11 +6,13 @@ import { getAncestorIds } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 import { isOnLongLeave } from '@/lib/longLeave';
 import { ojtRatesFrom5h } from '@/lib/otWages';
+import { assignWorkerEid, cleanEid, duplicateEidError, ensureWorkerEids } from '@/lib/eid';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  await ensureWorkerEids();
   const { searchParams } = new URL(req.url);
   const activeOnly = searchParams.get('activeOnly') === '1';
   const orgNodeId = searchParams.get('orgNodeId');
@@ -86,7 +88,7 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category } = await req.json();
+  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category, eid } = await req.json();
   const num = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
   if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW' && category !== 'OJT' && category !== 'FOREIGN' && category !== 'ASSISTANT') {
@@ -100,9 +102,12 @@ export async function POST(req: Request) {
   }
 
   const count = await prisma.worker.count();
-  const row = await prisma.worker.create({
+  let row;
+  try {
+  row = await prisma.worker.create({
     data: {
       name,
+      eid: cleanEid(eid),
       nationality: nationality === 'FOREIGN_WORKER' ? 'FOREIGN_WORKER' : 'NATIONAL',
       designation,
       category: category || null,
@@ -113,5 +118,11 @@ export async function POST(req: Request) {
       order: count,
     },
   });
+  } catch (e) {
+    const msg = duplicateEidError(e);
+    if (msg) return NextResponse.json({ error: msg }, { status: 409 });
+    throw e;
+  }
+  if (!row.eid) row = { ...row, eid: await assignWorkerEid(row.id) };
   return NextResponse.json(row, { status: 201 });
 }

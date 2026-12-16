@@ -32,10 +32,10 @@ export async function POST(req: Request) {
 
   const person =
     parsed.kind === 'USER'
-      ? await prisma.user.findUnique({ where: { id: parsed.id }, select: { name: true, designation: true, active: true } }).then((u) => u && { name: u.name, detail: u.designation ?? '', active: u.active })
+      ? await prisma.user.findUnique({ where: { id: parsed.id }, select: { name: true, eid: true, designation: true, active: true } }).then((u) => u && { name: u.name, eid: u.eid, detail: u.designation ?? '', active: u.active })
       : parsed.kind === 'WORKER'
-        ? await prisma.worker.findUnique({ where: { id: parsed.id }, select: { name: true, designation: true, active: true } }).then((w) => w && { name: w.name, detail: w.designation, active: w.active })
-        : await prisma.driverVehicle.findUnique({ where: { id: parsed.id }, select: { driverName: true, vehicle: true, active: true } }).then((d) => d && { name: d.driverName, detail: d.vehicle ?? 'Driver', active: d.active });
+        ? await prisma.worker.findUnique({ where: { id: parsed.id }, select: { name: true, eid: true, designation: true, active: true } }).then((w) => w && { name: w.name, eid: w.eid, detail: w.designation, active: w.active })
+        : await prisma.driverVehicle.findUnique({ where: { id: parsed.id }, select: { driverName: true, eid: true, vehicle: true, active: true } }).then((d) => d && { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', active: d.active });
   if (!person) return NextResponse.json({ error: 'No one with this card was found — it may have been removed from Master Data.' }, { status: 404 });
   if (!person.active) return NextResponse.json({ error: `${person.name} is marked inactive in Master Data.` }, { status: 409 });
 
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     where: { date, [field]: parsed.id },
     include: { markedBy: { select: { name: true } } },
   });
-  const base = { name: person.name, detail: person.detail, kind: parsed.kind, date: now.date, time: now.time };
+  const base = { name: person.name, detail: [person.eid, person.detail].filter(Boolean).join(' · '), kind: parsed.kind, date: now.date, time: now.time };
   const label = (st: string) => STATUS_LABEL[st as DailyStatus] ?? st;
 
   if (!wanted) {

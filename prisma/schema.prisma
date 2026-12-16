@@ -52,6 +52,7 @@ model CustomPiuRole {
 model User {
   id              String         @id @default(cuid())
   name            String
+  eid             String?        @unique // employee ID, entered by hand
   designation     String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
   email           String         @unique
   passwordHash    String
@@ -485,6 +486,7 @@ enum DietPreference {
 model Worker {
   id             String            @id @default(cuid())
   name           String
+  eid            String?           @unique // employee ID: typed in for Technicians; generated for MSW / Foreign / Assistant / OJT (see src/lib/eid.ts)
   nationality    Nationality       @default(NATIONAL)
   designation    String // picked from this node's Manpower Types in the UI, stored as text
   // Regularized (Technician) vs. casual (MSW) — independent of designation/
@@ -525,6 +527,7 @@ model Worker {
 model DriverVehicle {
   id                 String   @id @default(cuid())
   driverName         String
+  eid                String?  @unique // employee ID, entered by hand
   vehicle            String?
   vehicleNumberPlate String?
   rate               Float? // fixed Nu./km or Nu./hr hire rate for this vehicle — pre-fills onto each Vehicle Engagement record, stays editable per entry since a rate can occasionally change
@@ -546,14 +549,14 @@ model DriverVehicle {
   order              Int      @default(0)
   createdAt          DateTime @default(now())
 
-  distributionGroups WorkDistributionGroup[]
-  groupDrivers       WorkDistributionGroupDriver[]
-  dayEntries         WorkDistributionDriverDay[]
-  engagementRecords  VehicleEngagementRecord[]
-  maintenanceRecords MaintenanceRecord[]
+  distributionGroups   WorkDistributionGroup[]
+  groupDrivers         WorkDistributionGroupDriver[]
+  dayEntries           WorkDistributionDriverDay[]
+  engagementRecords    VehicleEngagementRecord[]
+  maintenanceRecords   MaintenanceRecord[]
   distributionStatuses WorkDistributionVehicleStatus[]
-  requisitions       ManpowerRequisition[]
-  dailyAttendance    DailyAttendance[]
+  requisitions         ManpowerRequisition[]
+  dailyAttendance      DailyAttendance[]
 
   @@map("driver_vehicles")
 }

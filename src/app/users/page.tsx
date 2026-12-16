@@ -7,6 +7,7 @@ import { PIU_ROLE_OPTIONS, piuRoleLabel } from '@/lib/piuRoles';
 type User = {
   id: string;
   name: string;
+  eid: string | null;
   email: string;
   designation: string | null;
   systemRole: 'ADMIN' | 'DIRECTOR' | 'STAFF';
@@ -32,7 +33,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ name: '', email: '', password: '', designation: '', systemRole: 'STAFF' as User['systemRole'] });
+  const [form, setForm] = useState({ name: '', eid: '', email: '', password: '', designation: '', systemRole: 'STAFF' as User['systemRole'] });
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [customRoles, setCustomRoles] = useState<CustomPiuRole[]>([]);
@@ -118,7 +119,7 @@ export default function UsersPage() {
       setError(d.error || 'Failed to create user.');
       return;
     }
-    setForm({ name: '', email: '', password: '', designation: '', systemRole: 'STAFF' });
+    setForm({ name: '', eid: '', email: '', password: '', designation: '', systemRole: 'STAFF' });
     await load();
   }
 
@@ -147,6 +148,7 @@ export default function UsersPage() {
     id: string,
     data: {
       name: string;
+      eid: string;
       designation: string;
       systemRole: User['systemRole'];
       piuRole: string;
@@ -157,6 +159,7 @@ export default function UsersPage() {
     setError('');
     const body: Record<string, any> = {
       name: data.name,
+      eid: data.eid,
       designation: data.designation,
       systemRole: data.systemRole,
       // '' | built-in enum value | 'custom:<id>' — see piuSelectValue.
@@ -182,7 +185,7 @@ export default function UsersPage() {
   const filteredUsers = users.filter((u) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.eid || '').toLowerCase().includes(q);
   });
 
   return (
@@ -195,6 +198,10 @@ export default function UsersPage() {
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Name</label>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>EID</label>
+            <input value={form.eid} onChange={(e) => setForm({ ...form, eid: e.target.value })} placeholder="Employee ID" style={{ width: 120 }} />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Email (login)</label>
@@ -257,7 +264,7 @@ export default function UsersPage() {
         <label>Search</label>
         <input
           type="text"
-          placeholder="Search by name or email…"
+          placeholder="Search by name, EID or email…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -269,6 +276,7 @@ export default function UsersPage() {
           <thead>
             <tr>
               <th style={{ width: 64, whiteSpace: 'nowrap' }}>Sl. No.</th>
+              <th>EID</th>
               <th>Name</th>
               <th>Email</th>
               <th>Designation</th>
@@ -286,6 +294,7 @@ export default function UsersPage() {
               ) : (
                 <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
                   <td>{i + 1}</td>
+                  <td>{u.eid || '—'}</td>
                   <td>{u.name}</td>
                   <td>{u.email}</td>
                   <td>{u.designation || '—'}</td>
@@ -317,7 +326,7 @@ export default function UsersPage() {
             )}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+                <td colSpan={10} style={{ color: 'var(--text-muted)' }}>
                   {users.length === 0 ? 'None yet.' : 'No users match your search.'}
                 </td>
               </tr>
@@ -343,6 +352,7 @@ function EditRow({
   onCancel: () => void;
   onSave: (data: {
     name: string;
+    eid: string;
     designation: string;
     systemRole: User['systemRole'];
     piuRole: string;
@@ -351,6 +361,7 @@ function EditRow({
   }) => void;
 }) {
   const [name, setName] = useState(user.name);
+  const [eid, setEid] = useState(user.eid || '');
   const [designation, setDesignation] = useState(user.designation || '');
   const [systemRole, setSystemRole] = useState(user.systemRole);
   const [piuRole, setPiuRole] = useState(piuSelectValue(user));
@@ -360,6 +371,9 @@ function EditRow({
   return (
     <tr>
       <td>{slNo}</td>
+      <td>
+        <input value={eid} onChange={(e) => setEid(e.target.value)} placeholder="EID" style={{ width: 100 }} />
+      </td>
       <td>
         <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
       </td>
@@ -412,7 +426,7 @@ function EditRow({
         <button
           className="btn btn-primary"
           style={{ padding: '6px 10px' }}
-          onClick={() => onSave({ name, designation, systemRole, piuRole, salaryPerDay, password })}
+          onClick={() => onSave({ name, eid, designation, systemRole, piuRole, salaryPerDay, password })}
         >
           Save
         </button>

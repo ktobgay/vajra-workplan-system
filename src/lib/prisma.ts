@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { cookies } from 'next/headers';
 import { DEFAULT_SITE, SITE_COOKIE, normalizeSite, siteDatabaseUrl } from '@/lib/sites';
 
@@ -21,8 +22,18 @@ export function prismaFor(site: string): PrismaClient {
   return client;
 }
 
+const siteOverride = new AsyncLocalStorage<string>();
+
+/**
+ * Runs `fn` against one site's database whatever the cookie says — for the
+ * pages used without signing in, where the scanned QR says which site it is.
+ */
+export const runWithSite = <T>(site: string, fn: () => Promise<T>): Promise<T> => siteOverride.run(normalizeSite(site), fn);
+
 /** The site the current request is for (from the cookie set at login). */
 export function currentSite(): string {
+  const forced = siteOverride.getStore();
+  if (forced) return forced;
   try {
     return normalizeSite(cookies().get(SITE_COOKIE)?.value);
   } catch (e: any) {

@@ -46,7 +46,17 @@ export async function unavailableForDate(date: Date) {
 // ---------------------------------------------------------------------------
 export type AttendanceKind = 'USER' | 'WORKER' | 'DRIVER';
 export type SectionKey = 'management' | 'technicians' | 'drivers' | 'mswGeneral' | 'msw' | 'assistants' | 'foreign' | 'ojt' | 'otherWorkers';
-export type RosterPerson = { kind: AttendanceKind; id: string; name: string; eid: string | null; detail: string; longLeave: boolean };
+export type RosterPerson = {
+  kind: AttendanceKind;
+  id: string;
+  name: string;
+  eid: string | null;
+  detail: string;
+  department: string;
+  bloodGroup: string | null;
+  emergencyContact: string | null;
+  longLeave: boolean;
+};
 export type RosterSection = { key: SectionKey; title: string; kind: AttendanceKind; people: RosterPerson[] };
 
 const SECTION_TITLES: Record<SectionKey, string> = {
@@ -78,9 +88,29 @@ function groupByDetail(people: RosterPerson[]): RosterPerson[] {
 export async function attendanceRoster(day: Date = new Date()): Promise<RosterSection[]> {
   await ensureWorkerEids();
   const [users, workers, drivers] = await Promise.all([
-    prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, eid: true, designation: true } }),
-    prisma.worker.findMany({ where: { active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }] }),
-    prisma.driverVehicle.findMany({ where: { active: true }, orderBy: { order: 'asc' } }),
+    prisma.user.findMany({
+      where: { active: true },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        eid: true,
+        designation: true,
+        bloodGroup: true,
+        emergencyContact: true,
+        headOf: { select: { orgNode: { select: { name: true } } }, take: 1 },
+      },
+    }),
+    prisma.worker.findMany({
+      where: { active: true },
+      orderBy: [{ order: 'asc' }, { name: 'asc' }],
+      include: { orgNode: { select: { name: true } } },
+    }),
+    prisma.driverVehicle.findMany({
+      where: { active: true },
+      orderBy: { order: 'asc' },
+      include: { orgNode: { select: { name: true } } },
+    }),
   ]);
 
   const buckets: Record<SectionKey, RosterPerson[]> = {
@@ -94,17 +124,47 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
     ojt: [],
     otherWorkers: [],
   };
-  for (const u of users) buckets.management.push({ kind: 'USER', id: u.id, name: u.name, eid: u.eid, detail: u.designation || '', longLeave: false });
+  for (const u of users) {
+    buckets.management.push({
+      kind: 'USER',
+      id: u.id,
+      name: u.name,
+      eid: u.eid,
+      detail: u.designation || '',
+      department: u.headOf?.[0]?.orgNode?.name || 'Management',
+      bloodGroup: u.bloodGroup ?? null,
+      emergencyContact: u.emergencyContact ?? null,
+      longLeave: false,
+    });
+  }
   for (const w of workers) {
-    const person: RosterPerson = { kind: 'WORKER', id: w.id, name: w.name, eid: w.eid, detail: w.designation || '', longLeave: isOnLongLeave(w, day) };
     // "MSW General" = workers whose designation is MSW itself.
-    if (w.category === 'FOREIGN') buckets.foreign.push(person);
-    else if (w.category === 'ASSISTANT') buckets.assistants.push(person);
-    else if (w.designation.trim().toLowerCase() === 'msw') buckets.mswGeneral.push(person);
-    else if (w.category === 'TECHNICIAN') buckets.technicians.push(person);
-    else if (w.category === 'MSW') buckets.msw.push(person);
-    else if (w.category === 'OJT') buckets.ojt.push(person);
-    else buckets.otherWorkers.push(person);
+    const secKey: SectionKey =
+      w.category === 'FOREIGN'
+        ? 'foreign'
+        : w.category === 'ASSISTANT'
+          ? 'assistants'
+          : w.designation.trim().toLowerCase() === 'msw'
+            ? 'mswGeneral'
+            : w.category === 'TECHNICIAN'
+              ? 'technicians'
+              : w.category === 'MSW'
+                ? 'msw'
+                : w.category === 'OJT'
+                  ? 'ojt'
+                  : 'otherWorkers';
+    const person: RosterPerson = {
+      kind: 'WORKER',
+      id: w.id,
+      name: w.name,
+      eid: w.eid,
+      detail: w.designation || '',
+      department: w.orgNode?.name || SECTION_TITLES[secKey],
+      bloodGroup: w.bloodGroup ?? null,
+      emergencyContact: w.emergencyContact ?? null,
+      longLeave: isOnLongLeave(w, day),
+    };
+    buckets[secKey].push(person);
   }
   for (const d of drivers) {
     buckets.drivers.push({
@@ -113,6 +173,9 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       name: d.driverName,
       eid: d.eid,
       detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '),
+      department: d.orgNode?.name || SECTION_TITLES.drivers,
+      bloodGroup: d.bloodGroup ?? null,
+      emergencyContact: d.emergencyContact ?? null,
       longLeave: false,
     });
   }

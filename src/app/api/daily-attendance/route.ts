@@ -29,6 +29,10 @@ export async function GET(req: Request) {
     }),
   ]);
 
+  // Card details (blood group, emergency contact) are only for those who print cards.
+  const role = (session.user as any).role;
+  const canCards = role === 'ADMIN' || role === 'DIRECTOR';
+
   return NextResponse.json({
     date: dateStr,
     canMark: true, // anyone signed in — every change is logged below
@@ -39,6 +43,8 @@ export async function GET(req: Request) {
         const row = rows.get(subjectKey(p.kind, p.id))?.get(dateStr!);
         return {
           ...p,
+          bloodGroup: canCards ? p.bloodGroup : null,
+          emergencyContact: canCards ? p.emergencyContact : null,
           status: row?.status ?? null,
           markedBy: row?.markedBy.name ?? null,
           markedAt: row?.updatedAt ?? null,

@@ -70,6 +70,8 @@ model User {
   signatureUrl    String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
   active            Boolean        @default(true)
   canBypassGeofence Boolean        @default(false)
+  bloodGroup        String?
+  emergencyContact  String?
   createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
@@ -93,6 +95,10 @@ model User {
   createdMaintenanceRecords       MaintenanceRecord[]
   createdManpowerRequisitions     ManpowerRequisition[]
   workerReservations              WorkerReservation[]          @relation("ReservationRequestedBy")
+  leaveApplications               LeaveApplication[]           @relation("LeaveApplicantUser")
+  leaveSubmitted                  LeaveApplication[]           @relation("LeaveSubmittedBy")
+  leaveSupervised                 LeaveApplication[]           @relation("LeaveSupervisor")
+  leaveFinalized                  LeaveApplication[]           @relation("LeaveFinalBy")
 
   @@map("users")
 }
@@ -510,8 +516,10 @@ model Worker {
   otNormalWage   Float?
   otOddWage      Float?
   // Muster Roll payment details
-  accountNumber  String?
-  cidNumber      String?
+  accountNumber    String?
+  cidNumber        String?
+  bloodGroup       String?
+  emergencyContact String?
   tpn            String?
   orgNodeId      String?
   orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
@@ -546,6 +554,8 @@ model DriverVehicle {
   accountNumber      String?
   cidNumber          String?
   tpn                String?
+  bloodGroup         String?
+  emergencyContact   String?
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)
@@ -1189,3 +1199,71 @@ model MusterRoll {
   @@unique([month, category])
   @@map("muster_rolls")
 }
+
+// Digital Leave Form mirroring VAJRA INFRATECH PTE. LTD. (VIPL_VCSC-2_FSS_FRM_LeaveForm)
+model LeaveApplication {
+  id                  String    @id @default(cuid())
+  subjectKind         String // USER | WORKER | DRIVER
+  userId              String?
+  user                User?     @relation("LeaveApplicantUser", fields: [userId], references: [id], onDelete: SetNull)
+  workerId            String?
+  driverVehicleId     String?
+  applicantName       String
+  applicantDetail     String    @default("")
+  applicantContact    String    @default("")
+  department          String    @default("")
+
+  leaveType           String // DAY_LEAVE | LONG_LEAVE | LEAVE_WITHOUT_PAY
+  fromDate            DateTime  @db.Date
+  toDate              DateTime  @db.Date
+  totalDays           Int
+  reason              String
+
+  // Optional partial approval (e.g., requested 10 days, approved 7 days)
+  approvedFromDate    DateTime? @db.Date
+  approvedToDate      DateTime? @db.Date
+  approvedDays        Int?
+
+  // Applicant or Colleague (when ill) signature + submitter (HR/Self)
+  applicantSignature  String? // Base64 PNG data URL from touch/mouse canvas
+  filledByColleague   Boolean   @default(false)
+  colleagueName       String?
+  colleagueContact    String?
+  submittedById       String?
+  submittedBy         User?     @relation("LeaveSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+
+  // Step 1: Dedicated Supervisor / Department Head review
+  supervisorId        String?
+  supervisor          User?     @relation("LeaveSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisorName      String    @default("")
+  supervisorDetail    String    @default("")
+  supervisorContact   String    @default("")
+  supervisorStatus    String    @default("PENDING") // PENDING | RECOMMENDED | PARTIALLY_RECOMMENDED | NOT_RECOMMENDED
+  supervisorNote      String?
+  supervisorActionAt  DateTime?
+
+  // Step 2: Final GM / HRAD approval
+  finalStatus         String    @default("PENDING") // PENDING | APPROVED | NOT_APPROVED
+  finalById           String?
+  finalBy             User?     @relation("LeaveFinalBy", fields: [finalById], references: [id], onDelete: SetNull)
+  finalJustification  String?
+  finalActionAt       DateTime?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([finalStatus, supervisorStatus])
+  @@index([userId])
+  @@index([workerId])
+  @@index([driverVehicleId])
+  @@map("leave_applications")
+}
+
+model LeaveSignSession {
+  token     String   @id
+  signature String?
+  createdAt DateTime @default(now())
+
+  @@map("leave_sign_sessions")
+}
+

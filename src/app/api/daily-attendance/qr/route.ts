@@ -33,8 +33,38 @@ export async function GET(req: Request) {
   const proto = req.headers.get('x-forwarded-proto') || url.protocol.replace(':', '');
   const origin = host ? `${proto}://${host}` : process.env.NEXTAUTH_URL || url.origin;
   const qrFor = (kind: AttendanceKind, id: string) => attendanceQrUrl(origin, site, kind, id);
-  const render = async (text: string) =>
-    format === 'svg' ? Buffer.from(await QRCode.toString(text, { ...QR_OPTS, type: 'svg' })) : await QRCode.toBuffer(text, { ...QR_OPTS, width: 1000 });
+  const escXml = (s: string) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  /** SVG downloads are a labelled card; PNGs stay the plain code. */
+  const renderLabeledSvg = async (text: string, personName: string, detail: string, department: string, eid: string | null) => {
+    const rawSvg = await QRCode.toString(text, { ...QR_OPTS, type: 'svg' });
+    // Extract inner SVG content & viewBox from qrcode's SVG output
+    const vbMatch = rawSvg.match(/viewBox="([^"]+)"/);
+    const viewBox = vbMatch ? vbMatch[1] : '0 0 41 41';
+    const inner = rawSvg.replace(/^[\s\S]*?<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
+    const sub = [eid ? `EID: ${eid}` : '', detail || 'Staff / Worker', department ? `Dept: ${department}` : ''].filter(Boolean).join(' · ');
+    const card = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 420" width="680" height="840">
+  <rect width="340" height="420" rx="16" fill="#ffffff" stroke="#d5d9d4" stroke-width="2"/>
+  <rect x="0" y="0" width="340" height="44" rx="16" fill="#1b3a24"/>
+  <rect x="0" y="28" width="340" height="16" fill="#1b3a24"/>
+  <text x="170" y="28" text-anchor="middle" fill="#ffffff" font-family="Arial, sans-serif" font-size="13" font-weight="bold" letter-spacing="1">VAJRA ATTENDANCE ID</text>
+  <svg x="35" y="58" width="270" height="270" viewBox="${escXml(viewBox)}">${inner}</svg>
+  <line x1="24" y1="340" x2="316" y2="340" stroke="#e5e7eb" stroke-width="1.5"/>
+  <text x="170" y="368" text-anchor="middle" fill="#111827" font-family="Arial, sans-serif" font-size="18" font-weight="bold">${escXml(personName)}</text>
+  <text x="170" y="393" text-anchor="middle" fill="#4b5563" font-family="Arial, sans-serif" font-size="12.5">${escXml(sub)}</text>
+</svg>`;
+    return Buffer.from(card, 'utf-8');
+  };
+
+  const render = async (text: string, personName = '', detail = '', department = '', eid: string | null = null) =>
+    format === 'svg'
+      ? renderLabeledSvg(text, personName, detail, department, eid)
+      : await QRCode.toBuffer(text, { ...QR_OPTS, width: 1000 });
   const contentType = format === 'svg' ? 'image/svg+xml' : 'image/png';
 
   const sections = await attendanceRoster();
@@ -45,7 +75,7 @@ export async function GET(req: Request) {
     const person = sections.flatMap((s) => s.people).find((p) => p.kind === kind && p.id === id);
     if (!person) return NextResponse.json({ error: 'Not found on the attendance roster.' }, { status: 404 });
     const file = `${safe(person.name)}${person.detail ? ` - ${safe(person.detail)}` : ''} QR.${format}`;
-    return new NextResponse((await render(qrFor(kind, id))) as unknown as ArrayBuffer, {
+    return new NextResponse((await render(qrFor(kind, id), person.name, person.detail, person.department, person.eid)) as unknown as ArrayBuffer, {
       headers: { 'Content-Type': contentType, 'Content-Disposition': `attachment; filename="${encodeURIComponent(file)}"; filename*=UTF-8''${encodeURIComponent(file)}` },
     });
   }
@@ -64,7 +94,7 @@ export async function GET(req: Request) {
       // Two people with the same name and designation still get a file each.
       for (let n = 2; used.has(name.toLowerCase()); n++) name = `${safe(p.name)} (${n})`;
       used.add(name.toLowerCase());
-      folder.file(`${name}.${format}`, await render(qrFor(p.kind, p.id)));
+      folder.file(`${name}.${format}`, await render(qrFor(p.kind, p.id), p.name, p.detail, p.department, p.eid));
       count++;
     }
   }

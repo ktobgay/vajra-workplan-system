@@ -161,6 +161,26 @@ function useNavAccess() {
       .catch(() => {});
   }, [session?.user, isAdmin]);
 
+  const [leaveAlerts, setLeaveAlerts] = useState<{ total: number; title: string } | null>(null);
+  useEffect(() => {
+    if (!session?.user) return;
+    const loadLeave = () =>
+      fetch('/api/daily-attendance/leave?alerts=1')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          const parts = [
+            d.supPending ? `${d.supPending} awaiting supervisor` : '',
+            d.finalPending ? `${d.finalPending} awaiting GM/HRAD approval` : '',
+          ].filter(Boolean);
+          setLeaveAlerts({ total: d.pendingForMe ?? 0, title: parts.join(' · ') });
+        })
+        .catch(() => {});
+    loadLeave();
+    const t = setInterval(loadLeave, 30 * 1000);
+    return () => clearInterval(t);
+  }, [session?.user]);
+
   const operations: NavItem[] = [];
   if (isAdminOrDirector || isHead) {
     operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
@@ -172,7 +192,7 @@ function useNavAccess() {
   if (canMusterRoll) operations.push({ href: '/muster-roll', label: 'Muster Roll', icon: ScrollText });
   if (!isAdmin && (isRealStoreHead || isRealMechanicalHead)) operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
-  return { session, isAdmin, operations, siteName };
+  return { session, isAdmin, operations, siteName, leaveAlerts };
 }
 
 function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate: () => void }) {
@@ -231,7 +251,7 @@ function todayLabel() {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { session, isAdmin, operations, siteName } = useNavAccess();
+  const { session, isAdmin, operations, siteName, leaveAlerts } = useNavAccess();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [today, setToday] = useState('');
@@ -249,7 +269,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (signedInSite) document.documentElement.dataset.logo = siteLogoTone(signedInSite);
   }, [signedInSite]);
 
-  if (pathname === '/login') return <main className="main main-bare">{children}</main>;
+  if (pathname === '/login' || pathname.startsWith('/daily-attendance/leave/sign') || pathname.startsWith('/apply-leave'))
+    return <main className="main main-bare">{children}</main>;
 
   const toggleCollapsed = () => {
     setCollapsed((c) => {
@@ -287,9 +308,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="sidebar-nav">
           <div className="side-section">Daily work</div>
-          {DAILY_NAV.map((item) => (
-            <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />
-          ))}
+          {DAILY_NAV.map((item) => {
+            const enriched =
+              item.href === '/daily-attendance' && leaveAlerts?.total
+                ? { ...item, badge: leaveAlerts.total, badgeTitle: leaveAlerts.title }
+                : item;
+            return <NavLink key={item.href} item={enriched} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />;
+          })}
           {operations.length > 0 && (
             <>
               <div className="side-section">Operations</div>

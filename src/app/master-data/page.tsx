@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { DateField, MonthField } from '@/components/DateField';
+import EmployeeSheetSync from '@/components/EmployeeSheetSync';
+import { SHEET_SITE } from '@/lib/employeeSheet';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { ojtRatePer5h } from '@/lib/otWages';
@@ -75,6 +77,7 @@ const TABS = [
   { key: 'tools', label: 'Store & Procurement', adminOnly: false },
   { key: 'projects', label: 'Projects & Topics', adminOnly: false },
   { key: 'sod', label: 'SOD Rotation', adminOnly: true },
+  { key: 'sheet', label: 'Employee Sheet', adminOnly: true },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -235,6 +238,7 @@ export default function MasterDataPage() {
           if (isLimitedHead) return limitedTabs.includes(t.key);
           if (t.key === 'projects') return canManageProjTopics;
           if (t.key === 'tools') return canManageStoreProcurement;
+          if (t.key === 'sheet' && (session?.user as any)?.site !== SHEET_SITE) return false;
           return !t.adminOnly || isAdminOrDirector;
         }).map((t) => (
           <button
@@ -261,6 +265,7 @@ export default function MasterDataPage() {
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
+      {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}
     </div>
   );
 }

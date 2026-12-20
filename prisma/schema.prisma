@@ -72,6 +72,7 @@ model User {
   canBypassGeofence Boolean        @default(false)
   bloodGroup        String?
   emergencyContact  String?
+  phone            String?
   createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
@@ -520,6 +521,7 @@ model Worker {
   cidNumber        String?
   bloodGroup       String?
   emergencyContact String?
+  phone            String?
   tpn            String?
   orgNodeId      String?
   orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
@@ -556,6 +558,7 @@ model DriverVehicle {
   tpn                String?
   bloodGroup         String?
   emergencyContact   String?
+  phone            String?
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)

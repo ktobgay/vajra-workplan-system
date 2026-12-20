@@ -37,7 +37,7 @@ export const leaveSubjectWhere = (kind: AttendanceKind, id: string) =>
 /** One active person, with their unit and the head(s) in charge of them. */
 export async function leavePerson(kind: AttendanceKind, id: string) {
   const units = await loadUnits();
-  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string }) => ({
+  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string; phone: string | null }) => ({
     kind,
     id,
     ...p,
@@ -45,15 +45,15 @@ export async function leavePerson(kind: AttendanceKind, id: string) {
     headIds: units.headsFor(subject),
   });
   if (kind === 'USER') {
-    const u = await prisma.user.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true } });
-    return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '' }) : null;
+    const u = await prisma.user.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, phone: true } });
+    return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '', phone: u.phone }) : null;
   }
   if (kind === 'WORKER') {
-    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true } });
-    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation }) : null;
+    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true, phone: true } });
+    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation, phone: w.phone }) : null;
   }
-  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true } });
-  return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver' }) : null;
+  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true, phone: true } });
+  return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', phone: d.phone }) : null;
 }
 
 /**
@@ -116,7 +116,7 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any) {
       ...leaveSubjectWhere(kind, id),
       applicantName: person.name,
       applicantDetail: person.detail,
-      applicantContact: text(body?.applicantContact, 60),
+      applicantContact: text(body?.applicantContact, 60) || (person.phone ?? ''),
       department: person.department,
       leaveType,
       fromDate,

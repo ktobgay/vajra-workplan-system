@@ -1,0 +1,201 @@
+/**
+ * Compares the HR "Employees" Google Sheet with the people in this system.
+ * Pure — the sheet is fetched and changes are saved in /api/employee-sync.
+ * The sheet is only ever read; nothing is written back to it.
+ */
+export const SHEET_SITE = 'vcsc2'; // the people in the sheet are this site's
+
+export type SheetEmployee = {
+  id: string;
+  name: string;
+  designation: string;
+  type: string;
+  status: string;
+  cid: string;
+  tpn: string;
+  bloodGroup: string;
+  mobile: string;
+};
+export type SyncField = 'bloodGroup' | 'cidNumber' | 'tpn' | 'phone';
+export type SyncKind = 'USER' | 'WORKER' | 'DRIVER';
+export type SystemPerson = {
+  kind: SyncKind;
+  id: string;
+  name: string;
+  eid: string | null;
+  detail: string;
+  active: boolean;
+  bloodGroup: string | null;
+  cidNumber: string | null;
+  tpn: string | null;
+  phone: string | null;
+};
+/** `from` null = blank in the system. `warning` = look twice before accepting. */
+export type SyncChange = { field: SyncField; from: string | null; to: string; warning?: string };
+export type SyncMatch = {
+  by: 'cid' | 'name' | 'similar';
+  sheet: { id: string; name: string; designation: string; type: string };
+  person: { kind: SyncKind; id: string; name: string; eid: string | null; detail: string };
+  changes: SyncChange[];
+};
+type Brief = { id: string; name: string; detail: string; note?: string };
+export type SyncReport = {
+  total: number;
+  matched: number;
+  matches: SyncMatch[];
+  onlyInSheet: Brief[];
+  onlyInSystem: Brief[];
+  maybeLeft: Brief[];
+  inactiveHere: Brief[];
+  sheetProblems: Brief[];
+};
+
+/** Office users' CID and TPN aren't kept in this system. */
+export const FIELDS_FOR: Record<SyncKind, SyncField[]> = {
+  USER: ['bloodGroup', 'phone'],
+  WORKER: ['bloodGroup', 'cidNumber', 'tpn', 'phone'],
+  DRIVER: ['bloodGroup', 'cidNumber', 'tpn', 'phone'],
+};
+
+export const tidy = (v: unknown) => {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return /^(-+|—|n\/?a|nil|none|null)$/i.test(s) ? '' : s;
+};
+/** For comparing: ignores case, spaces and punctuation. */
+const key = (v: unknown) => tidy(v).toLowerCase().replace(/[^\p{L}\p{N}+-]/gu, '');
+const nameKey = (v: string) => tidy(v).toLowerCase().replace(/[^\p{L}]/gu, '');
+
+/** The value as it would be saved, or '' when the sheet has nothing usable. */
+export function cleanValue(field: SyncField, raw: unknown): string {
+  const s = tidy(raw);
+  if (field === 'bloodGroup') {
+    const b = s.toUpperCase().replace(/\s/g, '');
+    return /^(A|B|AB|O)[+-]$/.test(b) ? b : '';
+  }
+  if (field === 'tpn') return s.toUpperCase().replace(/\s/g, '').slice(0, 40);
+  if (field === 'phone') return s.replace(/\D/g, '').length >= 6 ? s.slice(0, 40) : '';
+  return s.slice(0, 40);
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+/** Items sharing a key; items without one are left out. */
+function groupBy<T>(items: T[], by: (t: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const it of items) {
+    const k = by(it);
+    if (k) m.set(k, [...(m.get(k) ?? []), it]);
+  }
+  return m;
+}
+
+const isActive = (e: SheetEmployee) => !/inactive|left|resigned|terminated/i.test(e.status);
+
+export function compareSheet(sheet: SheetEmployee[], people: SystemPerson[]): SyncReport {
+  const rows = sheet.filter((e) => nameKey(e.name));
+  const brief = (e: SheetEmployee, note?: string): Brief => ({
+    id: e.id,
+    name: tidy(e.name),
+    detail: [tidy(e.designation), tidy(e.type)].filter(Boolean).join(' · '),
+    note,
+  });
+  const briefPerson = (p: SystemPerson): Brief => ({ id: p.eid || '—', name: p.name, detail: p.detail });
+
+  const pairs: { e: SheetEmployee; p: SystemPerson; by: SyncMatch['by'] }[] = [];
+  const doneRows = new Set<SheetEmployee>();
+  const donePeople = new Set<SystemPerson>();
+  const pair = (e: SheetEmployee, p: SystemPerson, by: SyncMatch['by']) => {
+    pairs.push({ e, p, by });
+    doneRows.add(e);
+    donePeople.add(p);
+  };
+
+  // Two rows with one CID can't both be right, so neither is used until the sheet is fixed.
+  const sheetProblems: Brief[] = [];
+  const problemCids = new Set<string>();
+  const rowsByCid = groupBy(rows, (e) => key(e.cid));
+  for (const [cid, same] of rowsByCid) {
+    if (same.length < 2) continue;
+    problemCids.add(cid);
+    for (const e of same) {
+      const others = same.filter((x) => x !== e).map((x) => `${tidy(x.name)} (${x.id})`);
+      sheetProblems.push(brief(e, `Same CID / work permit number as ${others.join(', ')}`));
+      doneRows.add(e);
+    }
+  }
+
+  // 1. The same CID / work permit number, held by one person on each side.
+  const peopleByCid = groupBy(people, (p) => key(p.cidNumber));
+  for (const [cid, [e, ...more]] of rowsByCid) {
+    const found = peopleByCid.get(cid) ?? [];
+    if (more.length === 0 && found.length === 1) pair(e, found[0], 'cid');
+  }
+
+  // 2. The same name, then 3. a nearly identical one — only with exactly one candidate each way.
+  const leftRows = () => rows.filter((e) => !doneRows.has(e));
+  const leftPeople = () => people.filter((p) => !donePeople.has(p));
+  const peopleByName = groupBy(leftPeople(), (p) => nameKey(p.name));
+  for (const [name, [e, ...more]] of groupBy(leftRows(), (x) => nameKey(x.name))) {
+    const found = peopleByName.get(name) ?? [];
+    if (more.length === 0 && found.length === 1) pair(e, found[0], 'name');
+  }
+  const close = (a: string, b: string) =>
+    Math.min(a.length, b.length) >= 8 && Math.abs(a.length - b.length) <= 2 && a !== b && editDistance(a, b) <= 2;
+  const restRows = leftRows();
+  const restPeople = leftPeople();
+  for (const e of restRows) {
+    const found = restPeople.filter((p) => close(nameKey(e.name), nameKey(p.name)));
+    if (found.length !== 1) continue;
+    const back = restRows.filter((x) => close(nameKey(x.name), nameKey(found[0].name)));
+    if (back.length === 1) pair(e, found[0], 'similar');
+  }
+
+  const rowsByTpn = groupBy(rows, (e) => cleanValue('tpn', e.tpn));
+  const matches: SyncMatch[] = [];
+  for (const { e, p, by } of pairs) {
+    if (!p.active) continue;
+    const inSheet: Record<SyncField, string> = { bloodGroup: e.bloodGroup, cidNumber: e.cid, tpn: e.tpn, phone: e.mobile };
+    const changes: SyncChange[] = [];
+    for (const field of FIELDS_FOR[p.kind]) {
+      const to = cleanValue(field, inSheet[field]);
+      const from = tidy(p[field]) || null;
+      if (!to || key(to) === key(from)) continue;
+      let warning: string | undefined;
+      if (field === 'cidNumber' && /^\d+$/.test(to) && to.length < 11) warning = `only ${to.length} digits`;
+      if (field === 'cidNumber' && from && by !== 'cid') warning = 'the CIDs differ, so this may be another person';
+      if (field === 'tpn' && (rowsByTpn.get(to)?.length ?? 0) > 1) warning = 'used for more than one person in the sheet';
+      changes.push({ field, from, to, ...(warning ? { warning } : {}) });
+    }
+    if (changes.length === 0) continue;
+    matches.push({
+      by,
+      sheet: { id: e.id, name: tidy(e.name), designation: tidy(e.designation), type: tidy(e.type) },
+      person: { kind: p.kind, id: p.id, name: p.name, eid: p.eid, detail: p.detail },
+      changes,
+    });
+  }
+
+  const namesakes = groupBy(people, (p) => nameKey(p.name));
+  return {
+    total: rows.length,
+    matched: pairs.length,
+    matches,
+    onlyInSheet: leftRows()
+      .filter(isActive)
+      .map((e) => brief(e, namesakes.has(nameKey(e.name)) ? 'This name is in the system, but it can’t be matched for certain' : undefined)),
+    onlyInSystem: leftPeople()
+      .filter((p) => p.active && !problemCids.has(key(p.cidNumber)))
+      .map(briefPerson),
+    maybeLeft: pairs.filter(({ e, p }) => p.active && !isActive(e)).map(({ p }) => briefPerson(p)),
+    inactiveHere: pairs.filter(({ e, p }) => !p.active && isActive(e)).map(({ p }) => briefPerson(p)),
+    sheetProblems,
+  };
+}

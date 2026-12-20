@@ -20,10 +20,10 @@ export async function GET(req: Request) {
   const where: any = {};
   if (activeOnly) where.active = true;
 
-  const rows = await prisma.driverVehicle.findMany({
-    where,
-    orderBy: { order: 'asc' },
-  });
+  // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
+  const role = (session.user as any).role;
+  const hide = role === 'ADMIN' || role === 'DIRECTOR' ? {} : { phone: null, bloodGroup: null };
+  const rows = (await prisma.driverVehicle.findMany({ where, orderBy: { order: 'asc' } })).map((r) => ({ ...r, ...hide }));
   const date = parseAttendanceDate(searchParams.get('date'));
   if (date) {
     const { driverIds } = await unavailableForDate(date);

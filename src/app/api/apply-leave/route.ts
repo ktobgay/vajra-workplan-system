@@ -40,9 +40,10 @@ export async function GET(req: NextRequest) {
         include: { supervisor: { select: { name: true } } },
       }),
     ]);
-    const { headIds, ...shown } = person;
+    // This page needs no login, so it only says that a number is on file, never the number.
+    const { headIds, phone, ...shown } = person;
     return NextResponse.json({
-      person: shown,
+      person: { ...shown, hasPhone: !!phone },
       supervisors,
       leaves: leaves.map((lv) => ({
         id: lv.id,

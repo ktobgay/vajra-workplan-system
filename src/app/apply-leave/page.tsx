@@ -13,6 +13,7 @@ type PersonInfo = {
   name: string;
   detail: string;
   department: string;
+  hasPhone?: boolean;
   eid: string | null;
 };
 type SupOpt = { id: string; name: string; designation: string; departments: string[] };
@@ -429,7 +430,7 @@ export default function SelfApplyLeavePage() {
 
             <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
               Phone / Contact No.
-              <input type="text" placeholder="17xxxxxx" value={contact} onChange={(e) => setContact(e.target.value)} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }} />
+              <input type="text" placeholder={person.hasPhone ? 'Leave blank to use your number on file' : '17xxxxxx'} value={contact} onChange={(e) => setContact(e.target.value)} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }} />
             </label>
 
             {supervisors.length === 1 ? (

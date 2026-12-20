@@ -47,8 +47,12 @@ export async function GET(req: Request) {
   // "until further notice" flag or a long-leave date range covering the day.
   // onLongLeaveSet is the stored flag itself, for editing in Master Data.
   const leaveDay = date ?? new Date();
+  // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
+  const role = (session.user as any).role;
+  const hide = role === 'ADMIN' || role === 'DIRECTOR' ? {} : { phone: null, bloodGroup: null };
   const withLeave = <T extends { onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
     ...r,
+    ...hide,
     onLongLeaveSet: r.onLongLeave,
     onLongLeave: isOnLongLeave(r, leaveDay),
   });

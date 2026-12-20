@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import QRCode from 'qrcode';
 import { CalendarDays, Printer, QrCode } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import { attendanceQrUrl } from '@/lib/attendanceQr';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
 
@@ -25,7 +27,7 @@ type Person = {
 };
 type Section = { key: string; title: string; kind: Kind; people: Person[] };
 type LogRow = { id: string; kind: Kind; name: string; from: Status | null; to: Status | null; by: string; at: string };
-type Data = { canMark: boolean; sods: string[]; sections: Section[]; history: LogRow[] };
+type Data = { site: string; canMark: boolean; sods: string[]; sections: Section[]; history: LogRow[] };
 
 const OPTIONS: { value: Status; label: string; fg: string; bg: string }[] = [
   { value: 'PRESENT', label: 'Present', fg: '#1b5e20', bg: '#d7edd8' },
@@ -38,6 +40,9 @@ const CODE: Record<Status, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: '
 const look = (s: Status | null) => (s ? OPTIONS.find((o) => o.value === s) ?? null : null);
 const statusLabel = (s: Status | null) => look(s)?.label ?? 'blank';
 const fmtTime = (s: string) => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
+
+const DEFAULT_EMERGENCY = '17445083 (HRO)';
+const CARDS_PER_SHEET = 6;
 
 export default function DailyAttendancePage() {
   const [date, setDate] = useState(toLocalISODate(new Date()));
@@ -59,16 +64,14 @@ export default function DailyAttendancePage() {
   const [exportMonth, setExportMonth] = useState(toLocalISODate(new Date()).slice(0, 7));
   const [qrPerson, setQrPerson] = useState<Person | null>(null);
   const [cardBloodGroup, setCardBloodGroup] = useState('');
-  const [cardEmergencyContact, setCardEmergencyContact] = useState('17445083 (HRO)');
+  const [cardEmergencyContact, setCardEmergencyContact] = useState(DEFAULT_EMERGENCY);
   const [chipFilter, setChipFilter] = useState<'ALL' | Status | 'BLANK' | null>(null);
   const [chipSearch, setChipSearch] = useState('');
   const [showBulkPrint, setShowBulkPrint] = useState(false);
   const [bulkSelected, setBulkSelected] = useState<Record<string, boolean>>({});
   const [bulkSearch, setBulkSearch] = useState('');
   const [bulkSection, setBulkSection] = useState('all');
-  const [bulkMode, setBulkMode] = useState<'pair' | 'front' | 'back'>('pair');
   const [bulkPrinting, setBulkPrinting] = useState(false);
-  const [bulkLimitMsg, setBulkLimitMsg] = useState('');
   const [expFrom, setExpFrom] = useState(toLocalISODate(new Date()));
   const [expTo, setExpTo] = useState(toLocalISODate(new Date()));
   const [expSection, setExpSection] = useState('all');
@@ -97,7 +100,7 @@ export default function DailyAttendancePage() {
 
   function openQrModal(p: Person) {
     setCardBloodGroup(p.bloodGroup ?? '');
-    setCardEmergencyContact(p.emergencyContact ?? '17445083 (HRO)');
+    setCardEmergencyContact(p.emergencyContact ?? DEFAULT_EMERGENCY);
     setQrPerson(p);
   }
 
@@ -122,18 +125,6 @@ export default function DailyAttendancePage() {
     }
   }
 
-  async function toDataUrl(url: string): Promise<string> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to load ${url}`);
-    const blob = await res.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result || ''));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-
   const escHtml = (s: string) =>
     String(s ?? '')
       .replace(/&/g, '&amp;')
@@ -141,72 +132,58 @@ export default function DailyAttendancePage() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
 
-  async function openA4CardSheet(
-    cards: Array<{ person: Person; bloodGroup: string; emergencyContact: string }>,
-    mode: 'pair' | 'front' | 'back',
-    title: string
-  ) {
-    if (cards.length === 0) return;
+  /**
+   * Opens the ID cards ready to print double-sided, six to an A4 sheet: a page
+   * of fronts (name side), then a page of backs (QR side). The backs have left
+   * and right swapped so each lands behind its own front when the paper is
+   * flipped on the long edge. Same layout as the Worker Name Cards PDF.
+   */
+  async function printCards(cards: Array<{ person: Person; bloodGroup: string; emergencyContact: string }>, title: string) {
+    if (cards.length === 0 || !data) return;
     const w = window.open('', '_blank', 'width=960,height=720');
     if (!w) {
       alert('Please allow pop-ups in your browser to print ID cards.');
       return;
     }
-    w.document.write('<!doctype html><html><body style="font-family:Arial,sans-serif;padding:40px;text-align:center;">Preparing A4 ID Card sheet with QR codes…</body></html>');
-    const emblemDataUrl = await toDataUrl(`${window.location.origin}/branding/emblem-green.png`).catch(
-      () => `${window.location.origin}/branding/emblem-green.png`
-    );
-    const qrDataUrls = await Promise.all(
+    const qrs = await Promise.all(
       cards.map((c) =>
-        mode === 'back'
-          ? Promise.resolve('')
-          : toDataUrl(
-              `${window.location.origin}/api/daily-attendance/qr?kind=${encodeURIComponent(c.person.kind)}&id=${encodeURIComponent(c.person.id)}&format=png`
-            ).catch(
-              () =>
-                `${window.location.origin}/api/daily-attendance/qr?kind=${encodeURIComponent(c.person.kind)}&id=${encodeURIComponent(c.person.id)}&format=png`
-            )
+        QRCode.toString(attendanceQrUrl(window.location.origin, data.site, c.person.kind, c.person.id), { type: 'svg', errorCorrectionLevel: 'M', margin: 2 })
       )
     );
-
-    const frontHtml = (c: { person: Person }, qrUrl: string) => `
-      <div class="id-card">
-        <div class="front-head">
-          <svg width="100%" height="22" viewBox="0 0 325 22" preserveAspectRatio="none" style="display:block;width:100%;height:22px;">
-            <rect width="325" height="22" fill="#1b3a24" />
-            <text x="162.5" y="14.5" text-anchor="middle" fill="#ffffff" font-family="Arial, sans-serif" font-size="9.2" font-weight="bold" letter-spacing="0.6">VAJRA INFRATECH PTE. LTD. — ATTENDANCE ID</text>
-          </svg>
-        </div>
-        <div class="front-body">
-          <img class="front-qr" src="${qrUrl}" alt="QR" />
-          <div class="front-info">
-            <div class="front-name">${escHtml(c.person.name)}</div>
-            ${c.person.eid ? `<div class="front-eid">EID: ${escHtml(c.person.eid)}</div>` : ''}
-            <div class="front-role">${escHtml(c.person.detail || 'Staff / Worker')}</div>
-            <div class="front-dept">Dept: ${escHtml(c.person.department || 'Staff')}</div>
-          </div>
-        </div>
-      </div>`;
-
-    const backHtml = (c: { person: Person; bloodGroup: string; emergencyContact: string }) => `
-      <div class="id-card back-card">
-        <img class="back-watermark" src="${emblemDataUrl}" alt="Emblem" />
-        <div class="back-content">
-          <div class="back-name">${escHtml(c.person.name)}</div>
-          <div class="back-role">${escHtml(c.person.detail || 'Staff / Worker')}</div>
-          <div class="back-bg">Blood Group: ${escHtml(c.bloodGroup.trim() || '—')}</div>
-          <div class="back-company">VAJRA INFRATECH PTE. LTD.</div>
-          <div class="back-emg">Emergency Contact: ${escHtml(c.emergencyContact.trim() || '17445083 (HRO)')}</div>
-        </div>
-      </div>`;
-
-    const gridItems = cards
-      .map((c, idx) => {
-        if (mode === 'front') return `<div class="card-wrap">${frontHtml(c, qrDataUrls[idx])}</div>`;
-        if (mode === 'back') return `<div class="card-wrap">${backHtml(c)}</div>`;
-        return `<div class="card-wrap">${frontHtml(c, qrDataUrls[idx])}</div><div class="card-wrap">${backHtml(c)}</div>`;
-      })
-      .join('');
+    const front = (i: number) => {
+      const { person, bloodGroup, emergencyContact } = cards[i];
+      return `<img class="emblem" src="${window.location.origin}/branding/emblem-green.png" alt="" />
+        <div class="txt">
+          <div class="name">${escHtml(person.name)}</div>
+          <div class="bold">${escHtml(person.detail || 'Staff')}</div>
+          <div class="bold">Blood Group: ${escHtml(bloodGroup.trim() || '________')}</div>
+          <div class="co">VAJRA INFRATECH PTE. LTD.</div>
+          <div class="em">Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</div>
+        </div>`;
+    };
+    const back = (i: number) => {
+      const { person } = cards[i];
+      return `<div class="bk">
+          <div class="bco">VAJRA INFRATECH PTE. LTD.</div>
+          <div class="qr">${qrs[i]}</div>
+          <div class="bname">${escHtml(person.name)}</div>
+          <div class="beid">${escHtml([person.eid ? `EID: ${person.eid}` : '', person.detail].filter(Boolean).join(' · '))}</div>
+        </div>`;
+    };
+    const LEFT = [30.35, 313.15];
+    const TOP = [88, 330.9, 573.8];
+    const sheet = (idx: number[], side: 'Front' | 'Back') =>
+      `<section class="page">${idx
+        .map((i, n) => {
+          const col = side === 'Back' ? 1 - (n % 2) : n % 2;
+          return `<div class="card" style="left:${LEFT[col]}pt;top:${TOP[Math.floor(n / 2)]}pt">${side === 'Back' ? back(i) : front(i)}</div>`;
+        })
+        .join('')}</section>`;
+    let pages = '';
+    for (let s = 0; s < cards.length; s += CARDS_PER_SHEET) {
+      const idx = cards.slice(s, s + CARDS_PER_SHEET).map((_, n) => s + n);
+      pages += sheet(idx, 'Front') + sheet(idx, 'Back');
+    }
 
     w.document.open();
     w.document.write(`<!doctype html>
@@ -215,68 +192,40 @@ export default function DailyAttendancePage() {
   <meta charset="utf-8" />
   <title>${escHtml(title)}</title>
   <style>
-    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { margin: 0; padding: 16px; font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; }
-    .toolbar { max-width: 190mm; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .print-btn { background: #1b3a24; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; cursor: pointer; font-size: 13px; }
-    .sheet {
-      max-width: 190mm; margin: 0 auto;
-      display: grid; grid-template-columns: repeat(2, 86mm); gap: 8mm 10mm; justify-content: center;
-    }
-    .card-wrap { break-inside: avoid; page-break-inside: avoid; }
-    .id-card {
-      width: 86mm; height: 54mm; background: #ffffff; border: 1.5px solid #111827;
-      position: relative; overflow: hidden; display: flex; flex-direction: column;
-    }
-    .front-head {
-      padding: 0; margin: 0; line-height: 0;
-    }
-    .front-body {
-      flex: 1; display: flex; align-items: center; gap: 8px; padding: 6px 9px; position: relative;
-    }
-    .front-qr { width: 33mm; height: 33mm; object-fit: contain; border: 1px solid #e5e7eb; padding: 2px; background: #fff; flex-shrink: 0; }
-    .front-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-    .front-name { font-size: 12.5px; font-weight: 700; color: #111827; line-height: 1.2; word-break: break-word; }
-    .front-role { font-size: 10px; color: #374151; line-height: 1.2; word-break: break-word; }
-    .front-eid { font-size: 11px; font-weight: 700; color: #111827; line-height: 1.2; }
-    .front-dept { font-size: 10px; font-weight: 700; color: #1b3a24; line-height: 1.2; }
-    .front-id {
-      margin-top: 2px; display: inline-block; background: #f0fdf4; border: 1px solid #bbf7d0;
-      color: #166534; font-family: monospace; font-size: 8.5px; font-weight: 700;
-      padding: 2px 5px; border-radius: 4px; word-break: break-all;
-    }
-    .back-card {
-      align-items: center; justify-content: center; text-align: center; padding: 8px 12px;
-      font-family: "Times New Roman", Times, serif;
-    }
-    .back-watermark {
-      position: absolute; inset: 0; margin: auto; width: 44mm; height: 44mm;
-      object-fit: contain; opacity: 0.28; pointer-events: none; z-index: 0;
-    }
-    .back-content { position: relative; z-index: 1; line-height: 1.38; color: #111827; }
-    .back-name { font-size: 14.5px; font-weight: 700; }
-    .back-role { font-size: 12.5px; font-weight: 700; }
-    .back-bg { font-size: 12px; font-weight: 700; margin-top: 1px; }
-    .back-company { font-size: 12px; font-weight: 700; margin-top: 2px; }
-    .back-emg { font-size: 11.5px; margin-top: 1px; }
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; background: #e5e7eb; color: #000; font-family: "Times New Roman", Times, serif; }
+    .toolbar { font: 13px Arial, sans-serif; max-width: 595pt; margin: 0 auto; padding: 14px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .toolbar button { background: #1b3a24; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .page { position: relative; width: 595pt; height: 841pt; margin: 0 auto 14px; background: #fff; overflow: hidden; }
+    .card { position: absolute; width: 252pt; height: 165.6pt; border: 1.6pt solid #000; overflow: hidden; }
+    .emblem { position: absolute; inset: 2pt 0 0 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.38; }
+    .txt, .bk { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 6pt; }
+    .txt { padding-bottom: 14pt; line-height: 1.32; }
+    .name { font-size: 16pt; font-weight: 700; }
+    .bold { font-size: 12pt; font-weight: 700; }
+    .co { font-size: 12.5pt; font-weight: 700; }
+    .em { font-size: 11pt; }
+    .bco { font-size: 8pt; font-weight: 700; letter-spacing: 0.6pt; margin-bottom: 3pt; }
+    .qr, .qr svg { width: 92pt; height: 92pt; display: block; }
+    .bname { font-size: 12pt; font-weight: 700; margin-top: 3pt; }
+    .beid { font-size: 9pt; }
     @media print {
-      body { background: #fff; padding: 0; }
-      .no-print { display: none !important; }
-      .sheet { gap: 8mm 10mm; }
-      @page { size: A4 portrait; margin: 12mm 8mm; }
+      body { background: #fff; }
+      .toolbar { display: none; }
+      .page { margin: 0; break-after: page; }
+      .page:last-child { break-after: auto; }
     }
   </style>
 </head>
 <body>
-  <div class="toolbar no-print">
-    <div><strong>${escHtml(title)}</strong> · ${cards.length} employee(s) · 6 cards per A4 page (86mm × 54mm)</div>
-    <button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+  <div class="toolbar">
+    <div><b>${escHtml(title)}</b><br />Print on <b>both sides</b>, <b>flip on long edge</b>, at <b>100%</b> (Actual size).</div>
+    <button onclick="window.print()">Print / Save PDF</button>
   </div>
-  <div class="sheet">${gridItems}</div>
+  ${pages}
   <script>
-    window.addEventListener('load', function() {
-      setTimeout(function() { try { window.print(); } catch (e) {} }, 150);
-    });
+    window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 150); });
   </script>
 </body>
 </html>`);
@@ -682,9 +631,8 @@ export default function DailyAttendancePage() {
           ) {
             void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact);
           }
-          await openA4CardSheet(
+          await printCards(
             [{ person: qrPerson, bloodGroup: cardBloodGroup, emergencyContact: cardEmergencyContact }],
-            'pair',
             `${qrPerson.name} - Employee ID Card`
           );
         };
@@ -785,24 +733,8 @@ export default function DailyAttendancePage() {
             .map((p) => ({ ...p, sectionTitle: sec.title }))
         );
         const selectedPeople = everyone.filter((p) => bulkSelected[`${p.kind}:${p.id}`]);
-        const maxForA4 = bulkMode === 'pair' ? 3 : 6;
-        const limitLabel =
-          bulkMode === 'pair'
-            ? `One A4 sheet fits up to ${maxForA4} people (3 fronts + 3 backs = 6 cards).`
-            : `One A4 sheet fits up to ${maxForA4} people (6 cards).`;
-
-        const toggleBulkPerson = (k: string) => {
-          setBulkLimitMsg('');
-          if (bulkSelected[k]) {
-            setBulkSelected((prev) => ({ ...prev, [k]: false }));
-            return;
-          }
-          if (selectedPeople.length >= maxForA4) {
-            setBulkLimitMsg(`That’s the limit. ${limitLabel}`);
-            return;
-          }
-          setBulkSelected((prev) => ({ ...prev, [k]: true }));
-        };
+        const sheets = Math.ceil(selectedPeople.length / CARDS_PER_SHEET);
+        const toggleBulkPerson = (k: string) => setBulkSelected((prev) => ({ ...prev, [k]: !prev[k] }));
 
         return (
           <div
@@ -813,16 +745,10 @@ export default function DailyAttendancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: 0 }}>Print Multiple Employee ID Cards (A4 Sheet)</h3>
-                  <div className="meta">1 A4 Sheet Limit: Max <b>{maxForA4}</b> employee(s) ({bulkMode === 'pair' ? 'Front + Back = 6 cards' : '6 cards'}) · Size 86mm × 54mm</div>
+                  <div className="meta">Double-sided: fronts on one page, QR backs on the next, {CARDS_PER_SHEET} cards per A4 sheet. Print on both sides, flip on long edge.</div>
                 </div>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowBulkPrint(false)}>Close</button>
               </div>
-
-              {bulkLimitMsg && (
-                <div style={{ padding: '8px 12px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5, fontWeight: 600 }}>
-                  {bulkLimitMsg}
-                </div>
-              )}
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: 10, background: '#f5f6f4', borderRadius: 8, fontSize: 12 }}>
                 <input
@@ -838,59 +764,15 @@ export default function DailyAttendancePage() {
                     <option key={s.key} value={s.key}>{s.title}</option>
                   ))}
                 </select>
-                <select
-                  value={bulkMode}
-                  onChange={(e) => {
-                    const nextMode = e.target.value as 'pair' | 'front' | 'back';
-                    const nextMax = nextMode === 'pair' ? 3 : 6;
-                    setBulkMode(nextMode);
-                    setBulkLimitMsg('');
-                    if (selectedPeople.length > nextMax) {
-                      const trimmed: Record<string, boolean> = {};
-                      selectedPeople.slice(0, nextMax).forEach((p) => { trimmed[`${p.kind}:${p.id}`] = true; });
-                      setBulkSelected(trimmed);
-                      setBulkLimitMsg(`One A4 sheet fits up to ${nextMax} people here, so only the first ${nextMax} are still selected.`);
-                    }
-                  }}
-                  style={{ width: 'auto', padding: '5px 8px' }}
-                >
-                  <option value="pair">Front &amp; Back Side-by-Side (Max 3 / A4)</option>
-                  <option value="front">Fronts Only (Max 6 / A4)</option>
-                  <option value="back">Backs Only (Max 6 / A4)</option>
-                </select>
                 <button
                   type="button"
                   className="btn btn-secondary"
                   style={{ padding: '4px 8px', fontSize: 12 }}
-                  onClick={() => {
-                    setBulkLimitMsg('');
-                    const next = { ...bulkSelected };
-                    let count = Object.values(next).filter(Boolean).length;
-                    let hitLimit = false;
-                    for (const p of filteredPeople) {
-                      const k = `${p.kind}:${p.id}`;
-                      if (next[k]) continue;
-                      if (count >= maxForA4) {
-                        hitLimit = true;
-                        break;
-                      }
-                      next[k] = true;
-                      count++;
-                    }
-                    setBulkSelected(next);
-                    if (hitLimit) {
-                      setBulkLimitMsg(`That’s the limit. ${limitLabel}`);
-                    }
-                  }}
+                  onClick={() => setBulkSelected((prev) => ({ ...prev, ...Object.fromEntries(filteredPeople.map((p) => [`${p.kind}:${p.id}`, true])) }))}
                 >
-                  Fill A4 ({Math.min(filteredPeople.length, maxForA4)})
+                  Select all shown ({filteredPeople.length})
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ padding: '4px 8px', fontSize: 12 }}
-                  onClick={() => { setBulkSelected({}); setBulkLimitMsg(''); }}
-                >
+                <button type="button" className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: 12 }} onClick={() => setBulkSelected({})}>
                   Clear
                 </button>
               </div>
@@ -934,7 +816,7 @@ export default function DailyAttendancePage() {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                 <span className="meta">
-                  <b>{selectedPeople.length} / {maxForA4}</b> employee(s) selected for 1 A4 sheet
+                  <b>{selectedPeople.length}</b> selected{sheets > 0 && ` · ${sheets} A4 sheet${sheets > 1 ? 's' : ''}`}
                 </span>
                 <button
                   type="button"
@@ -943,13 +825,12 @@ export default function DailyAttendancePage() {
                   onClick={async () => {
                     setBulkPrinting(true);
                     try {
-                      await openA4CardSheet(
+                      await printCards(
                         selectedPeople.map((p) => ({
                           person: p,
                           bloodGroup: p.bloodGroup ?? '',
-                          emergencyContact: p.emergencyContact ?? '17445083 (HRO)',
+                          emergencyContact: p.emergencyContact ?? DEFAULT_EMERGENCY,
                         })),
-                        bulkMode,
                         `Employee ID Cards (${selectedPeople.length})`
                       );
                     } finally {

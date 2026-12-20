@@ -47,7 +47,7 @@ export async function GET(req: Request) {
     const vbMatch = rawSvg.match(/viewBox="([^"]+)"/);
     const viewBox = vbMatch ? vbMatch[1] : '0 0 41 41';
     const inner = rawSvg.replace(/^[\s\S]*?<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
-    const sub = [eid ? `EID: ${eid}` : '', detail || 'Staff / Worker', department ? `Dept: ${department}` : ''].filter(Boolean).join(' · ');
+    const sub = [eid ? `EID: ${eid}` : '', detail || 'Staff / Worker'].filter(Boolean).join(' · ');
     const card = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 420" width="680" height="840">
   <rect width="340" height="420" rx="16" fill="#ffffff" stroke="#d5d9d4" stroke-width="2"/>
   <rect x="0" y="0" width="340" height="44" rx="16" fill="#1b3a24"/>
@@ -56,7 +56,8 @@ export async function GET(req: Request) {
   <svg x="35" y="58" width="270" height="270" viewBox="${escXml(viewBox)}">${inner}</svg>
   <line x1="24" y1="340" x2="316" y2="340" stroke="#e5e7eb" stroke-width="1.5"/>
   <text x="170" y="368" text-anchor="middle" fill="#111827" font-family="Arial, sans-serif" font-size="18" font-weight="bold">${escXml(personName)}</text>
-  <text x="170" y="393" text-anchor="middle" fill="#4b5563" font-family="Arial, sans-serif" font-size="12.5">${escXml(sub)}</text>
+  <text x="170" y="406" text-anchor="middle" fill="#4b5563" font-family="Arial, sans-serif" font-size="11">${escXml(department.length > 52 ? department.slice(0, 51) + '…' : department)}</text>
+  <text x="170" y="388" text-anchor="middle" fill="#4b5563" font-family="Arial, sans-serif" font-size="12.5">${escXml(sub)}</text>
 </svg>`;
     return Buffer.from(card, 'utf-8');
   };

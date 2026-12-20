@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
     const person = await leavePerson(kind, id);
     if (!person) throw new LeaveError('No active employee was found for this card.', 404);
     const [supervisors, leaves] = await Promise.all([
-      leaveSupervisors(),
+      leaveSupervisors(kind, id, person.headIds),
       prisma.leaveApplication.findMany({
         where: leaveSubjectWhere(kind, id),
         orderBy: { createdAt: 'desc' },
@@ -40,10 +40,9 @@ export async function GET(req: NextRequest) {
         include: { supervisor: { select: { name: true } } },
       }),
     ]);
-    const { headUserId, ...shown } = person;
+    const { headIds, ...shown } = person;
     return NextResponse.json({
       person: shown,
-      defaultSupervisorId: headUserId ?? '',
       supervisors,
       leaves: leaves.map((lv) => ({
         id: lv.id,
@@ -65,7 +64,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   return withCard(body?.code, async (kind, id) => {
-    await createLeave(kind, id, body, null);
+    await createLeave(kind, id, body);
     return NextResponse.json({ ok: true }, { status: 201 });
   });
 }

@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { parseAttendanceDate, type AttendanceKind } from './dailyAttendance';
+import { loadUnits, type UnitSubject } from './personUnit';
 
 export const LEAVE_TYPES = ['DAY_LEAVE', 'LONG_LEAVE', 'LEAVE_WITHOUT_PAY'] as const;
 const MAX_LEAVE_DAYS = 366;
@@ -33,45 +34,47 @@ export const isSignature = (v: unknown): v is string =>
 export const leaveSubjectWhere = (kind: AttendanceKind, id: string) =>
   kind === 'USER' ? { userId: id } : kind === 'WORKER' ? { workerId: id } : { driverVehicleId: id };
 
-/** One active person, with their unit and that unit's first head. */
+/** One active person, with their unit and the head(s) in charge of them. */
 export async function leavePerson(kind: AttendanceKind, id: string) {
-  const unit = { select: { name: true, heads: { select: { userId: true }, take: 1 } } };
+  const units = await loadUnits();
+  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string }) => ({
+    kind,
+    id,
+    ...p,
+    department: units.unitNames(subject),
+    headIds: units.headsFor(subject),
+  });
   if (kind === 'USER') {
-    const u = await prisma.user.findUnique({
-      where: { id },
-      select: { name: true, eid: true, designation: true, active: true, headOf: { select: { orgNode: { select: { name: true } } }, take: 1 } },
-    });
-    return u?.active
-      ? { kind, id, name: u.name, eid: u.eid, detail: u.designation ?? '', department: u.headOf[0]?.orgNode.name ?? 'Management', headUserId: null }
-      : null;
+    const u = await prisma.user.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true } });
+    return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '' }) : null;
   }
   if (kind === 'WORKER') {
-    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNode: unit } });
-    return w?.active
-      ? { kind, id, name: w.name, eid: w.eid, detail: w.designation, department: w.orgNode?.name ?? '', headUserId: w.orgNode?.heads[0]?.userId ?? null }
-      : null;
+    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true } });
+    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation }) : null;
   }
-  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNode: unit } });
-  return d?.active
-    ? { kind, id, name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', department: d.orgNode?.name ?? '', headUserId: d.orgNode?.heads[0]?.userId ?? null }
-    : null;
+  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true } });
+  return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver' }) : null;
 }
 
-/** Who a leave can be sent to: unit heads, plus Admin and Director. */
-export async function leaveSupervisors() {
+/**
+ * Who this person's leave goes to: the head(s) of their unit. Only when nobody
+ * heads it do they choose from everyone who can review leave.
+ */
+export async function leaveSupervisors(kind: AttendanceKind, id: string, headIds: string[]) {
   const users = await prisma.user.findMany({
-    where: { active: true, OR: [{ headOf: { some: {} } }, { systemRole: { in: ['ADMIN', 'DIRECTOR'] } }] },
+    where: {
+      active: true,
+      ...(headIds.length > 0 ? { id: { in: headIds } } : { OR: [{ headOf: { some: {} } }, { systemRole: { in: ['ADMIN', 'DIRECTOR'] } }] }),
+      ...(kind === 'USER' ? { NOT: { id } } : {}),
+    },
     orderBy: { name: 'asc' },
     select: { id: true, name: true, designation: true, systemRole: true, headOf: { select: { orgNode: { select: { name: true } } } } },
   });
   return users.map((u) => ({ id: u.id, name: u.name, designation: u.designation || u.systemRole, departments: u.headOf.map((h) => h.orgNode.name) }));
 }
 
-/**
- * Checks and saves a new leave application. `submittedById` is null when the
- * person applied themselves from the no-login page.
- */
-export async function createLeave(kind: AttendanceKind, id: string, body: any, submittedById: string | null) {
+/** Checks and saves a leave the person applied for themselves, from the no-login page. */
+export async function createLeave(kind: AttendanceKind, id: string, body: any) {
   const leaveType = LEAVE_TYPES.find((t) => t === body?.leaveType);
   const fromDate = parseAttendanceDate(body?.fromDate);
   const toDate = parseAttendanceDate(body?.toDate);
@@ -87,10 +90,10 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any, s
   const person = await leavePerson(kind, id);
   if (!person) throw new LeaveError('Employee not found, or marked inactive.', 404);
 
-  const supervisorId = text(body?.supervisorId, 60) || person.headUserId;
-  if (!supervisorId) throw new LeaveError('Please choose a supervisor.');
-  const supervisor = (await leaveSupervisors()).find((s) => s.id === supervisorId);
-  if (!supervisor) throw new LeaveError('That supervisor can’t review leave. Please choose another.');
+  // One head: it goes to them whatever the form says. Otherwise the person picks from the list.
+  const options = await leaveSupervisors(kind, id, person.headIds);
+  const supervisor = options.length === 1 ? options[0] : options.find((s) => s.id === body?.supervisorId);
+  if (!supervisor) throw new LeaveError('Please choose your supervisor from the list.');
 
   const overlap = await prisma.leaveApplication.findFirst({
     where: {
@@ -107,7 +110,6 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any, s
     throw new LeaveError(`There is already a leave for ${ymd(overlap.fromDate)} to ${ymd(overlap.toDate)} (${state}).`, 409);
   }
 
-  const filledByColleague = submittedById != null && !!body?.filledByColleague;
   return prisma.leaveApplication.create({
     data: {
       subjectKind: kind,
@@ -122,10 +124,6 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any, s
       totalDays,
       reason,
       applicantSignature: body?.applicantSignature ?? null,
-      filledByColleague,
-      colleagueName: filledByColleague ? text(body?.colleagueName, 100) || null : null,
-      colleagueContact: filledByColleague ? text(body?.colleagueContact, 60) || null : null,
-      submittedById,
       supervisorId: supervisor.id,
       supervisorName: supervisor.name,
       supervisorDetail: supervisor.designation,

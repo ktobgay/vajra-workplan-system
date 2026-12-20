@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { isOnLongLeave } from '@/lib/longLeave';
 import { ensureWorkerEids } from '@/lib/eid';
+import { loadUnits } from '@/lib/personUnit';
 
 /** Parses "YYYY-MM-DD" into that calendar day's UTC midnight (how dates are stored app-wide); null if malformed. */
 export function parseAttendanceDate(s: string | null | undefined): Date | null {
@@ -87,7 +88,7 @@ function groupByDetail(people: RosterPerson[]): RosterPerson[] {
 /** Everyone on the attendance roster on `day`, by section. Empty OJT / Other sections are left out. */
 export async function attendanceRoster(day: Date = new Date()): Promise<RosterSection[]> {
   await ensureWorkerEids();
-  const [users, workers, drivers] = await Promise.all([
+  const [users, workers, drivers, units] = await Promise.all([
     prisma.user.findMany({
       where: { active: true },
       orderBy: { name: 'asc' },
@@ -98,19 +99,17 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
         designation: true,
         bloodGroup: true,
         emergencyContact: true,
-        headOf: { select: { orgNode: { select: { name: true } } }, take: 1 },
       },
     }),
     prisma.worker.findMany({
       where: { active: true },
       orderBy: [{ order: 'asc' }, { name: 'asc' }],
-      include: { orgNode: { select: { name: true } } },
     }),
     prisma.driverVehicle.findMany({
       where: { active: true },
       orderBy: { order: 'asc' },
-      include: { orgNode: { select: { name: true } } },
     }),
+    loadUnits(),
   ]);
 
   const buckets: Record<SectionKey, RosterPerson[]> = {
@@ -131,7 +130,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       name: u.name,
       eid: u.eid,
       detail: u.designation || '',
-      department: u.headOf?.[0]?.orgNode?.name || 'Management',
+      department: units.unitNames({ kind: 'USER', id: u.id }) || 'Management',
       bloodGroup: u.bloodGroup ?? null,
       emergencyContact: u.emergencyContact ?? null,
       longLeave: false,
@@ -159,7 +158,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       name: w.name,
       eid: w.eid,
       detail: w.designation || '',
-      department: w.orgNode?.name || SECTION_TITLES[secKey],
+      department: units.unitNames({ kind: 'WORKER', designation: w.designation, orgNodeId: w.orgNodeId }) || SECTION_TITLES[secKey],
       bloodGroup: w.bloodGroup ?? null,
       emergencyContact: w.emergencyContact ?? null,
       longLeave: isOnLongLeave(w, day),
@@ -173,7 +172,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       name: d.driverName,
       eid: d.eid,
       detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '),
-      department: d.orgNode?.name || SECTION_TITLES.drivers,
+      department: units.unitNames({ kind: 'DRIVER', orgNodeId: d.orgNodeId }) || SECTION_TITLES.drivers,
       bloodGroup: d.bloodGroup ?? null,
       emergencyContact: d.emergencyContact ?? null,
       longLeave: false,

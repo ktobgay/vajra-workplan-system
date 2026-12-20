@@ -1,22 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { ArrowLeft, CheckCircle2, Eye, FileText, Plus, Printer, Smartphone, Trash2, XCircle } from 'lucide-react';
-import { toLocalISODate } from '@/lib/format';
+import { ArrowLeft, CheckCircle2, Eye, Printer, Trash2, XCircle } from 'lucide-react';
 
 type LeaveType = 'DAY_LEAVE' | 'LONG_LEAVE' | 'LEAVE_WITHOUT_PAY';
-type RosterPerson = {
-  kind: 'USER' | 'WORKER' | 'DRIVER';
-  id: string;
-  name: string;
-  eid: string | null;
-  detail: string;
-  department?: string;
-};
-type RosterSection = { key: string; title: string; kind: 'USER' | 'WORKER' | 'DRIVER'; people: RosterPerson[] };
-type SupervisorOpt = { id: string; name: string; designation: string; departments: string[] };
+type Department = { id: string; name: string; depth: number };
 
 const LEAVE_LABELS: Record<LeaveType, string> = {
   DAY_LEAVE: 'Day leave',
@@ -36,8 +26,7 @@ const calcDays = (from: string, to: string) => {
 export default function LeaveManagementPage() {
   const [data, setData] = useState<{
     leaves: any[];
-    roster: RosterSection[];
-    supervisors: SupervisorOpt[];
+    departments: Department[];
     me: { id: string; name: string; isAdminOrDirector: boolean };
   } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,34 +37,6 @@ export default function LeaveManagementPage() {
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
   const [detailLeave, setDetailLeave] = useState<any | null>(null);
-
-  // Apply Form state
-  const [showApply, setShowApply] = useState(false);
-  const [empSearch, setEmpSearch] = useState('');
-  const [empOpen, setEmpOpen] = useState(false);
-  const [subjectKey, setSubjectKey] = useState('');
-  const [leaveType, setLeaveType] = useState<LeaveType>('DAY_LEAVE');
-  const [fromDate, setFromDate] = useState(toLocalISODate(new Date()));
-  const [toDate, setToDate] = useState(toLocalISODate(new Date()));
-  const [applicantContact, setApplicantContact] = useState('');
-  const [reason, setReason] = useState('');
-  const [supervisorId, setSupervisorId] = useState('');
-  const [supSearch, setSupSearch] = useState('');
-  const [supOpen, setSupOpen] = useState(false);
-  const [filledByColleague, setFilledByColleague] = useState(false);
-  const [colleagueName, setColleagueName] = useState('');
-  const [colleagueContact, setColleagueContact] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [formErr, setFormErr] = useState('');
-
-  // Signature Canvas & Phone QR Sign Sync
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
-  const [hasSig, setHasSig] = useState(false);
-  const [phoneSignSession, setPhoneSignSession] = useState<{ token: string; signUrl: string; qrDataUrl: string } | null>(null);
-  const [phoneSignature, setPhoneSignature] = useState<string | null>(null);
-  const empWrapRef = useRef<HTMLDivElement | null>(null);
-  const supWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Review Modal state
   const [reviewItem, setReviewItem] = useState<{ leave: any; mode: 'supervisor' | 'final' } | null>(null);
@@ -97,142 +58,6 @@ export default function LeaveManagementPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const allPeople = (data?.roster ?? []).flatMap((sec) =>
-    sec.people.map((p) => ({ ...p, sectionTitle: sec.title, key: `${p.kind}:${p.id}` }))
-  );
-
-  // Auto-select matching department supervisor when picking an employee (all editable)
-  useEffect(() => {
-    if (!subjectKey || !data) return;
-    const emp = allPeople.find((p) => p.key === subjectKey);
-    if (!emp) return;
-    const dept = (emp.department || emp.sectionTitle || '').toLowerCase();
-    const match = data.supervisors.find((s) => s.departments.some((d) => d.toLowerCase() === dept));
-    if (match) setSupervisorId(match.id);
-  }, [subjectKey]);
-
-  // Close employee / supervisor dropdown lists when clicking outside
-  useEffect(() => {
-    function onDocMouseDown(e: MouseEvent) {
-      if (empWrapRef.current && !empWrapRef.current.contains(e.target as Node)) {
-        setEmpOpen(false);
-      }
-      if (supWrapRef.current && !supWrapRef.current.contains(e.target as Node)) {
-        setSupOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onDocMouseDown);
-    return () => document.removeEventListener('mousedown', onDocMouseDown);
-  }, []);
-
-  // Poll phone signature session every 2s while active
-  useEffect(() => {
-    if (!phoneSignSession) return;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/daily-attendance/leave/sign-session?token=${encodeURIComponent(phoneSignSession.token)}`);
-        if (!res.ok) return;
-        const d = await res.json();
-        if (d.signed && d.signature) {
-          setPhoneSignature(d.signature);
-          setPhoneSignSession(null);
-        }
-      } catch {
-        // ignore transient poll errors
-      }
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [phoneSignSession]);
-
-  function startDraw(x: number, y: number) {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
-    if (!ctx) return;
-    drawingRef.current = true;
-    ctx.strokeStyle = '#111827';
-    ctx.fillStyle = '#111827';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(x, y, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-    setHasSig(true);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-  }
-  function moveDraw(x: number, y: number) {
-    if (!drawingRef.current || !canvasRef.current) return;
-    const ctx = canvasRef.current.getContext('2d');
-    if (!ctx) return;
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    setHasSig(true);
-  }
-  function endDraw() {
-    drawingRef.current = false;
-  }
-  function clearCanvas() {
-    const c = canvasRef.current;
-    if (c) {
-      const ctx = c.getContext('2d');
-      ctx?.clearRect(0, 0, c.width, c.height);
-    }
-    setHasSig(false);
-    setPhoneSignature(null);
-    setPhoneSignSession(null);
-  }
-
-  async function startPhoneSign() {
-    const res = await fetch('/api/daily-attendance/leave/sign-session', { method: 'POST' });
-    if (res.ok) {
-      setPhoneSignSession(await res.json());
-    }
-  }
-
-  async function submitLeave(e: React.FormEvent) {
-    e.preventDefault();
-    setFormErr('');
-    if (!subjectKey) {
-      setFormErr('Please select an employee / worker.');
-      return;
-    }
-    const [subjectKind, subjectId] = subjectKey.split(':');
-    const sigData = phoneSignature || (hasSig && canvasRef.current ? canvasRef.current.toDataURL('image/png') : null);
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/daily-attendance/leave', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subjectKind,
-          subjectId,
-          leaveType,
-          fromDate,
-          toDate,
-          applicantContact,
-          reason,
-          supervisorId: supervisorId || null,
-          applicantSignature: sigData,
-          filledByColleague,
-          colleagueName,
-          colleagueContact,
-        }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFormErr(d.error || 'Failed to submit leave application.');
-        return;
-      }
-      setShowApply(false);
-      setReason('');
-      clearCanvas();
-      await load();
-    } finally {
-      setSubmitting(false);
-    }
-  }
 
   async function submitReview(decision: string) {
     if (!reviewItem) return;
@@ -493,7 +318,7 @@ export default function LeaveManagementPage() {
     <div class="steps">
       <div><b>1.</b> Scan the QR code above using your phone camera.</div>
       <div><b>2.</b> Scan your <b>Employee ID Card QR</b> code to verify your identity.</div>
-      <div><b>3.</b> Fill in leave dates, reason, supervisor, and sign to submit.</div>
+      <div><b>3.</b> Fill in leave dates and reason, and sign to submit. Your supervisor is filled in for you.</div>
       <div><b>4.</b> Open <b>Check My Status</b> on the same page to track approval.</div>
     </div>
   </div>
@@ -515,8 +340,6 @@ export default function LeaveManagementPage() {
     ? data.leaves.filter((l) => l.finalStatus === 'PENDING' && l.supervisorStatus !== 'PENDING').length
     : 0;
 
-  const deptOptions = Array.from(new Set(data.leaves.map((l) => l.department).filter(Boolean))).sort();
-
   const q = search.trim().toLowerCase();
   const filteredLeaves = data.leaves.filter((l) => {
     if (tab === 'pending') {
@@ -526,13 +349,13 @@ export default function LeaveManagementPage() {
     } else if (tab === 'approved' && l.finalStatus !== 'APPROVED') return false;
     else if (tab === 'rejected' && l.finalStatus !== 'NOT_APPROVED' && l.supervisorStatus !== 'NOT_RECOMMENDED') return false;
 
-    if (filterDept !== 'all' && l.department !== filterDept) return false;
+    if (filterDept !== 'all' && !l.unitIds.includes(filterDept)) return false;
     if (filterType !== 'all' && l.leaveType !== filterType) return false;
     if (filterFrom && fmtDate(l.toDate) < filterFrom) return false;
     if (filterTo && fmtDate(l.fromDate) > filterTo) return false;
 
     if (q) {
-      const hay = `${l.applicantName} ${l.applicantDetail} ${l.department} ${l.reason} ${l.supervisorName} ${l.submittedBy?.name || ''} ${l.finalBy?.name || ''}`.toLowerCase();
+      const hay = `${l.applicantName} ${l.eid ?? ''} ${l.applicantDetail} ${l.department} ${l.reason} ${l.supervisorName} ${l.submittedBy?.name || ''} ${l.finalBy?.name || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -550,9 +373,6 @@ export default function LeaveManagementPage() {
           </Link>
           <button type="button" className="btn btn-secondary" onClick={() => void printPortalQrPoster()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Printer size={15} /> Print Leave QR Poster
-          </button>
-          <button type="button" className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setShowApply(true)}>
-            <Plus size={16} /> Apply Leave / Fill Form
           </button>
         </div>
       </div>
@@ -593,8 +413,8 @@ export default function LeaveManagementPage() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
           <select value={filterDept} onChange={(e) => setFilterDept(e.target.value)} style={{ width: 'auto' }}>
             <option value="all">All Departments</option>
-            {deptOptions.map((d) => (
-              <option key={d} value={d}>{d}</option>
+            {data.departments.map((d) => (
+              <option key={d.id} value={d.id}>{'\u00A0\u00A0\u00A0'.repeat(d.depth) + d.name}</option>
             ))}
           </select>
           <select value={filterType} onChange={(e) => setFilterType(e.target.value as any)} style={{ width: 'auto' }}>
@@ -654,7 +474,7 @@ export default function LeaveManagementPage() {
                   <tr key={lv.id}>
                     <td>
                       <b>{lv.applicantName}</b>
-                      <div className="meta">{lv.applicantDetail || 'Staff'} · {lv.department}</div>
+                      <div className="meta">{[lv.applicantDetail || 'Staff', lv.department].filter(Boolean).join(' · ')}</div>
                       <div className="meta">
                         Applied by: <b>{lv.submittedBy?.name || lv.applicantName}</b> · {fmtDate(lv.createdAt)}
                       </div>
@@ -769,322 +589,6 @@ export default function LeaveManagementPage() {
           </tbody>
         </table>
       </div>
-
-      {/* Apply Leave Modal */}
-      {showApply && (
-        <div onClick={() => setShowApply(false)} style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <form className="card" onClick={(e) => e.stopPropagation()} onSubmit={submitLeave} style={{ maxWidth: 640, width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, padding: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <FileText size={18} /> New Leave Application
-              </h3>
-              <button type="button" className="btn btn-secondary" onClick={() => setShowApply(false)}>Close</button>
-            </div>
-
-            {formErr && <div style={{ color: '#b91c1c', fontSize: 13 }}>{formErr}</div>}
-
-            {/* Live Searchable Employee Picker */}
-            <div ref={empWrapRef} style={{ display: 'flex', flexDirection: 'column', gap: 4, position: 'relative' }}>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>Employee / Worker</label>
-              {(() => {
-                const picked = allPeople.find((p) => p.key === subjectKey);
-                const matches = allPeople.filter((p) => {
-                  const s = empSearch.trim().toLowerCase();
-                  if (!s) return true;
-                  return `${p.name} ${p.eid ?? ''} ${p.detail} ${p.department || p.sectionTitle}`.toLowerCase().includes(s);
-                });
-                return (
-                  <>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        placeholder="Search name, EID, role, or department…"
-                        value={picked && !empOpen ? `${picked.name} (${picked.detail || picked.sectionTitle}) — ${picked.department || picked.sectionTitle}` : empSearch}
-                        onFocus={() => {
-                          setEmpOpen(true);
-                          if (picked) setEmpSearch('');
-                        }}
-                        onChange={(e) => {
-                          setEmpSearch(e.target.value);
-                          setEmpOpen(true);
-                          if (subjectKey) setSubjectKey('');
-                        }}
-                        style={{ width: '100%', boxSizing: 'border-box' }}
-                      />
-                      {picked && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          style={{ padding: '6px 10px', fontSize: 11, flexShrink: 0 }}
-                          onClick={() => {
-                            setSubjectKey('');
-                            setEmpSearch('');
-                            setEmpOpen(true);
-                          }}
-                        >
-                          Change
-                        </button>
-                      )}
-                    </div>
-                    {empOpen && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: '100%',
-                          left: 0,
-                          right: 0,
-                          zIndex: 20,
-                          maxHeight: 200,
-                          overflowY: 'auto',
-                          background: '#fff',
-                          border: '1px solid #d1d5db',
-                          borderRadius: 8,
-                          marginTop: 4,
-                          boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
-                        }}
-                      >
-                        {matches.length === 0 ? (
-                          <div className="meta" style={{ padding: 10 }}>No matching employee found.</div>
-                        ) : (
-                          matches.map((p) => (
-                            <button
-                              key={p.key}
-                              type="button"
-                              onClick={() => {
-                                setSubjectKey(p.key);
-                                setEmpSearch('');
-                                setEmpOpen(false);
-                              }}
-                              style={{
-                                display: 'block',
-                                width: '100%',
-                                textAlign: 'left',
-                                padding: '8px 12px',
-                                border: 'none',
-                                borderBottom: '1px solid #f3f4f6',
-                                background: p.key === subjectKey ? '#f0fdf4' : '#fff',
-                                cursor: 'pointer',
-                                fontSize: 12.5,
-                              }}
-                            >
-                              <b>{p.name}</b> <span className="meta">({p.detail || p.sectionTitle}) · {p.department || p.sectionTitle}</span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span>Type of Leave</span>
-                <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)} style={{ width: '100%', boxSizing: 'border-box' }}>
-                  <option value="DAY_LEAVE">Day leave</option>
-                  <option value="LONG_LEAVE">Long leave</option>
-                  <option value="LEAVE_WITHOUT_PAY">Leave Without Pay (Probation/Observation)</option>
-                </select>
-              </label>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span>Applicant Contact No.</span>
-                <input type="text" placeholder="e.g. 17xxxxxx" value={applicantContact} onChange={(e) => setApplicantContact(e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
-              </label>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 12, alignItems: 'end' }}>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span>From Date</span>
-                <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} required style={{ width: '100%', boxSizing: 'border-box' }} />
-              </label>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span>To Date</span>
-                <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} required style={{ width: '100%', boxSizing: 'border-box' }} />
-              </label>
-              <div style={{ padding: '9px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontSize: 12, fontWeight: 700, color: '#166534' }}>
-                {calcDays(fromDate, toDate)} Day(s)
-              </div>
-            </div>
-
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span>Reasons for Leave</span>
-              <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="Enter reason for leave…" style={{ width: '100%', boxSizing: 'border-box' }} />
-            </label>
-
-            {/* Live Searchable Supervisor / Department Head Picker */}
-            <div ref={supWrapRef} style={{ display: 'flex', flexDirection: 'column', gap: 4, position: 'relative' }}>
-              <label style={{ fontSize: 12, fontWeight: 600 }}>Dedicated Supervisor / Department Head</label>
-              {(() => {
-                const pickedSup = data.supervisors.find((s) => s.id === supervisorId);
-                const supMatches = data.supervisors.filter((s) => {
-                  const q = supSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return `${s.name} ${s.designation} ${s.departments.join(' ')}`.toLowerCase().includes(q);
-                });
-                return (
-                  <>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        placeholder="Search supervisor / head by name or department…"
-                        value={
-                          pickedSup && !supOpen
-                            ? `${pickedSup.name} (${pickedSup.designation})${pickedSup.departments.length ? ` · ${pickedSup.departments.join(', ')}` : ''}`
-                            : supSearch
-                        }
-                        onFocus={() => {
-                          setSupOpen(true);
-                          if (pickedSup) setSupSearch('');
-                        }}
-                        onChange={(e) => {
-                          setSupSearch(e.target.value);
-                          setSupOpen(true);
-                          if (supervisorId) setSupervisorId('');
-                        }}
-                        style={{ width: '100%', boxSizing: 'border-box' }}
-                      />
-                      {pickedSup && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          style={{ padding: '6px 10px', fontSize: 11, flexShrink: 0 }}
-                          onClick={() => {
-                            setSupervisorId('');
-                            setSupSearch('');
-                            setSupOpen(true);
-                          }}
-                        >
-                          Change
-                        </button>
-                      )}
-                    </div>
-                    {supOpen && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: '100%',
-                          left: 0,
-                          right: 0,
-                          zIndex: 20,
-                          maxHeight: 190,
-                          overflowY: 'auto',
-                          background: '#fff',
-                          border: '1px solid #d1d5db',
-                          borderRadius: 8,
-                          marginTop: 4,
-                          boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
-                        }}
-                      >
-                        {supMatches.length === 0 ? (
-                          <div className="meta" style={{ padding: 10 }}>No matching supervisor found.</div>
-                        ) : (
-                          supMatches.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => {
-                                setSupervisorId(s.id);
-                                setSupSearch('');
-                                setSupOpen(false);
-                              }}
-                              style={{
-                                display: 'block',
-                                width: '100%',
-                                textAlign: 'left',
-                                padding: '8px 12px',
-                                border: 'none',
-                                borderBottom: '1px solid #f3f4f6',
-                                background: s.id === supervisorId ? '#f0fdf4' : '#fff',
-                                cursor: 'pointer',
-                                fontSize: 12.5,
-                              }}
-                            >
-                              <b>{s.name}</b> <span className="meta">({s.designation}){s.departments.length ? ` · Head of: ${s.departments.join(', ')}` : ''}</span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-              <input type="checkbox" checked={filledByColleague} onChange={(e) => setFilledByColleague(e.target.checked)} style={{ width: 'auto' }} />
-              <span>Employee unable to sign due to illness (filled by colleague / HR)</span>
-            </label>
-
-            {filledByColleague && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <input type="text" placeholder="Colleague Name" value={colleagueName} onChange={(e) => setColleagueName(e.target.value)} />
-                <input type="text" placeholder="Colleague Contact No." value={colleagueContact} onChange={(e) => setColleagueContact(e.target.value)} />
-              </div>
-            )}
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 600, marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
-                <span>Applicant Signature</span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => (phoneSignSession ? setPhoneSignSession(null) : void startPhoneSign())}
-                    style={{ padding: '3px 10px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <Smartphone size={12} /> {phoneSignSession ? 'Hide Phone QR' : 'Sign on Phone (QR)'}
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={clearCanvas} style={{ padding: '3px 10px', fontSize: 11 }}>Clear</button>
-                </div>
-              </div>
-
-              {phoneSignSession && (
-                <div style={{ marginBottom: 10, padding: 14, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
-                  <div style={{ fontWeight: 700, fontSize: 13, color: '#166534' }}>Scan with Phone to Sign</div>
-                  <img src={phoneSignSession.qrDataUrl} alt="Phone Sign QR" style={{ width: 220, height: 220, borderRadius: 10, background: '#fff', padding: 8, border: '1px solid #dcfce7' }} />
-                </div>
-              )}
-
-              {phoneSignature ? (
-                <div style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 8, padding: 10, textAlign: 'center' }}>
-                  <img src={phoneSignature} alt="Phone Signature Received" style={{ maxHeight: 140, maxWidth: '100%', objectFit: 'contain' }} />
-                  <div style={{ fontSize: 11, color: '#166534', fontWeight: 600, marginTop: 4 }}>✓ Signature received from phone</div>
-                </div>
-              ) : (
-                <canvas
-                  ref={canvasRef}
-                  width={560}
-                  height={180}
-                  style={{ width: '100%', height: 180, border: '1px dashed #9ca3af', borderRadius: 8, background: '#fafafa', touchAction: 'none', cursor: 'crosshair' }}
-                  onPointerDown={(e) => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    const r = e.currentTarget.getBoundingClientRect();
-                    startDraw((e.clientX - r.left) * (560 / r.width), (e.clientY - r.top) * (180 / r.height));
-                  }}
-                  onPointerMove={(e) => {
-                    if (!drawingRef.current) return;
-                    const r = e.currentTarget.getBoundingClientRect();
-                    moveDraw((e.clientX - r.left) * (560 / r.width), (e.clientY - r.top) * (180 / r.height));
-                  }}
-                  onPointerUp={(e) => {
-                    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
-                    endDraw();
-                  }}
-                  onPointerCancel={endDraw}
-                />
-              )}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setShowApply(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={submitting}>
-                {submitting ? 'Submitting…' : 'Submit Leave Request'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Full Leave Details Modal */}
       {detailLeave && (

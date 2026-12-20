@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/prisma';
+import { currentSite, prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
 import { attendanceRoster, attendanceRows, parseAttendanceDate, subjectKey } from '@/lib/dailyAttendance';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
@@ -34,6 +34,7 @@ export async function GET(req: Request) {
   const canCards = role === 'ADMIN' || role === 'DIRECTOR';
 
   return NextResponse.json({
+    site: currentSite(), // goes into the ID-card QR codes
     date: dateStr,
     canMark: true, // anyone signed in — every change is logged below
     sods: group?.members.map((m) => m.user.name) ?? [],

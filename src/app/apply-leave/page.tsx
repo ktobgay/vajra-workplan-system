@@ -95,7 +95,7 @@ export default function SelfApplyLeavePage() {
       setCardCode(code);
       setPerson(d.person);
       setSupervisors(d.supervisors || []);
-      if (!silent) setSupervisorId((cur) => cur || d.defaultSupervisorId || '');
+      if (!silent) setSupervisorId(d.supervisors?.length === 1 ? d.supervisors[0].id : '');
       const nextLeaves = d.leaves || [];
       setLeaves(nextLeaves);
       try {
@@ -384,7 +384,7 @@ export default function SelfApplyLeavePage() {
                 <div style={{ fontSize: 11, fontWeight: 700, color: '#166534' }}>✓ VERIFIED EMPLOYEE</div>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{person.name}</div>
                 <div style={{ fontSize: 12, color: '#4b5563' }}>
-                  {person.detail || 'Staff'} · {person.department}
+                  {person.detail || 'Staff'}{person.department ? ` · ${person.department}` : ''}
                   {person.eid ? ` · EID: ${person.eid}` : ''}
                 </div>
               </div>
@@ -432,17 +432,26 @@ export default function SelfApplyLeavePage() {
               <input type="text" placeholder="17xxxxxx" value={contact} onChange={(e) => setContact(e.target.value)} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }} />
             </label>
 
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              Select Your Supervisor / Head
-              <select value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} required style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }}>
-                <option value="">-- Choose Supervisor --</option>
-                {supervisors.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.designation}){s.departments.length ? ` · ${s.departments.join(', ')}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {supervisors.length === 1 ? (
+              <div style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                Dedicated Supervisor / Department Head
+                <div style={{ padding: 9, borderRadius: 8, border: '1px solid #bbf7d0', background: '#f0fdf4', fontSize: 14, fontWeight: 400 }}>
+                  <b>{supervisors[0].name}</b> ({supervisors[0].designation}){supervisors[0].departments.length ? ` · ${supervisors[0].departments.join(', ')}` : ''}
+                </div>
+              </div>
+            ) : (
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                Select Your Supervisor / Head
+                <select value={supervisorId} onChange={(e) => setSupervisorId(e.target.value)} required style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }}>
+                  <option value="">-- Choose Supervisor --</option>
+                  {supervisors.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.designation}){s.departments.length ? ` · ${s.departments.join(', ')}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
               Reason for Leave

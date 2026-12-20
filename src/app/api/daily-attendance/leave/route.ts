@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { attendanceRoster, parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
+import { parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
-import { createLeave, eachDay, inclusiveDays, LeaveError, leaveSupervisors } from '@/lib/leave';
+import { eachDay, inclusiveDays } from '@/lib/leave';
+import { loadUnits, type UnitSubject } from '@/lib/personUnit';
 
 async function currentUser() {
   const session = await getServerSession(authOptions);
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ pendingForMe: supPending + finalPending, supPending, finalPending });
   }
 
-  const [leaves, roster, supervisors] = await Promise.all([
+  const [leaves, units] = await Promise.all([
     prisma.leaveApplication.findMany({
       where: me.isAdminOrDirector ? {} : { OR: [{ supervisorId: me.id }, { submittedById: me.id }, { userId: me.id }] },
       orderBy: { createdAt: 'desc' },
@@ -41,39 +42,42 @@ export async function GET(req: NextRequest) {
         submittedBy: { select: { id: true, name: true } },
         supervisor: { select: { id: true, name: true, designation: true, signatureMime: true, signatureUrl: true } },
         finalBy: { select: { id: true, name: true, designation: true, signatureMime: true, signatureUrl: true } },
+        user: { select: { eid: true } },
       },
     }),
-    attendanceRoster(),
-    leaveSupervisors(),
+    loadUnits(),
   ]);
 
+  const ids = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+  const [workers, drivers] = await Promise.all([
+    prisma.worker.findMany({ where: { id: { in: ids(leaves.map((l) => l.workerId)) } }, select: { id: true, eid: true, designation: true, orgNodeId: true } }),
+    prisma.driverVehicle.findMany({ where: { id: { in: ids(leaves.map((l) => l.driverVehicleId)) } }, select: { id: true, eid: true, orgNodeId: true } }),
+  ]);
+  const workerById = new Map(workers.map((w) => [w.id, w]));
+  const driverById = new Map(drivers.map((d) => [d.id, d]));
+
   return NextResponse.json({
-    leaves,
-    roster: roster.map((s) => ({
-      key: s.key,
-      title: s.title,
-      kind: s.kind,
-      people: s.people.map((p) => ({ kind: p.kind, id: p.id, name: p.name, eid: p.eid, detail: p.detail, department: p.department })),
-    })),
-    supervisors,
+    leaves: leaves.map(({ user, ...lv }) => {
+      const worker = workerById.get(lv.workerId ?? '');
+      const driver = driverById.get(lv.driverVehicleId ?? '');
+      const subject: UnitSubject | null = worker
+        ? { kind: 'WORKER', designation: worker.designation, orgNodeId: worker.orgNodeId }
+        : driver
+          ? { kind: 'DRIVER', orgNodeId: driver.orgNodeId }
+          : lv.userId
+            ? { kind: 'USER', id: lv.userId }
+            : null;
+      return {
+        ...lv,
+        eid: (worker ?? driver ?? user)?.eid ?? null,
+        department: (subject && units.unitNames(subject)) || lv.department,
+        // Their unit and everything above it, so picking a division also finds its units.
+        unitIds: subject ? units.withAncestors(units.unitIds(subject)) : [],
+      };
+    }),
+    departments: units.tree(),
     me,
   });
-}
-
-/** Fill in a leave for someone (HR, or a colleague when the person is ill). */
-export async function POST(req: NextRequest) {
-  const me = await currentUser();
-  if (!me) return fail('Unauthorized', 401);
-  const body = await req.json().catch(() => null);
-  const kind = body?.subjectKind as AttendanceKind;
-  if (!['USER', 'WORKER', 'DRIVER'].includes(kind) || typeof body?.subjectId !== 'string') return fail('Please choose an employee.', 400);
-  try {
-    await createLeave(kind, body.subjectId, body, me.id);
-    return NextResponse.json({ ok: true }, { status: 201 });
-  } catch (e) {
-    if (e instanceof LeaveError) return fail(e.message, e.status);
-    throw e;
-  }
 }
 
 /**

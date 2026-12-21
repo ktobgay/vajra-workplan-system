@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { fuelAmount, INVENTORY_ITEMS, isFuelItem } from '@/lib/inventoryItems';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 /**
  * Section D (Inventory Expense) on the Daily Work Report — the row labels
@@ -17,7 +18,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN') {
+  if (!(await can(session.user as any, 'inventoryExpense', role === 'ADMIN'))) {
     return NextResponse.json({ error: 'Only Admin can enter Inventory Expense.' }, { status: 403 });
   }
 

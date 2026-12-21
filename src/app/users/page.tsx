@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { PIU_ROLE_OPTIONS, piuRoleLabel } from '@/lib/piuRoles';
 
 type User = {
@@ -27,8 +28,9 @@ function piuSelectValue(u: Pick<User, 'piuRole' | 'customPiuRoleId'>) {
 
 export default function UsersPage() {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const role = (session?.user as any)?.role;
-  const isAdmin = role === 'ADMIN';
+  const isAdmin = has('users', role === 'ADMIN');
 
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
@@ -226,7 +228,7 @@ export default function UsersPage() {
             <select value={form.systemRole} onChange={(e) => setForm({ ...form, systemRole: e.target.value as User['systemRole'] })}>
               <option value="STAFF">Staff</option>
               <option value="DIRECTOR">Director</option>
-              <option value="ADMIN">Admin</option>
+              {role === 'ADMIN' && <option value="ADMIN">Admin</option>}
             </select>
           </div>
           <button className="btn btn-primary" disabled={saving}>
@@ -360,6 +362,7 @@ function EditRow({
     password: string;
   }) => void;
 }) {
+  const iAmAdmin = (useSession().data?.user as any)?.role === 'ADMIN';
   const [name, setName] = useState(user.name);
   const [eid, setEid] = useState(user.eid || '');
   const [designation, setDesignation] = useState(user.designation || '');
@@ -385,7 +388,7 @@ function EditRow({
         <select value={systemRole} onChange={(e) => setSystemRole(e.target.value as User['systemRole'])}>
           <option value="STAFF">Staff</option>
           <option value="DIRECTOR">Director</option>
-          <option value="ADMIN">Admin</option>
+          {(iAmAdmin || user.systemRole === 'ADMIN') && <option value="ADMIN">Admin</option>}
         </select>
       </td>
       <td>

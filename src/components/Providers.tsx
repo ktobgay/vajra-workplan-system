@@ -45,7 +45,7 @@ function SessionGate() {
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <SessionProvider>
+    <SessionProvider refetchInterval={60}>
       <SessionGate />
       {children}
     </SessionProvider>

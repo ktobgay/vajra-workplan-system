@@ -6,6 +6,7 @@ import EmployeeSheetSync from '@/components/EmployeeSheetSync';
 import { SHEET_SITE } from '@/lib/employeeSheet';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { ojtRatePer5h } from '@/lib/otWages';
 
 type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN' | 'ASSISTANT';
@@ -105,6 +106,7 @@ function findNodeByName(nodes: any[], name: string): any | null {
 
 export default function MasterDataPage() {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const role = (session?.user as any)?.role;
   const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
 
@@ -187,8 +189,8 @@ export default function MasterDataPage() {
       .then((d) => setIsMechanicalHead(!!d?.allowed));
   }, [session?.user]);
 
-  const canAddAnything = isAdminOrDirector;
-  const canManageDrivers = isAdminOrDirector || isMechanicalHead;
+  const canAddAnything = has('masterWorkers', isAdminOrDirector);
+  const canManageDrivers = has('masterDrivers', isAdminOrDirector || isMechanicalHead);
 
   // A real (non-Admin/Director) Store & Procurement head only needs their
   // own area of Master Data — confirmed decision, narrower than "everyone
@@ -236,9 +238,10 @@ export default function MasterDataPage() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter((t) => {
           if (isLimitedHead) return limitedTabs.includes(t.key);
-          if (t.key === 'projects') return canManageProjTopics;
+          if (t.key === 'projects') return has('masterProjects', canManageProjTopics);
           if (t.key === 'tools') return canManageStoreProcurement;
-          if (t.key === 'sheet' && (session?.user as any)?.site !== SHEET_SITE) return false;
+          if (t.key === 'sheet') return (session?.user as any)?.site === SHEET_SITE && has('employeeSync', isAdminOrDirector);
+          if (t.key === 'sod') return has('orgEdit', isAdminOrDirector);
           return !t.adminOnly || isAdminOrDirector;
         }).map((t) => (
           <button
@@ -263,7 +266,7 @@ export default function MasterDataPage() {
       {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
-      {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={canManageProjTopics} api={api} />}
+      {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
       {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}
     </div>

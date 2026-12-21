@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { APP_NAME, siteBranding, siteLogoTone } from '@/lib/sites';
+import { blockedBy, decide, type AccessMap } from '@/lib/features';
 import {
   CalendarCheck,
   CalendarClock,
@@ -18,6 +19,7 @@ import {
   LogOut,
   Menu,
   Network,
+  ShieldCheck,
   Palette,
   Database,
   Truck,
@@ -55,6 +57,16 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/settings/branding', label: 'Branding', icon: Palette },
 ];
 
+// Admin pages and the Access Control switch for each (see src/lib/features.ts).
+const ADMIN_FEATURE: Record<string, string> = {
+  '/master-data': 'masterData',
+  '/org': 'orgChart',
+  '/users': 'users',
+  '/attendance': 'attendanceLog',
+  '/settings/branding': 'branding',
+};
+const ACCESS_NAV: NavItem = { href: '/access', label: 'Access Control', icon: ShieldCheck };
+
 const ALL_NAV: NavItem[] = [
   ...DAILY_NAV,
   { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
@@ -64,6 +76,7 @@ const ALL_NAV: NavItem[] = [
   { href: '/muster-roll', label: 'Muster Roll', icon: ScrollText },
   { href: '/account', label: 'Account', icon: KeyRound },
   ...ADMIN_NAV,
+  ACCESS_NAV,
 ];
 
 function initials(name: string) {
@@ -76,6 +89,7 @@ function useNavAccess() {
   const role = (session?.user as any)?.role;
   const isAdmin = role === 'ADMIN';
   const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+  const access = (session?.user as any)?.access as AccessMap | undefined;
   // Tool Requisitions and Vehicle Engagement deliberately exclude Admin —
   // these "strict" endpoints have no Admin bypass (see src/lib/org.ts).
   const [isProcurementHead, setIsProcurementHead] = useState(false);
@@ -162,8 +176,9 @@ function useNavAccess() {
   }, [session?.user, isAdmin]);
 
   const [leaveAlerts, setLeaveAlerts] = useState<{ total: number; title: string } | null>(null);
+  const leaveBlocked = !!blockedBy('/daily-attendance', access);
   useEffect(() => {
-    if (!session?.user) return;
+    if (!session?.user || leaveBlocked) return;
     const loadLeave = () =>
       fetch('/api/daily-attendance/leave?alerts=1')
         .then((r) => (r.ok ? r.json() : null))
@@ -179,10 +194,10 @@ function useNavAccess() {
     loadLeave();
     const t = setInterval(loadLeave, 30 * 1000);
     return () => clearInterval(t);
-  }, [session?.user]);
+  }, [session?.user, leaveBlocked]);
 
   const operations: NavItem[] = [];
-  if (isAdminOrDirector || isHead) {
+  if (decide(access, 'dashboard', isAdminOrDirector || isHead)) {
     operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
     operations.push({ href: '/expense-statement', label: 'Expense & Income', icon: Wallet });
   }
@@ -190,9 +205,16 @@ function useNavAccess() {
     operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
   if (canMusterRoll) operations.push({ href: '/muster-roll', label: 'Muster Roll', icon: ScrollText });
-  if (!isAdmin && (isRealStoreHead || isRealMechanicalHead)) operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
+  if (!isAdmin && decide(access, 'masterData', isRealStoreHead || isRealMechanicalHead))
+    operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
-  return { session, isAdmin, operations, siteName, leaveAlerts };
+  const daily = DAILY_NAV.filter((item) => !blockedBy(item.href, access));
+  // Admin keeps these unless Blocked; anyone else only if Allowed. Master Data
+  // for non-Admins sits under Operations above.
+  const admin = ADMIN_NAV.filter((item) => (isAdmin || item.href !== '/master-data') && decide(access, ADMIN_FEATURE[item.href], isAdmin));
+  if (isAdmin) admin.push(ACCESS_NAV);
+
+  return { session, isAdmin, daily, operations, admin, siteName, leaveAlerts };
 }
 
 function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; active: boolean; collapsed: boolean; onNavigate: () => void }) {
@@ -251,7 +273,7 @@ function todayLabel() {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { session, isAdmin, operations, siteName, leaveAlerts } = useNavAccess();
+  const { session, daily, operations, admin, siteName, leaveAlerts } = useNavAccess();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [today, setToday] = useState('');
@@ -308,7 +330,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="sidebar-nav">
           <div className="side-section">Daily work</div>
-          {DAILY_NAV.map((item) => {
+          {daily.map((item) => {
             const enriched =
               item.href === '/daily-attendance' && leaveAlerts?.total
                 ? { ...item, badge: leaveAlerts.total, badgeTitle: leaveAlerts.title }
@@ -323,10 +345,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               ))}
             </>
           )}
-          {isAdmin && (
+          {admin.length > 0 && (
             <>
               <div className="side-section">Administration</div>
-              {ADMIN_NAV.map((item) => (
+              {admin.map((item) => (
                 <NavLink key={item.href} item={item} active={isActive(item.href)} collapsed={collapsed} onNavigate={closeMobile} />
               ))}
             </>

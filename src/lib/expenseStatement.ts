@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { overrideFor } from '@/lib/access';
 import { prisma } from './prisma';
 import { getWeeklyExpenseTree, type ExpenseNode, type ExpenseTotals } from './weeklyExpense';
 
@@ -106,7 +107,10 @@ export function statementRange(periodRaw: string | null, anchorRaw: string | nul
  * null = refused (heads nothing).
  */
 export async function statementScope(user: { id: string; role: string }) {
-  if (user.role === 'ADMIN' || user.role === 'DIRECTOR') return { rootIds: undefined, names: [] as string[] };
+  // Access Control: Block shuts it; Allow shows the whole company.
+  const set = await overrideFor(user.id, 'dashboard');
+  if (set === false) return null;
+  if (set === true || user.role === 'ADMIN' || user.role === 'DIRECTOR') return { rootIds: undefined, names: [] as string[] };
   const headed = await prisma.orgNode.findMany({ where: { heads: { some: { userId: user.id } } }, select: { id: true, name: true }, orderBy: { order: 'asc' } });
   if (headed.length === 0) return null;
   return { rootIds: headed.map((n) => n.id), names: headed.map((n) => n.name) };

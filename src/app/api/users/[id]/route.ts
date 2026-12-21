@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can } from '@/lib/access';
 import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -11,6 +12,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   const role = (session.user as any).role;
   const isSelf = (session.user as any).id === params.id;
+  // Admin, or someone Admin allowed to manage Users (who can't touch Admin accounts).
+  const manage = await can(session.user as any, 'users', role === 'ADMIN');
   const body = await req.json();
 
   // Changing your *own* password always needs your current one -- Admin
@@ -31,11 +34,17 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
 
     await prisma.user.update({ where: { id: params.id }, data: { passwordHash: await bcrypt.hash(body.password, 10) } });
-    if (role !== 'ADMIN') return NextResponse.json({ ok: true });
+    if (!manage) return NextResponse.json({ ok: true });
     delete body.password; // Admin may have sent other fields too -- apply those below.
   }
 
-  if (role === 'ADMIN') {
+  if (manage) {
+    if (role !== 'ADMIN') {
+      const target = await prisma.user.findUnique({ where: { id: params.id }, select: { systemRole: true } });
+      if (target?.systemRole === 'ADMIN' || body.systemRole === 'ADMIN') {
+        return NextResponse.json({ error: 'Only Admin can change Admin accounts or give the Admin role.' }, { status: 403 });
+      }
+    }
     const data: Record<string, any> = {};
     for (const key of ['name', 'designation', 'systemRole', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
     // A user has either a built-in PIU role or an Admin-defined one, never
@@ -89,8 +98,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || role !== 'ADMIN') {
+  if (!session || !(await can(session.user as any, 'users', role === 'ADMIN'))) {
     return NextResponse.json({ error: 'Only Admin can delete users' }, { status: 403 });
+  }
+  if (role !== 'ADMIN') {
+    const target = await prisma.user.findUnique({ where: { id: params.id }, select: { systemRole: true } });
+    if (target?.systemRole === 'ADMIN') return NextResponse.json({ error: 'Only Admin can delete an Admin account.' }, { status: 403 });
   }
   if ((session.user as any).id === params.id) {
     return NextResponse.json({ error: 'You cannot delete your own account.' }, { status: 400 });

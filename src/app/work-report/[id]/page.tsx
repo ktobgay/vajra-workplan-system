@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from '@/lib/inventoryItems';
 import PdfButtons from '@/components/PdfButtons';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 
 type OrgNode = { id: string; name: string; type: string };
 
@@ -49,6 +50,7 @@ type Dist = {
 // WorkDistribution row and API route, just a different view of it.
 export default function WorkReportDetailPage({ params }: { params: { id: string } }) {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const [dist, setDist] = useState<Dist | null>(null);
   const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
   const [error, setError] = useState('');
@@ -123,7 +125,7 @@ export default function WorkReportDetailPage({ params }: { params: { id: string 
       <InventoryExpenseCard
         entries={dist.inventoryExpenseEntries}
         locked={locked}
-        canEdit={role === 'ADMIN'}
+        canEdit={has('inventoryExpense', role === 'ADMIN')}
         onUpdate={(itemLabel, data) => api(`/api/work-distributions/${dist.id}/inventory-expense`, 'PATCH', { itemLabel, ...data })}
       />
 

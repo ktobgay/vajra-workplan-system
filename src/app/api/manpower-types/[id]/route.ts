@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -11,7 +12,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'masterWorkers', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
   }
 
@@ -85,7 +86,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'masterWorkers', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
   }
 

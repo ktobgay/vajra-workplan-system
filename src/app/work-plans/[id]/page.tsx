@@ -6,6 +6,7 @@ import PdfButtons from '@/components/PdfButtons';
 import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { formatTime12h, toLocalISODate } from '@/lib/format';
 import { buildOrgColorMap } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
@@ -559,6 +560,7 @@ function ProjectTopicPicker({
 export default function WorkPlanDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const { data: session } = useSession();
+  const { has } = useAccess();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -579,7 +581,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
 
   const userId = (session?.user as any)?.id;
   const role = (session?.user as any)?.role;
-  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+  const isAdminOrDirector = has('workPlanManage', role === 'ADMIN' || role === 'DIRECTOR');
   const isSod = !!plan?.sods.some((s) => s.user.id === userId);
   const locked = plan?.status === 'PUBLISHED';
   // Meeting Info & Attendees are Admin/Director-only to even see, no SOD

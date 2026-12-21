@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import bcrypt from 'bcryptjs';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can } from '@/lib/access';
 import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 
 export async function GET(req: Request) {
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const role = (session.user as any).role;
   // `all=1` (Admin only) also returns deactivated users, for the Users management page.
-  const includeInactive = searchParams.get('all') === '1' && role === 'ADMIN';
+  const includeInactive = searchParams.get('all') === '1' && (await can(session.user as any, 'users', role === 'ADMIN'));
 
   const users = await prisma.user.findMany({
     where: includeInactive ? {} : { active: true },
@@ -37,12 +38,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || role !== 'ADMIN') {
+  if (!session || !(await can(session.user as any, 'users', role === 'ADMIN'))) {
     return NextResponse.json({ error: 'Only Admin can create users' }, { status: 403 });
   }
 
   const body = await req.json();
   const { name, email, password, designation, systemRole, eid } = body;
+  if (systemRole === 'ADMIN' && role !== 'ADMIN') return NextResponse.json({ error: 'Only Admin can give the Admin role.' }, { status: 403 });
   if (!name || !email || !password) {
     return NextResponse.json({ error: 'name, email, password are required' }, { status: 400 });
   }

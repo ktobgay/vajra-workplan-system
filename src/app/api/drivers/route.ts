@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 import { getDriverOwnerNode, canManageDriverVehicleMasterData } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
 
   // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
   const role = (session.user as any).role;
-  const hide = role === 'ADMIN' || role === 'DIRECTOR' ? {} : { phone: null, bloodGroup: null };
+  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role))) ? {} : { phone: null, bloodGroup: null };
   const rows = (await prisma.driverVehicle.findMany({ where, orderBy: { order: 'asc' } })).map((r) => ({ ...r, ...hide }));
   const date = parseAttendanceDate(searchParams.get('date'));
   if (date) {

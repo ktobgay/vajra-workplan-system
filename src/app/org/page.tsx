@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { buildOrgColorMap } from '@/lib/orgColors';
 
 type Node = {
@@ -15,11 +16,12 @@ type UserOpt = { id: string; name: string; designation: string | null };
 
 export default function OrgPage() {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const [tree, setTree] = useState<Node[]>([]);
   const [users, setUsers] = useState<UserOpt[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const role = (session?.user as any)?.role;
-  const canEdit = role === 'ADMIN' || role === 'DIRECTOR';
+  const canEdit = has('orgEdit', role === 'ADMIN' || role === 'DIRECTOR');
   const colorMap = useMemo(() => buildOrgColorMap(tree), [tree]);
 
   async function load() {

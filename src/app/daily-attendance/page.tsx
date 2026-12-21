@@ -5,6 +5,7 @@ import Link from 'next/link';
 import QRCode from 'qrcode';
 import { CalendarDays, Printer, QrCode } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { attendanceQrUrl } from '@/lib/attendanceQr';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
@@ -57,8 +58,9 @@ export default function DailyAttendancePage() {
   const [openSection, setOpenSection] = useState<string>('management');
   const [exportType, setExportType] = useState<'daily' | 'monthly'>('daily');
   const { data: session } = useSession();
+  const { has } = useAccess();
   const role = (session?.user as any)?.role;
-  const canQr = role === 'ADMIN' || role === 'DIRECTOR';
+  const canQr = has('attendanceCards', role === 'ADMIN' || role === 'DIRECTOR');
   const [qrSection, setQrSection] = useState('all');
   const [qrFormat, setQrFormat] = useState<'png' | 'svg'>('png');
   const [exportMonth, setExportMonth] = useState(toLocalISODate(new Date()).slice(0, 7));

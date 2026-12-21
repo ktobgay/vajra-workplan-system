@@ -3,6 +3,19 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 import { currentSite, prismaFor } from '@/lib/prisma';
 import { DEFAULT_SITE, normalizeSite } from '@/lib/sites';
+import { accessMapFor } from '@/lib/access';
+
+// Access Control settings ride in the session and are re-read this often, so
+// a change Admin makes reaches the person within about a minute.
+const ACCESS_REFRESH_MS = 30_000;
+async function loadAccess(token: any) {
+  try {
+    token.access = await accessMapFor(token.id as string, (token.site as string) ?? DEFAULT_SITE);
+    token.accessAt = Date.now();
+  } catch {
+    // Keep the last known settings if the database can't be reached.
+  }
+}
 
 export const authOptions: NextAuthOptions = {
   // Sign-in lasts one working day at most; closing the app also ends it (see Providers).
@@ -46,10 +59,13 @@ export const authOptions: NextAuthOptions = {
         token.id = (user as any).id;
         token.role = (user as any).role;
         token.site = (user as any).site;
+        await loadAccess(token);
       } else if (((token.site as string) ?? DEFAULT_SITE) !== currentSite()) {
         // A session issued for one site must never act on another site's
         // database — failing here ends the session.
         throw new Error('Session does not belong to the selected site.');
+      } else if (!token.accessAt || Date.now() - (token.accessAt as number) > ACCESS_REFRESH_MS) {
+        await loadAccess(token);
       }
       return token;
     },
@@ -58,6 +74,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).id = token.id;
         (session.user as any).role = token.role;
         (session.user as any).site = (token.site as string) ?? DEFAULT_SITE;
+        (session.user as any).access = (token.access as Record<string, boolean>) ?? {};
       }
       return session;
     },

@@ -5,6 +5,7 @@ import PdfButtons from '@/components/PdfButtons';
 import UnassignedWorkers from '@/components/UnassignedWorkers';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { buildOrgColorMap, readableTextColor } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import { issuedQuantity, requisitionStatus, toolCost, usedQuantity, type ToolRequisitionQty } from '@/lib/toolRequisition';
@@ -238,6 +239,7 @@ function BulletEditor({ values, onChange }: { values: string[]; onChange: (v: st
 export default function WorkDistributionDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const { data: session } = useSession();
+  const { has } = useAccess();
   const [dist, setDist] = useState<Dist | null>(null);
   const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
   const [ownNodes, setOwnNodes] = useState<OrgNode[]>([]);
@@ -253,7 +255,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
 
   const userId = (session?.user as any)?.id;
   const role = (session?.user as any)?.role;
-  const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
+  const isAdminOrDirector = has('workDistributionManage', role === 'ADMIN' || role === 'DIRECTOR');
   const locked = dist?.status === 'PUBLISHED';
   const canPublish = isAdminOrDirector || dist?.compiledByUserId === userId;
 

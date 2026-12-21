@@ -5,6 +5,7 @@ import { currentSite, prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
 import { attendanceRoster, attendanceRows, parseAttendanceDate, subjectKey } from '@/lib/dailyAttendance';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
 
   // Card details (blood group, emergency contact) are only for those who print cards.
   const role = (session.user as any).role;
-  const canCards = role === 'ADMIN' || role === 'DIRECTOR';
+  const canCards = await can(session.user as any, 'attendanceCards', isAdminOrDirectorRole(role));
 
   return NextResponse.json({
     site: currentSite(), // goes into the ID-card QR codes

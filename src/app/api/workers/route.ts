@@ -7,6 +7,7 @@ import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 import { isOnLongLeave } from '@/lib/longLeave';
 import { ojtRatesFrom5h } from '@/lib/otWages';
 import { assignWorkerEid, cleanEid, duplicateEidError, eidInUse, ensureWorkerEids } from '@/lib/eid';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -49,7 +50,7 @@ export async function GET(req: Request) {
   const leaveDay = date ?? new Date();
   // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
   const role = (session.user as any).role;
-  const hide = role === 'ADMIN' || role === 'DIRECTOR' ? {} : { phone: null, bloodGroup: null };
+  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role))) ? {} : { phone: null, bloodGroup: null };
   const withLeave = <T extends { onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
     ...r,
     ...hide,
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
   const ojt = category === 'OJT' ? ojtRatesFrom5h(num(otRatePer5h)) : null;
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'masterWorkers', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
   }
 

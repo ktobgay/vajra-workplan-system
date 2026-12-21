@@ -50,29 +50,30 @@ model CustomPiuRole {
 }
 
 model User {
-  id              String         @id @default(cuid())
-  name            String
-  eid             String?        // employee ID, entered by hand
-  designation     String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
-  email           String         @unique
-  passwordHash    String
-  systemRole      SystemRole     @default(STAFF)
-  piuRole         PiuRole? // tags this person into a Section B PIU Expenditure role
+  accessOverrides   UserAccess[]   @relation("AccessOf")
+  id                String         @id @default(cuid())
+  name              String
+  eid               String? // employee ID, entered by hand
+  designation       String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
+  email             String         @unique
+  passwordHash      String
+  systemRole        SystemRole     @default(STAFF)
+  piuRole           PiuRole? // tags this person into a Section B PIU Expenditure role
   // Admin-defined extra PIU roles (see CustomPiuRole) — a user has either a
   // built-in piuRole above or one of these, never both (enforced in PATCH).
-  customPiuRoleId String?
-  customPiuRole   CustomPiuRole? @relation(fields: [customPiuRoleId], references: [id], onDelete: SetNull)
-  salaryPerDay    Float? // Nu./day — summed per piuRole on the Daily Work Report
+  customPiuRoleId   String?
+  customPiuRole     CustomPiuRole? @relation(fields: [customPiuRoleId], references: [id], onDelete: SetNull)
+  salaryPerDay      Float? // Nu./day — summed per piuRole on the Daily Work Report
   // The signature image itself, kept in the database (files on the server's
   // disk are wiped on every deploy). Served by /api/signatures/[userId].
-  signatureImage  Bytes?
-  signatureMime   String?
-  signatureUrl    String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
+  signatureImage    Bytes?
+  signatureMime     String?
+  signatureUrl      String? // uploaded e-signature image, e.g. /signatures/{userId}.png — shown next to SOD name on the Daily Work Report's "Prepared by" line
   active            Boolean        @default(true)
   canBypassGeofence Boolean        @default(false)
   bloodGroup        String?
   emergencyContact  String?
-  phone            String?
+  phone             String?
   createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
@@ -494,40 +495,40 @@ enum DietPreference {
 }
 
 model Worker {
-  id             String            @id @default(cuid())
-  name           String
-  eid            String?           // employee ID: typed in for Technicians; generated for MSW / Foreign / Assistant / OJT (see src/lib/eid.ts)
-  nationality    Nationality       @default(NATIONAL)
-  designation    String // picked from this node's Manpower Types in the UI, stored as text
+  id               String            @id @default(cuid())
+  name             String
+  eid              String? // employee ID: typed in for Technicians; generated for MSW / Foreign / Assistant / OJT (see src/lib/eid.ts)
+  nationality      Nationality       @default(NATIONAL)
+  designation      String // picked from this node's Manpower Types in the UI, stored as text
   // Regularized (Technician) vs. casual (MSW) — independent of designation/
   // trade, since the same trade can have workers of either status. Optional:
   // most workers predate this tag. Daily Work Report Section B's Technicians
   // row keys off this directly.
-  category       ManpowerCategory?
-  dietPreference DietPreference?
-  onLongLeave    Boolean           @default(false) // long-term leave "until further notice", set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  category         ManpowerCategory?
+  dietPreference   DietPreference?
+  onLongLeave      Boolean           @default(false) // long-term leave "until further notice", set here in Master Data (separate from the per-day onLeave flag on a distribution row)
   // Long leave for a set period — on leave from longLeaveFrom to longLeaveTo
   // (inclusive; no To = open-ended). See src/lib/longLeave.ts.
-  longLeaveFrom  DateTime?
-  longLeaveTo    DateTime?
-  dailyWage      Float? // used to compute the HR Expenditure section of the Daily Work Report
+  longLeaveFrom    DateTime?
+  longLeaveTo      DateTime?
+  dailyWage        Float? // used to compute the HR Expenditure section of the Daily Work Report
   // Technicians' own OT rates (see src/lib/otWages.ts): normal = the first 5h
   // block (5–10pm), odd = each further 2h block after 10pm. Blank → falls back
   // to dailyWage.
-  otNormalWage   Float?
-  otOddWage      Float?
+  otNormalWage     Float?
+  otOddWage        Float?
   // Muster Roll payment details
   accountNumber    String?
   cidNumber        String?
   bloodGroup       String?
   emergencyContact String?
   phone            String?
-  tpn            String?
-  orgNodeId      String?
-  orgNode        OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
-  active         Boolean           @default(true)
-  order          Int               @default(0)
-  createdAt      DateTime          @default(now())
+  tpn              String?
+  orgNodeId        String?
+  orgNode          OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active           Boolean           @default(true)
+  order            Int               @default(0)
+  createdAt        DateTime          @default(now())
 
   distributionRows       WorkDistributionWorker[]
   maintenanceLabourLines MaintenanceLabourLine[]
@@ -540,7 +541,7 @@ model Worker {
 model DriverVehicle {
   id                 String   @id @default(cuid())
   driverName         String
-  eid                String?  // employee ID, entered by hand
+  eid                String? // employee ID, entered by hand
   vehicle            String?
   vehicleNumberPlate String?
   rate               Float? // fixed Nu./km or Nu./hr hire rate for this vehicle — pre-fills onto each Vehicle Engagement record, stays editable per entry since a rate can occasionally change
@@ -558,7 +559,7 @@ model DriverVehicle {
   tpn                String?
   bloodGroup         String?
   emergencyContact   String?
-  phone            String?
+  phone              String?
   orgNodeId          String?
   orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean  @default(true)
@@ -986,13 +987,13 @@ model DailyAttendance {
 // Audit trail for Daily Attendance — anyone can mark, so every change is kept:
 // who changed whose status, from what to what (null = blank), and when.
 model DailyAttendanceLog {
-  id          String   @id @default(cuid())
-  date        DateTime // the attendance day (UTC midnight)
-  kind        String // USER | WORKER | DRIVER
-  subjectId   String
-  subjectName String
-  fromStatus  String?
-  toStatus    String?
+  id             String   @id @default(cuid())
+  date           DateTime // the attendance day (UTC midnight)
+  kind           String // USER | WORKER | DRIVER
+  subjectId      String
+  subjectName    String
+  fromStatus     String?
+  toStatus       String?
   changedById    String
   changedBy      User     @relation("DailyAttendanceLogBy", fields: [changedById], references: [id])
   zoneName       String?
@@ -1205,55 +1206,55 @@ model MusterRoll {
 
 // Digital Leave Form mirroring VAJRA INFRATECH PTE. LTD. (VIPL_VCSC-2_FSS_FRM_LeaveForm)
 model LeaveApplication {
-  id                  String    @id @default(cuid())
-  subjectKind         String // USER | WORKER | DRIVER
-  userId              String?
-  user                User?     @relation("LeaveApplicantUser", fields: [userId], references: [id], onDelete: SetNull)
-  workerId            String?
-  driverVehicleId     String?
-  applicantName       String
-  applicantDetail     String    @default("")
-  applicantContact    String    @default("")
-  department          String    @default("")
+  id               String  @id @default(cuid())
+  subjectKind      String // USER | WORKER | DRIVER
+  userId           String?
+  user             User?   @relation("LeaveApplicantUser", fields: [userId], references: [id], onDelete: SetNull)
+  workerId         String?
+  driverVehicleId  String?
+  applicantName    String
+  applicantDetail  String  @default("")
+  applicantContact String  @default("")
+  department       String  @default("")
 
-  leaveType           String // DAY_LEAVE | LONG_LEAVE | LEAVE_WITHOUT_PAY
-  fromDate            DateTime  @db.Date
-  toDate              DateTime  @db.Date
-  totalDays           Int
-  reason              String
+  leaveType String // DAY_LEAVE | LONG_LEAVE | LEAVE_WITHOUT_PAY
+  fromDate  DateTime @db.Date
+  toDate    DateTime @db.Date
+  totalDays Int
+  reason    String
 
   // Optional partial approval (e.g., requested 10 days, approved 7 days)
-  approvedFromDate    DateTime? @db.Date
-  approvedToDate      DateTime? @db.Date
-  approvedDays        Int?
+  approvedFromDate DateTime? @db.Date
+  approvedToDate   DateTime? @db.Date
+  approvedDays     Int?
 
   // Applicant or Colleague (when ill) signature + submitter (HR/Self)
-  applicantSignature  String? // Base64 PNG data URL from touch/mouse canvas
-  filledByColleague   Boolean   @default(false)
-  colleagueName       String?
-  colleagueContact    String?
-  submittedById       String?
-  submittedBy         User?     @relation("LeaveSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+  applicantSignature String? // Base64 PNG data URL from touch/mouse canvas
+  filledByColleague  Boolean @default(false)
+  colleagueName      String?
+  colleagueContact   String?
+  submittedById      String?
+  submittedBy        User?   @relation("LeaveSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
 
   // Step 1: Dedicated Supervisor / Department Head review
-  supervisorId        String?
-  supervisor          User?     @relation("LeaveSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
-  supervisorName      String    @default("")
-  supervisorDetail    String    @default("")
-  supervisorContact   String    @default("")
-  supervisorStatus    String    @default("PENDING") // PENDING | RECOMMENDED | PARTIALLY_RECOMMENDED | NOT_RECOMMENDED
-  supervisorNote      String?
-  supervisorActionAt  DateTime?
+  supervisorId       String?
+  supervisor         User?     @relation("LeaveSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  supervisorName     String    @default("")
+  supervisorDetail   String    @default("")
+  supervisorContact  String    @default("")
+  supervisorStatus   String    @default("PENDING") // PENDING | RECOMMENDED | PARTIALLY_RECOMMENDED | NOT_RECOMMENDED
+  supervisorNote     String?
+  supervisorActionAt DateTime?
 
   // Step 2: Final GM / HRAD approval
-  finalStatus         String    @default("PENDING") // PENDING | APPROVED | NOT_APPROVED
-  finalById           String?
-  finalBy             User?     @relation("LeaveFinalBy", fields: [finalById], references: [id], onDelete: SetNull)
-  finalJustification  String?
-  finalActionAt       DateTime?
+  finalStatus        String    @default("PENDING") // PENDING | APPROVED | NOT_APPROVED
+  finalById          String?
+  finalBy            User?     @relation("LeaveFinalBy", fields: [finalById], references: [id], onDelete: SetNull)
+  finalJustification String?
+  finalActionAt      DateTime?
 
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([finalStatus, supervisorStatus])
   @@index([userId])
@@ -1270,3 +1271,16 @@ model LeaveSignSession {
   @@map("leave_sign_sessions")
 }
 
+// Per-user Allow/Block set by Admin in Access Control. No row = the normal
+// role and unit-head rules apply (see src/lib/features.ts).
+model UserAccess {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("AccessOf", fields: [userId], references: [id], onDelete: Cascade)
+  feature     String
+  allow       Boolean
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, feature])
+}

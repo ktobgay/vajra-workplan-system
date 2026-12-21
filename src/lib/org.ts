@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { OrgNode, OrgNodeType, User } from '@prisma/client';
 import { DRIVER_OWNER_UNIT_NAME } from '@/lib/driverVehicle';
+import { can } from '@/lib/access';
 
 // Never include the full User record (has passwordHash) in anything returned
 // to the client — this is the safe subset for "who are the heads" display.
@@ -148,7 +149,7 @@ export async function isStoreProcurementHead(user: Pick<User, 'id'> & { systemRo
  * given a special exception the way they are for every other Master Data
  * list.
  */
-export async function canManageStoreProcurementMasterData(user: Pick<User, 'id'>): Promise<boolean> {
+export async function canManageStoreProcurementMasterDataNormally(user: Pick<User, 'id'>): Promise<boolean> {
   const node = await prisma.orgNode.findFirst({ where: { name: 'Store & Procurement Section' } });
   if (!node) return false;
   return isHeadOfNode(user.id, node.id);
@@ -164,7 +165,7 @@ export async function canManageStoreProcurementMasterData(user: Pick<User, 'id'>
  * canManageStoreProcurementMasterData (which excludes Director too, for
  * Master Data specifically).
  */
-export async function isStoreProcurementHeadStrict(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+export async function isStoreProcurementHeadStrictNormally(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
   if (user.systemRole === 'DIRECTOR') return true;
   const node = await prisma.orgNode.findFirst({ where: { name: 'Store & Procurement Section' } });
   if (!node) return false;
@@ -178,7 +179,7 @@ export async function isStoreProcurementHeadStrict(user: Pick<User, 'id'> & { sy
  * still governs Daily Work Report Section F's own "who can view the
  * pointer card" check on the Work Report page, unaffected by this change.
  */
-export async function isMechanicalHeadStrict(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+export async function isMechanicalHeadStrictNormally(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
   if (user.systemRole === 'DIRECTOR') return true;
   const node = await prisma.orgNode.findFirst({ where: { name: 'Mechanical' } });
   if (!node) return false;
@@ -193,7 +194,7 @@ export async function isRealMechanicalHead(user: Pick<User, 'id'>): Promise<bool
 }
 
 /** Who may add/edit/delete Master Data's Drivers & Vehicles: Admin, Director, or the Mechanical unit head. */
-export async function canManageDriverVehicleMasterData(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+export async function canManageDriverVehicleMasterDataNormally(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
   if (user.systemRole === 'ADMIN' || user.systemRole === 'DIRECTOR') return true;
   return isRealMechanicalHead(user);
 }
@@ -241,7 +242,7 @@ const PROJECT_TOPIC_MANAGER_DIVISIONS = [
   'HR & Admin Head (Support & Administrative)',
 ];
 
-export async function canManageProjectsAndTopics(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+export async function canManageProjectsAndTopicsNormally(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
   if (user.systemRole === 'ADMIN') return true; // Director deliberately excluded — Admin only, per explicit decision
   const nodes = await prisma.orgNode.findMany({ where: { name: { in: PROJECT_TOPIC_MANAGER_DIVISIONS } } });
   for (const node of nodes) {
@@ -263,7 +264,7 @@ export async function getDriverOwnerNode(): Promise<{ id: string; name: string }
  */
 const WORK_PLAN_OPENER_DIVISIONS = ['Project Engineer (Project Execution)', 'Project Coordinator (Documentation & Reporting)'];
 
-export async function canOpenWorkPlan(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+export async function canOpenWorkPlanNormally(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
   if (user.systemRole === 'ADMIN' || user.systemRole === 'DIRECTOR') return true;
   const nodes = await prisma.orgNode.findMany({ where: { name: { in: WORK_PLAN_OPENER_DIVISIONS } } });
   for (const node of nodes) {
@@ -352,4 +353,28 @@ export async function getRequisitionActionableNodeIds(userId: string, systemRole
   }
   const nodes = await getHeadedNodesOnly(userId);
   return nodes.map((n) => n.id);
+}
+
+export async function canManageStoreProcurementMasterData(user: Pick<User, 'id'>): Promise<boolean> {
+  return can(user, 'masterTools', () => canManageStoreProcurementMasterDataNormally(user));
+}
+
+export async function isStoreProcurementHeadStrict(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  return can(user, 'store', () => isStoreProcurementHeadStrictNormally(user));
+}
+
+export async function isMechanicalHeadStrict(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  return can(user, 'vehicleEngagement', () => isMechanicalHeadStrictNormally(user));
+}
+
+export async function canManageDriverVehicleMasterData(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  return can(user, 'masterDrivers', () => canManageDriverVehicleMasterDataNormally(user));
+}
+
+export async function canManageProjectsAndTopics(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  return can(user, 'masterProjects', () => canManageProjectsAndTopicsNormally(user));
+}
+
+export async function canOpenWorkPlan(user: Pick<User, 'id'> & { systemRole: string }): Promise<boolean> {
+  return can(user, 'workPlan', () => canOpenWorkPlanNormally(user));
 }

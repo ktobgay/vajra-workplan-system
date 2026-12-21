@@ -7,6 +7,7 @@ import { getDriverOwnerNode, getNodesUserCanFill } from '@/lib/org';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 import { plannedDriversByGroup } from '@/lib/plannedDrivers';
 import { ensureGroupsForPlanEntries } from '@/lib/distributionGroupSync';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -116,7 +117,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       ),
     })),
   }));
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'workDistributionManage', isAdminOrDirectorRole(role)))) {
     const myNodeIds = new Set((await getNodesUserCanFill((session.user as any).id, role)).map((n) => n.id));
     groups = groupsVisibleToHead(groups, myNodeIds);
   }
@@ -139,10 +140,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   });
 }
 
-function canEditHeader(session: any, row: { compiledByUserId: string | null }) {
+async function canEditHeader(session: any, row: { compiledByUserId: string | null }) {
   const role = session?.user?.role;
   const userId = session?.user?.id;
-  return role === 'ADMIN' || role === 'DIRECTOR' || row.compiledByUserId === userId;
+  return (await can(session?.user as any, 'workDistributionManage', isAdminOrDirectorRole(role))) || row.compiledByUserId === userId;
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -154,7 +155,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (row.status === 'PUBLISHED') {
     return NextResponse.json({ error: 'This roster is published and locked. Ask Admin/Director to reopen it.' }, { status: 423 });
   }
-  if (!canEditHeader(session, row)) {
+  if (!(await canEditHeader(session, row))) {
     return NextResponse.json({ error: 'Only Admin or Director can edit this roster\'s details.' }, { status: 403 });
   }
 
@@ -171,7 +172,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+  if (!session || (!(await can(session?.user as any, 'workDistributionManage', isAdminOrDirectorRole(role))))) {
     return NextResponse.json({ error: 'Only Admin or Director can delete a Work Distribution.' }, { status: 403 });
   }
   await prisma.workDistribution.delete({ where: { id: params.id } });

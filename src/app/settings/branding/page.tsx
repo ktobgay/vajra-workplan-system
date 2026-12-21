@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 
 type Brand = {
   companyName: string;
@@ -16,6 +17,7 @@ type Brand = {
 
 export default function BrandingPage() {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const [brand, setBrand] = useState<Brand | null>(null);
   const [saved, setSaved] = useState(false);
   const role = (session?.user as any)?.role;
@@ -40,7 +42,7 @@ export default function BrandingPage() {
   }
 
   if (!brand) return <p>Loading…</p>;
-  if (role !== 'ADMIN') {
+  if (!has('branding', role === 'ADMIN')) {
     return <div className="card">Only the Admin (IT Officer) account can edit branding.</div>;
   }
 

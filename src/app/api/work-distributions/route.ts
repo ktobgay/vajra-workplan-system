@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -17,7 +18,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+  if (!session || (!(await can(session?.user as any, 'workDistributionManage', isAdminOrDirectorRole(role))))) {
     return NextResponse.json({ error: 'Only Admin or Director can open a new Work Distribution.' }, { status: 403 });
   }
 

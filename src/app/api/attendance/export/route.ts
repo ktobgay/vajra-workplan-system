@@ -6,6 +6,7 @@ import { currentAttendeeStatus } from '@/lib/attendance';
 import type { DailyStatus } from '@/lib/dailyAttendance';
 import type { ExportPerson } from '@/lib/dailyAttendanceExport';
 import { attendanceExportResponse } from '@/lib/attendanceExportResponse';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (role !== 'ADMIN') return NextResponse.json({ error: 'Only Admin can export attendance.' }, { status: 403 });
+  if (!(await can(session.user as any, 'attendanceLog', role === 'ADMIN'))) return NextResponse.json({ error: 'Only Admin can export attendance.' }, { status: 403 });
 
   const { searchParams } = new URL(req.url);
   const match = /^(\d{4})-(\d{2})$/.exec(searchParams.get('month') ?? '');

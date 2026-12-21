@@ -1,0 +1,61 @@
+import { prisma } from '@/lib/prisma';
+import type { FeatureKey } from '@/lib/features';
+import {
+  canManageDriverVehicleMasterDataNormally,
+  canManageProjectsAndTopicsNormally,
+  canManageStoreProcurementMasterDataNormally,
+  isMechanicalHeadStrictNormally,
+  isRealMechanicalHead,
+  isStoreProcurementHeadStrictNormally,
+} from '@/lib/org';
+import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
+
+/**
+ * What each feature would be for this person with no Allow/Block — the same
+ * rules the pages use. Shown in Access Control next to each switch.
+ */
+export async function normalAccess(user: { id: string; systemRole: string }): Promise<Record<FeatureKey, boolean>> {
+  const admin = user.systemRole === 'ADMIN';
+  const adminOrDirector = admin || user.systemRole === 'DIRECTOR';
+  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier] = await Promise.all([
+    isStoreProcurementHeadStrictNormally(user),
+    isMechanicalHeadStrictNormally(user),
+    isRealMechanicalHead(user),
+    canManageStoreProcurementMasterDataNormally(user),
+    canManageDriverVehicleMasterDataNormally(user),
+    canManageProjectsAndTopicsNormally(user),
+    prisma.orgNode.count({ where: { heads: { some: { userId: user.id } } } }),
+    headOf(MR_PREPARER_NODE),
+    headOf(MR_VERIFIER_NODE),
+  ]);
+  return {
+    workPlan: true,
+    workDistribution: true,
+    workReport: true,
+    dailyAttendance: true,
+    manpowerRequisitions: true,
+    reservations: true,
+    materialRequests: true,
+    store,
+    vehicleEngagement: mech,
+    dashboard: adminOrDirector || headsAny > 0,
+    musterRoll: adminOrDirector || preparer === user.id || verifier === user.id,
+    masterData: adminOrDirector || tools || realMech,
+    orgChart: admin,
+    users: admin,
+    attendanceLog: admin,
+    branding: admin,
+    workPlanManage: adminOrDirector,
+    workDistributionManage: adminOrDirector,
+    inventoryExpense: admin,
+    attendanceCards: adminOrDirector,
+    leaveFinal: adminOrDirector,
+    masterWorkers: adminOrDirector,
+    masterDrivers: drivers,
+    masterTools: tools,
+    masterProjects: projects,
+    employeeSync: adminOrDirector,
+    personalDetails: adminOrDirector,
+    orgEdit: adminOrDirector,
+  };
+}

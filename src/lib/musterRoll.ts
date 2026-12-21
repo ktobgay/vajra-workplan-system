@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import { overrideFor } from '@/lib/access';
 import { otHoursSplit, otRates, REGULAR_DAY_HOURS } from './otWages';
 import { plannedDriversByGroup } from './plannedDrivers';
 import { resolveNodeHeadUserId } from './org';
@@ -264,7 +265,7 @@ export async function computeMusterRoll(month: string, category: MrCategory, adj
 export const MR_PREPARER_NODE = 'HR & Admin Head (Support & Administrative)';
 export const MR_VERIFIER_NODE = 'Project Engineer (Project Execution)';
 
-async function headOf(nodeName: string): Promise<string | null> {
+export async function headOf(nodeName: string): Promise<string | null> {
   const node = await prisma.orgNode.findFirst({ where: { name: nodeName }, select: { id: true } });
   return node ? resolveNodeHeadUserId(node.id) : null;
 }
@@ -287,8 +288,11 @@ export async function musterRollAccess(user: { id: string; systemRole: string })
   const isVerifier = verifier === user.id;
   const isDirector = user.systemRole === 'DIRECTOR';
   const isAdmin = user.systemRole === 'ADMIN';
+  // Access Control: Block removes muster rolls completely; Allow lets them view.
+  const set = await overrideFor(user.id, 'musterRoll');
+  if (set === false) return { canView: false, canEdit: false, canPrepare: false, canVerify: false, canApprove: false };
   return {
-    canView: isPreparer || isVerifier || isDirector || isAdmin,
+    canView: set === true || isPreparer || isVerifier || isDirector || isAdmin,
     canEdit: isPreparer || isAdmin,
     canPrepare: isPreparer,
     canVerify: isVerifier,

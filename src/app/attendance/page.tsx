@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { DateField, MonthField } from '@/components/DateField';
 import { useSession } from 'next-auth/react';
+import { useAccess } from '@/lib/useAccess';
 import { CalendarDatePicker } from '@/components/CalendarDatePicker';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
 
@@ -30,8 +31,9 @@ function formatDate(d: string) {
 
 export default function AttendancePage() {
   const { data: session } = useSession();
+  const { has } = useAccess();
   const role = (session?.user as any)?.role;
-  const isAdmin = role === 'ADMIN';
+  const isAdmin = has('attendanceLog', role === 'ADMIN');
 
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [error, setError] = useState('');

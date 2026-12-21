@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
 import { isSodOfPlan } from '@/lib/sod';
 import { flattenEntryItems, parseEntryItems, type EntryItemInput } from '@/lib/entryItems';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 /**
  * Who may add an entry to each fixed agenda section:
@@ -40,7 +41,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   }
 
   if (section === 'DRIVERS_OPERATORS') {
-    const isAllowed = role === 'ADMIN' || role === 'DIRECTOR' || (await isSodOfPlan(params.id, userId));
+    const isAllowed = (await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role))) || (await isSodOfPlan(params.id, userId));
     if (!isAllowed) {
       return NextResponse.json({ error: 'Only the assigned SOD, Director, or Admin can fill Drivers & Operators.' }, { status: 403 });
     }

@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getWeeklyExpenseTree, getExpenseTrend, getExpenseTrendBuckets, mondayOf, subtreeNodeIds } from '@/lib/weeklyExpense';
+import { can, isAdminOrDirectorRole, overrideFor } from '@/lib/access';
 
 const TREND_WEEKS = 8;
 
@@ -21,8 +22,9 @@ export async function GET(req: Request) {
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
 
+  if ((await overrideFor(userId, 'dashboard')) === false) return NextResponse.json({ error: 'You don\'t have access to the Dashboard. Ask Admin if you need it.' }, { status: 403 });
   let scope: { id: string; name: string; type: string }[] | null = null;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session.user as any, 'dashboard', isAdminOrDirectorRole(role)))) {
     const headed = await prisma.orgNode.findMany({
       where: { heads: { some: { userId } } },
       select: { id: true, name: true, type: true },

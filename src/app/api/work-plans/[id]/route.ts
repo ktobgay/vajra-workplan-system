@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getNodesUserCanFill } from '@/lib/org';
 import { currentAttendeeStatus } from '@/lib/attendance';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -65,7 +66,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // still sees Agenda 1/3/4 (open floor) and their own unit's Agenda 2 rows.
   const role = (session.user as any).role;
   const userId = (session.user as any).id;
-  if (role === 'ADMIN' || role === 'DIRECTOR') {
+  if (await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role))) {
     return NextResponse.json(withLiveAttendees);
   }
   const myNodes = await getNodesUserCanFill(userId, role);
@@ -95,7 +96,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   const role = (session.user as any).role;
   // Meeting Info is Admin/Director-only to view at all (see the Work Plan
   // page) — editing follows the same line, no SOD exception.
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can edit meeting info.' }, { status: 403 });
   }
 
@@ -112,7 +113,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || (role !== 'ADMIN' && role !== 'DIRECTOR')) {
+  if (!session || (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role))))) {
     return NextResponse.json({ error: 'Only Admin or Director can delete a plan' }, { status: 403 });
   }
   await prisma.workPlan.delete({ where: { id: params.id } });

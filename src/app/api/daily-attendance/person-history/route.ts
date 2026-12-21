@@ -3,13 +3,14 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { STATUS_LABEL, type AttendanceKind, type DailyStatus } from '@/lib/dailyAttendance';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Please sign in first.' }, { status: 401 });
 
   const me = session.user as any;
-  const isAdminOrDirector = me.role === 'ADMIN' || me.role === 'DIRECTOR';
+  const isAdminOrDirector = await can(me, 'leaveFinal', isAdminOrDirectorRole(me.role));
   const { searchParams } = new URL(req.url);
   const kind = searchParams.get('kind') as AttendanceKind | null;
   const id = searchParams.get('id');

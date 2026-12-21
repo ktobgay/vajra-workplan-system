@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -16,7 +17,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // Attendees are Admin/Director-only, same as Meeting Info — no SOD
   // exception (Attendees isn't visible to a non-admin/director at all).
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 

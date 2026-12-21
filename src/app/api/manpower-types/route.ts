@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getAncestorIds } from '@/lib/org';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
   if (!label) return NextResponse.json({ error: 'label is required' }, { status: 400 });
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'masterWorkers', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can manage Master Data.' }, { status: 403 });
   }
 

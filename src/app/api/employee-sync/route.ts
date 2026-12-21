@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { cleanValue, compareSheet, FIELDS_FOR, SHEET_SITE, tidy, type SheetEmployee, type SyncField, type SyncKind, type SystemPerson } from '@/lib/employeeSheet';
 import { currentSite, prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ async function refuse() {
   const session = await getServerSession(authOptions);
   if (!session?.user) return fail('Unauthorized', 401);
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') return fail('Only Admin or Director can use the employee sheet.', 403);
+  if (!(await can(session.user as any, 'employeeSync', isAdminOrDirectorRole(role)))) return fail('Only Admin or Director can use the employee sheet.', 403);
   if (currentSite() !== SHEET_SITE) return fail('The employee sheet is only for VCSC-2.', 400);
   return null;
 }

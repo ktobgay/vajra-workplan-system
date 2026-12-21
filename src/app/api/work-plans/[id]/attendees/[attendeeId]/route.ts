@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { ATTENDEE_STATUSES } from '@/lib/attendance';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 /** Mark an attendee's status for the day (and an optional remark) — this is
  * the actual attendance-taking action, not a destructive edit, so it's kept
@@ -20,7 +21,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; at
   // Attendees are Admin/Director-only, same as Meeting Info — no SOD
   // exception (Attendees isn't visible to a non-admin/director at all).
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 
@@ -50,7 +51,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string; a
   }
 
   const role = (session.user as any).role;
-  if (role !== 'ADMIN' && role !== 'DIRECTOR') {
+  if (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role)))) {
     return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 

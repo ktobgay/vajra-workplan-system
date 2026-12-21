@@ -2,12 +2,13 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 /** Admin-defined PIU roles beyond the 4 built-in PiuRole enum values. */
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if ((session.user as any).role !== 'ADMIN') return NextResponse.json({ error: 'Only Admin can manage PIU roles.' }, { status: 403 });
+  if (!(await can(session.user as any, 'users', (session.user as any).role === 'ADMIN'))) return NextResponse.json({ error: 'Only Admin can manage PIU roles.' }, { status: 403 });
 
   const rows = await prisma.customPiuRole.findMany({
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
@@ -19,7 +20,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if ((session.user as any).role !== 'ADMIN') return NextResponse.json({ error: 'Only Admin can manage PIU roles.' }, { status: 403 });
+  if (!(await can(session.user as any, 'users', (session.user as any).role === 'ADMIN'))) return NextResponse.json({ error: 'Only Admin can manage PIU roles.' }, { status: 403 });
 
   const { label } = await req.json();
   const name = typeof label === 'string' ? label.trim() : '';

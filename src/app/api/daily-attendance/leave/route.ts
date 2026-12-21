@@ -6,11 +6,12 @@ import { parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance'
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
 import { eachDay, inclusiveDays } from '@/lib/leave';
 import { loadUnits, type UnitSubject } from '@/lib/personUnit';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 async function currentUser() {
   const session = await getServerSession(authOptions);
   const me = session?.user as { id?: string; role?: string; name?: string } | undefined;
-  return me?.id ? { id: me.id, name: me.name ?? '', isAdminOrDirector: me.role === 'ADMIN' || me.role === 'DIRECTOR' } : null;
+  return me?.id ? { id: me.id, name: me.name ?? '', isAdminOrDirector: await can(me, 'leaveFinal', isAdminOrDirectorRole(me.role)) } : null;
 }
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 

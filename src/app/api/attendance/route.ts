@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { currentAttendeeStatus } from '@/lib/attendance';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 /**
  * Attendance is read straight off Attendee rows — every Work Plan's
@@ -16,7 +17,7 @@ export async function GET() {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (role !== 'ADMIN') return NextResponse.json({ error: 'Only Admin can view attendance.' }, { status: 403 });
+  if (!(await can(session.user as any, 'attendanceLog', role === 'ADMIN'))) return NextResponse.json({ error: 'Only Admin can view attendance.' }, { status: 403 });
 
   const plans = await prisma.workPlan.findMany({
     orderBy: { meetingDate: 'desc' },

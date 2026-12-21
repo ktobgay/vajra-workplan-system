@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { canUserFillNode } from '@/lib/org';
 import { flattenEntryItems, parseEntryItems } from '@/lib/entryItems';
 import { isSodOfPlan } from '@/lib/sod';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 async function canEditEntry(
   session: any,
@@ -12,7 +13,7 @@ async function canEditEntry(
 ) {
   const role = session.user.role;
   const userId = session.user.id;
-  if (role === 'ADMIN' || role === 'DIRECTOR') return true;
+  if (await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role))) return true;
   if (entry.section === 'WORK_DISTRIBUTION' && entry.orgNodeId) {
     return canUserFillNode({ id: userId, systemRole: role }, entry.orgNodeId);
   }

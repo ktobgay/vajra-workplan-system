@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { can, isAdminOrDirectorRole } from '@/lib/access';
 
 export async function GET() {
   const settings =
@@ -13,7 +14,7 @@ export async function GET() {
 export async function PATCH(req: Request) {
   const session = await getServerSession(authOptions);
   const role = (session?.user as any)?.role;
-  if (!session || role !== 'ADMIN') {
+  if (!session || !(await can(session.user as any, 'branding', role === 'ADMIN'))) {
     return NextResponse.json({ error: 'Only Admin (IT Officer) can edit branding' }, { status: 403 });
   }
 

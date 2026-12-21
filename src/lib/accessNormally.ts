@@ -50,6 +50,8 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     inventoryExpense: admin,
     attendanceCards: adminOrDirector,
     leaveFinal: adminOrDirector,
+    leaveViewAll: adminOrDirector,
+    joiningDates: adminOrDirector || headsAny > 0,
     masterWorkers: adminOrDirector,
     masterDrivers: drivers,
     masterTools: tools,

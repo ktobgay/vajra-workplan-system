@@ -42,9 +42,12 @@ export async function GET(req: Request) {
     sections: sections.map((s) => ({
       ...s,
       people: s.people.map((p) => {
+        // Pay never goes to this page.
+        const { dailyRate, ...shown } = p;
+        void dailyRate;
         const row = rows.get(subjectKey(p.kind, p.id))?.get(dateStr!);
         return {
-          ...p,
+          ...shown,
           bloodGroup: canCards ? p.bloodGroup : null,
           emergencyContact: canCards ? p.emergencyContact : null,
           status: row?.status ?? null,
@@ -60,6 +63,7 @@ export async function GET(req: Request) {
       from: l.fromStatus,
       to: l.toStatus,
       by: l.changedBy.name,
+      reason: l.reason ?? null,
       at: l.changedAt,
     })),
   });
@@ -78,6 +82,17 @@ export async function PUT(req: Request) {
   const body = await req.json();
   const date = parseAttendanceDate(body.date);
   if (!date || !Array.isArray(body.entries)) return NextResponse.json({ error: 'date and entries are required' }, { status: 400 });
+
+  // Changing someone from Leave back to Present / LP needs a reason (kept in the log).
+  const dayKey = date.toISOString().slice(0, 10);
+  const current = await attendanceRows(date, new Date(date.getTime() + DAY_MS));
+  for (const e of body.entries) {
+    if (!e?.kind || !e?.id) continue;
+    const was = current.get(subjectKey(e.kind, String(e.id)))?.get(dayKey)?.status;
+    if (was === 'LEAVE' && (e.status === 'PRESENT' || e.status === 'LATE_PRESENT') && !(typeof e.reason === 'string' && e.reason.trim())) {
+      return NextResponse.json({ error: 'Give a reason when changing Leave to Present.' }, { status: 400 });
+    }
+  }
   await saveDailyAttendance(date, body.entries, userId);
   return NextResponse.json({ ok: true });
 }

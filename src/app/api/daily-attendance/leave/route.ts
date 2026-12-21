@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
+import { attendanceRoster, parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
+import { computePersonLeaveBalance, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
 import { eachDay, inclusiveDays } from '@/lib/leave';
 import { loadUnits, type UnitSubject } from '@/lib/personUnit';
@@ -11,7 +12,11 @@ import { can, isAdminOrDirectorRole } from '@/lib/access';
 async function currentUser() {
   const session = await getServerSession(authOptions);
   const me = session?.user as { id?: string; role?: string; name?: string } | undefined;
-  return me?.id ? { id: me.id, name: me.name ?? '', isAdminOrDirector: await can(me, 'leaveFinal', isAdminOrDirectorRole(me.role)) } : null;
+  if (!me?.id) return null;
+  const isAdminOrDirector = await can(me, 'leaveFinal', isAdminOrDirectorRole(me.role));
+  // Everyone's leave and balances: final approvers, plus Access Control's "See all leave".
+  const canViewAll = isAdminOrDirector || (await can(me, 'leaveViewAll', isAdminOrDirectorRole(me.role)));
+  return { id: me.id, name: me.name ?? '', isAdminOrDirector, canViewAll, role: me.role };
 }
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
@@ -36,7 +41,7 @@ export async function GET(req: NextRequest) {
 
   const [leaves, units] = await Promise.all([
     prisma.leaveApplication.findMany({
-      where: me.isAdminOrDirector ? {} : { OR: [{ supervisorId: me.id }, { submittedById: me.id }, { userId: me.id }] },
+      where: me.canViewAll ? {} : { OR: [{ supervisorId: me.id }, { submittedById: me.id }, { userId: me.id }] },
       orderBy: { createdAt: 'desc' },
       take: 500,
       include: {
@@ -55,6 +60,7 @@ export async function GET(req: NextRequest) {
     prisma.driverVehicle.findMany({ where: { id: { in: ids(leaves.map((l) => l.driverVehicleId)) } }, select: { id: true, eid: true, orgNodeId: true } }),
   ]);
   const workerById = new Map(workers.map((w) => [w.id, w]));
+  const { people, balances } = await leaveBalances(me, leaves);
   const driverById = new Map(drivers.map((d) => [d.id, d]));
 
   return NextResponse.json({
@@ -77,8 +83,60 @@ export async function GET(req: NextRequest) {
       };
     }),
     departments: units.tree(),
-    me,
+    people,
+    balances,
+    me: {
+      id: me.id,
+      name: me.name,
+      isAdminOrDirector: me.isAdminOrDirector,
+      canViewAll: me.canViewAll,
+      // Access Control "Edit joining dates": normally Admin, Director and unit heads.
+      canEditJoining: await can(me, 'joiningDates', async () => isAdminOrDirectorRole(me.role) || (await prisma.orgNodeHead.count({ where: { userId: me.id } })) > 0),
+    },
   });
+}
+
+/**
+ * This year's leave balance (leave policy) for everyone the viewer may see:
+ * all staff for those who see all leave, otherwise themselves and the people
+ * whose leave is in their list. The pay-based encashment only for final approvers.
+ */
+async function leaveBalances(
+  me: { id: string; isAdminOrDirector: boolean; canViewAll: boolean },
+  leaves: { subjectKind: string; userId: string | null; workerId: string | null; driverVehicleId: string | null }[]
+) {
+  const key = (kind: string, id: string | null) => `${kind}:${id}`;
+  const subjectOf = (l: { subjectKind: string; userId: string | null; workerId: string | null; driverVehicleId: string | null }) =>
+    key(l.subjectKind, l.userId ?? l.workerId ?? l.driverVehicleId);
+  const wanted = new Set([key('USER', me.id), ...leaves.map(subjectOf)]);
+  const roster = (await attendanceRoster()).flatMap((sec) => sec.people.map((p) => ({ ...p, section: sec.title })));
+  const shown = roster.filter((p) => me.canViewAll || wanted.has(key(p.kind, p.id)));
+
+  const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+  const [apps, att] = await Promise.all([
+    prisma.leaveApplication.findMany({
+      where: { fromDate: { gte: yearStart } },
+      select: { subjectKind: true, userId: true, workerId: true, driverVehicleId: true, leaveType: true, totalDays: true, approvedDays: true, finalStatus: true, supervisorStatus: true, fromDate: true, toDate: true, approvedFromDate: true, approvedToDate: true },
+    }),
+    prisma.dailyAttendance.findMany({ where: { date: { gte: yearStart }, status: 'LEAVE' }, select: { date: true, userId: true, workerId: true, driverVehicleId: true } }),
+  ]);
+  const appsBy = new Map<string, typeof apps>();
+  for (const a of apps) appsBy.set(subjectOf(a), [...(appsBy.get(subjectOf(a)) ?? []), a]);
+  const attBy = new Map<string, string[]>();
+  for (const a of att) {
+    const k = a.userId ? key('USER', a.userId) : a.workerId ? key('WORKER', a.workerId) : key('DRIVER', a.driverVehicleId);
+    attBy.set(k, [...(attBy.get(k) ?? []), a.date.toISOString().slice(0, 10)]);
+  }
+
+  const balances: Record<string, PersonLeaveBalance> = {};
+  for (const p of shown) {
+    const k = key(p.kind, p.id);
+    balances[k] = computePersonLeaveBalance(p.joiningDate, appsBy.get(k) ?? [], me.isAdminOrDirector ? p.dailyRate : null, new Date(), attBy.get(k) ?? []);
+  }
+  return {
+    people: shown.map((p) => ({ key: key(p.kind, p.id), kind: p.kind, id: p.id, name: p.name, eid: p.eid, detail: p.detail, department: p.department || p.section })),
+    balances,
+  };
 }
 
 /**

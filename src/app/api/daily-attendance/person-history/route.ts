@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { STATUS_LABEL, type AttendanceKind, type DailyStatus } from '@/lib/dailyAttendance';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
+import { computePersonLeaveBalance } from '@/lib/leavePolicy';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -23,21 +24,21 @@ export async function GET(req: Request) {
   const [person, records, logs] = await Promise.all([
     kind === 'USER'
       ? prisma.user
-          .findUnique({ where: { id }, select: { id: true, name: true, eid: true, designation: true, active: true } })
-          .then((u) => u && { id: u.id, name: u.name, eid: u.eid, detail: u.designation || '', active: u.active })
+          .findUnique({ where: { id }, select: { id: true, name: true, eid: true, designation: true, active: true, joiningDate: true, salaryPerDay: true } })
+          .then((u) => u && { id: u.id, name: u.name, eid: u.eid, detail: u.designation || '', active: u.active, joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null, dailyRate: u.salaryPerDay ?? null })
       : kind === 'WORKER'
         ? prisma.worker
             .findUnique({
               where: { id },
-              select: { id: true, name: true, eid: true, designation: true, active: true, orgNode: { select: { name: true } } },
+              select: { id: true, name: true, eid: true, designation: true, active: true, joiningDate: true, dailyWage: true, orgNode: { select: { name: true } } },
             })
-            .then((w) => w && { id: w.id, name: w.name, eid: w.eid, detail: [w.designation, w.orgNode?.name].filter(Boolean).join(' · '), active: w.active })
+            .then((w) => w && { id: w.id, name: w.name, eid: w.eid, detail: [w.designation, w.orgNode?.name].filter(Boolean).join(' · '), active: w.active, joiningDate: w.joiningDate ? w.joiningDate.toISOString().slice(0, 10) : null, dailyRate: w.dailyWage ?? null })
         : prisma.driverVehicle
             .findUnique({
               where: { id },
-              select: { id: true, driverName: true, eid: true, vehicle: true, vehicleNumberPlate: true, active: true },
+              select: { id: true, driverName: true, eid: true, vehicle: true, vehicleNumberPlate: true, active: true, joiningDate: true, dailyWage: true },
             })
-            .then((d) => d && { id: d.id, name: d.driverName, eid: d.eid, detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '), active: d.active }),
+            .then((d) => d && { id: d.id, name: d.driverName, eid: d.eid, detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '), active: d.active, joiningDate: d.joiningDate ? d.joiningDate.toISOString().slice(0, 10) : null, dailyRate: d.dailyWage ?? null }),
     prisma.dailyAttendance.findMany({
       where: { [field]: id },
       include: { markedBy: { select: { name: true } } },
@@ -65,7 +66,8 @@ export async function GET(req: Request) {
         ? { workerId: id }
         : { driverVehicleId: id };
 
-  const [leaves] = await Promise.all([
+  const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+  const [leaves, attLeaves] = await Promise.all([
     prisma.leaveApplication.findMany({
       where: leaveWhere,
       orderBy: { createdAt: 'desc' },
@@ -75,12 +77,25 @@ export async function GET(req: Request) {
         finalBy: { select: { name: true } },
       },
     }),
+    prisma.dailyAttendance.findMany({ where: { ...leaveWhere, date: { gte: yearStart }, status: 'LEAVE' }, select: { date: true } }),
   ]);
 
+  // Leave balance under the leave policy. Pay (and so the encashment amount)
+  // only for Admin / Director.
+  const { dailyRate, ...shownPerson } = person;
+  const leaveBalance = computePersonLeaveBalance(
+    person.joiningDate,
+    leaves,
+    isAdminOrDirector ? dailyRate : null,
+    new Date(),
+    attLeaves.map((a) => a.date.toISOString().slice(0, 10))
+  );
+
   return NextResponse.json({
-    person,
+    person: shownPerson,
     kind,
     summary,
+    leaveBalance,
     leaves: leaves.map((lv) => ({
       id: lv.id,
       leaveType: lv.leaveType,
@@ -90,6 +105,8 @@ export async function GET(req: Request) {
       approvedFromDate: lv.approvedFromDate ? lv.approvedFromDate.toISOString().slice(0, 10) : null,
       approvedToDate: lv.approvedToDate ? lv.approvedToDate.toISOString().slice(0, 10) : null,
       approvedDays: lv.approvedDays,
+      serialNo: lv.serialNo,
+      emergencyOverride: lv.emergencyOverride,
       // Why someone took leave is only for those who decide on it, and themselves.
       reason: isAdminOrDirector || [lv.supervisorId, lv.submittedById, lv.userId].includes(me.id) ? lv.reason : '—',
       supervisorName: lv.supervisor?.name || lv.supervisorName || '—',
@@ -112,6 +129,7 @@ export async function GET(req: Request) {
       fromStatus: l.fromStatus,
       toStatus: l.toStatus,
       changedBy: l.changedBy.name,
+      reason: l.reason ?? null,
       changedAt: l.changedAt.toISOString(),
     })),
   });

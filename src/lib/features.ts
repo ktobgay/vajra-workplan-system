@@ -56,6 +56,8 @@ export const FEATURES: Feature[] = [
   { key: 'inventoryExpense', kind: 'action', group: 'Work Plan and Distribution', label: 'Enter Inventory Expense (Work Report Section D)', normally: 'Admin.' },
   { key: 'attendanceCards', kind: 'action', group: 'Attendance and leave', label: 'QR codes and ID cards', normally: 'Admin and Director.', allowGives: 'Download QR codes, print ID cards and edit card details (blood group, emergency contact).' },
   { key: 'leaveFinal', kind: 'action', group: 'Attendance and leave', label: 'Final leave approval (GM/HRAD)', normally: 'Admin and Director.', allowGives: 'Sees every leave application and gives final approval.' },
+  { key: 'leaveViewAll', kind: 'action', group: 'Attendance and leave', label: 'See all leave applications and balances', normally: 'Admin and Director (anyone with final leave approval).', allowGives: 'Sees every leave application and everyone\'s leave balance, without approving.' },
+  { key: 'joiningDates', kind: 'action', group: 'Attendance and leave', label: 'Edit joining dates', normally: 'Admin, Director and unit heads.', allowGives: 'Sets joining dates, which decide observation, probation and paid leave.' },
   { key: 'masterWorkers', kind: 'action', group: 'Master Data', label: 'Add and edit workers and manpower types', normally: 'Admin and Director.' },
   { key: 'masterDrivers', kind: 'action', group: 'Master Data', label: 'Add and edit drivers and vehicles', normally: 'Admin, Director and the Mechanical head.' },
   { key: 'masterTools', kind: 'action', group: 'Master Data', label: 'Add and edit store tools and equipment', normally: 'The Store & Procurement head only.' },

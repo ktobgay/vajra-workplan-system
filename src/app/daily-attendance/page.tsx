@@ -27,7 +27,7 @@ type Person = {
   markedAt: string | null;
 };
 type Section = { key: string; title: string; kind: Kind; people: Person[] };
-type LogRow = { id: string; kind: Kind; name: string; from: Status | null; to: Status | null; by: string; at: string };
+type LogRow = { id: string; kind: Kind; name: string; from: Status | null; to: Status | null; by: string; reason?: string | null; at: string };
 type Data = { site: string; canMark: boolean; sods: string[]; sections: Section[]; history: LogRow[] };
 
 const OPTIONS: { value: Status; label: string; fg: string; bg: string }[] = [
@@ -50,6 +50,8 @@ export default function DailyAttendancePage() {
   const [data, setData] = useState<Data | null>(null);
   // Unsaved changes, keyed "KIND:id" → status ('' = blank)
   const [edits, setEdits] = useState<Record<string, Status | ''>>({});
+  // Why someone on leave is being marked present; saved in the change log.
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -283,6 +285,21 @@ export default function DailyAttendancePage() {
     return e === undefined ? p.status : e || null;
   };
   const setStatus = (p: Person, status: Status | '') => {
+    let reason = '';
+    if (p.status === 'LEAVE' && (status === 'PRESENT' || status === 'LATE_PRESENT')) {
+      reason = (window.prompt(`${p.name} is on leave today. Why mark them ${status === 'LATE_PRESENT' ? 'Late Present' : 'Present'}? (Saved in the change log with your name.)`) || '').trim();
+      if (!reason) {
+        setError('A reason is needed to change Leave to Present.');
+        return;
+      }
+      setError('');
+    }
+    setReasons((r) => {
+      const next = { ...r };
+      if (reason) next[keyOf(p)] = reason;
+      else delete next[keyOf(p)];
+      return next;
+    });
     setSaved(false);
     setEdits((e) => {
       const next = { ...e };
@@ -298,7 +315,7 @@ export default function DailyAttendancePage() {
     setError('');
     const entries = Object.entries(edits).map(([k, status]) => {
       const [kind, id] = k.split(':');
-      return { kind, id, status: status || null };
+      return { kind, id, status: status || null, reason: reasons[k] || null };
     });
     const res = await fetch('/api/daily-attendance', {
       method: 'PUT',
@@ -311,6 +328,7 @@ export default function DailyAttendancePage() {
       setError(d.error || 'Failed to save attendance.');
       return;
     }
+    setReasons({});
     await load();
     setSaved(true);
   }
@@ -606,6 +624,7 @@ export default function DailyAttendancePage() {
                     <th>Changed by</th>
                     <th>Person</th>
                     <th>Change</th>
+                    <th>Reason</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -617,6 +636,7 @@ export default function DailyAttendancePage() {
                       <td>
                         {statusLabel(h.from)} → <strong style={{ color: look(h.to)?.fg }}>{statusLabel(h.to)}</strong>
                       </td>
+                      <td className="meta">{h.reason || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1018,6 +1038,13 @@ export default function DailyAttendancePage() {
                       <Chip label="Absent" n={personHistory.summary.ABSENT} fg="#8e1b1b" bg="#f8d7d7" />
                     </div>
                   )}
+                  {personHistory.leaveBalance && (
+                    <div className="meta" style={{ fontSize: 12.5 }}>
+                      <b>{personHistory.leaveBalance.phaseLabel}</b>
+                      {personHistory.leaveBalance.joiningDate ? ` · joined ${personHistory.leaveBalance.joiningDate}` : ''} · Casual Leave left{' '}
+                      <b>{personHistory.leaveBalance.casualRemaining}d</b> · Earned Leave left <b>{personHistory.leaveBalance.earnedLeaveRemaining}d</b>
+                    </div>
+                  )}
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button type="button" className={historyTab === 'records' ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setHistoryTab('records')}>
@@ -1084,6 +1111,7 @@ export default function DailyAttendancePage() {
                                   ) : (
                                     <span>Changed from <b>{statusLabel(l.fromStatus)}</b> to {badgeFor(l.toStatus)}</span>
                                   )}
+                                  {l.reason && <div className="meta">Reason: {l.reason}</div>}
                                 </td>
                                 <td>{l.changedBy}</td>
                               </tr>

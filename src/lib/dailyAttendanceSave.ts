@@ -12,14 +12,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function saveDailyAttendance(date: Date, rawEntries: unknown[], userId: string) {
   const body = { entries: rawEntries } as { entries: any[] };
-  type Entry = { kind: AttendanceKind; id: string; field: 'workerId' | 'driverVehicleId' | 'userId'; status: string | null };
+  type Entry = { kind: AttendanceKind; id: string; field: 'workerId' | 'driverVehicleId' | 'userId'; status: string | null; reason: string | null };
   const entries: Entry[] = [];
   for (const e of body.entries) {
     const field = e?.kind === 'WORKER' ? 'workerId' : e?.kind === 'DRIVER' ? 'driverVehicleId' : e?.kind === 'USER' ? 'userId' : null;
     if (!field || !e?.id) continue;
     const status = e.status === null || e.status === '' ? null : e.status;
     if (status !== null && !(DAILY_STATUSES as readonly string[]).includes(status)) continue;
-    entries.push({ kind: e.kind, id: String(e.id), field, status });
+    // Why someone was changed (e.g. Leave back to Present); kept in the change log.
+    const reason = typeof e.reason === 'string' ? e.reason.trim().slice(0, 500) || null : null;
+    entries.push({ kind: e.kind, id: String(e.id), field, status, reason });
   }
   if (entries.length === 0) return;
 
@@ -67,7 +69,7 @@ export async function saveDailyAttendance(date: Date, rawEntries: unknown[], use
     }
     ops.push(
       prisma.dailyAttendanceLog.create({
-        data: { date, kind: e.kind, subjectId: e.id, subjectName: names.get(key)!, fromStatus: from, toStatus: e.status, changedById: userId },
+        data: { date, kind: e.kind, subjectId: e.id, subjectName: names.get(key)!, fromStatus: from, toStatus: e.status, changedById: userId, reason: e.reason },
       })
     );
 

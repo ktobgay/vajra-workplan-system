@@ -74,6 +74,7 @@ model User {
   bloodGroup        String?
   emergencyContact  String?
   phone             String?
+  joiningDate       DateTime?      @db.Date // leave policy: observation / probation / confirmed
   createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
@@ -523,6 +524,7 @@ model Worker {
   bloodGroup       String?
   emergencyContact String?
   phone            String?
+  joiningDate      DateTime?         @db.Date
   tpn              String?
   orgNodeId        String?
   orgNode          OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
@@ -539,7 +541,7 @@ model Worker {
 }
 
 model DriverVehicle {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   driverName         String
   eid                String? // employee ID, entered by hand
   vehicle            String?
@@ -560,11 +562,12 @@ model DriverVehicle {
   bloodGroup         String?
   emergencyContact   String?
   phone              String?
+  joiningDate        DateTime? @db.Date
   orgNodeId          String?
-  orgNode            OrgNode? @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
-  active             Boolean  @default(true)
-  order              Int      @default(0)
-  createdAt          DateTime @default(now())
+  orgNode            OrgNode?  @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active             Boolean   @default(true)
+  order              Int       @default(0)
+  createdAt          DateTime  @default(now())
 
   distributionGroups   WorkDistributionGroup[]
   groupDrivers         WorkDistributionGroupDriver[]
@@ -1000,6 +1003,7 @@ model DailyAttendanceLog {
   distanceMeters Int?
   latitude       Float?
   longitude      Float?
+  reason         String? // why Leave was changed to Present
   changedAt      DateTime @default(now())
 
   @@index([date])
@@ -1207,6 +1211,7 @@ model MusterRoll {
 // Digital Leave Form mirroring VAJRA INFRATECH PTE. LTD. (VIPL_VCSC-2_FSS_FRM_LeaveForm)
 model LeaveApplication {
   id               String  @id @default(cuid())
+  serialNo         String? // e.g. LV-2026-0001
   subjectKind      String // USER | WORKER | DRIVER
   userId           String?
   user             User?   @relation("LeaveApplicantUser", fields: [userId], references: [id], onDelete: SetNull)
@@ -1233,6 +1238,8 @@ model LeaveApplication {
   filledByColleague  Boolean @default(false)
   colleagueName      String?
   colleagueContact   String?
+  emergencyOverride  Boolean @default(false) // higher authority skipped the leave policy checks
+  overrideReason     String?
   submittedById      String?
   submittedBy        User?   @relation("LeaveSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
 
@@ -1260,6 +1267,7 @@ model LeaveApplication {
   @@index([userId])
   @@index([workerId])
   @@index([driverVehicleId])
+  @@index([serialNo])
   @@map("leave_applications")
 }
 

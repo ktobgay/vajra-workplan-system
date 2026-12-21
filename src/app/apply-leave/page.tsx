@@ -5,8 +5,15 @@ import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { Bell, Camera, CameraOff, CheckCircle2, Clock, Printer, QrCode, RefreshCw, XCircle } from 'lucide-react';
 import { toLocalISODate } from '@/lib/format';
+import { LEAVE_POLICY, LEAVE_TYPE_LABELS } from '@/lib/leavePolicy';
 
-type LeaveType = 'DAY_LEAVE' | 'LONG_LEAVE' | 'LEAVE_WITHOUT_PAY';
+type LeaveType = string;
+type Policy = {
+  phase: 'OBSERVATION' | 'PROBATION' | 'CONFIRMED' | 'UNKNOWN';
+  phaseLabel: string;
+  probationEndDate: string | null;
+  rows: { type: string; label: string; entitlementLabel: string; condition: string; accrued: number | null; used: number; pending: number; remaining: number | null }[];
+};
 type PersonInfo = {
   kind: 'USER' | 'WORKER' | 'DRIVER';
   id: string;
@@ -18,11 +25,7 @@ type PersonInfo = {
 };
 type SupOpt = { id: string; name: string; designation: string; departments: string[] };
 
-const LEAVE_LABELS: Record<LeaveType, string> = {
-  DAY_LEAVE: 'Day leave',
-  LONG_LEAVE: 'Long leave',
-  LEAVE_WITHOUT_PAY: 'Leave Without Pay',
-};
+const LEAVE_LABELS: Record<LeaveType, string> = LEAVE_TYPE_LABELS;
 
 // The scanned ID-card code, remembered on this phone.
 const STORAGE_KEY = 'vajra_self_leave_card';
@@ -40,6 +43,9 @@ export default function SelfApplyLeavePage() {
   const [person, setPerson] = useState<PersonInfo | null>(null);
   const [cardCode, setCardCode] = useState('');
   const [supervisors, setSupervisors] = useState<SupOpt[]>([]);
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [emergency, setEmergency] = useState(false);
+  const [emergencyReason, setEmergencyReason] = useState('');
   const [leaves, setLeaves] = useState<any[]>([]);
   const [loadingPerson, setLoadingPerson] = useState(false);
   const [scanErr, setScanErr] = useState('');
@@ -51,7 +57,7 @@ export default function SelfApplyLeavePage() {
   const rafRef = useRef<number | null>(null);
 
   // Form fields
-  const [leaveType, setLeaveType] = useState<LeaveType>('DAY_LEAVE');
+  const [leaveType, setLeaveType] = useState<LeaveType>('CASUAL_LEAVE');
   const [fromDate, setFromDate] = useState(toLocalISODate(new Date()));
   const [toDate, setToDate] = useState(toLocalISODate(new Date()));
   const [contact, setContact] = useState('');
@@ -96,6 +102,7 @@ export default function SelfApplyLeavePage() {
       setCardCode(code);
       setPerson(d.person);
       setSupervisors(d.supervisors || []);
+      setPolicy(d.policy || null);
       if (!silent) setSupervisorId(d.supervisors?.length === 1 ? d.supervisors[0].id : '');
       const nextLeaves = d.leaves || [];
       setLeaves(nextLeaves);
@@ -261,6 +268,8 @@ export default function SelfApplyLeavePage() {
           reason,
           supervisorId: supervisorId || null,
           applicantSignature: sig,
+          emergencyOverride: emergency,
+          overrideReason: emergency ? emergencyReason : '',
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -269,6 +278,8 @@ export default function SelfApplyLeavePage() {
         return;
       }
       setReason('');
+      setEmergency(false);
+      setEmergencyReason('');
       clearSig();
       if (kioskMode) {
         setKioskBanner(`✓ Leave submitted for ${person.name}! Ready for next employee.`);
@@ -408,11 +419,26 @@ export default function SelfApplyLeavePage() {
             <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
               Type of Leave
               <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }}>
-                <option value="DAY_LEAVE">Day leave</option>
-                <option value="LONG_LEAVE">Long leave</option>
-                <option value="LEAVE_WITHOUT_PAY">Leave Without Pay</option>
+                {LEAVE_POLICY.map((p) => {
+                  const row = policy?.rows.find((r) => r.type === p.type);
+                  return (
+                    <option key={p.type} value={p.type}>
+                      {p.label} ({p.entitlementLabel}){row && row.remaining !== null ? ` · ${row.remaining}d left` : ''}
+                    </option>
+                  );
+                })}
               </select>
+              <span style={{ fontWeight: 400, color: '#6b7280' }}>{LEAVE_POLICY.find((p) => p.type === leaveType)?.condition}</span>
             </label>
+
+            {policy && policy.phase !== 'UNKNOWN' && (
+              <div style={{ padding: 10, borderRadius: 8, fontSize: 12, background: policy.phase === 'CONFIRMED' ? '#f0fdf4' : '#fffbeb', color: policy.phase === 'CONFIRMED' ? '#166534' : '#92400e' }}>
+                <b>{policy.phaseLabel}</b>
+                {policy.phase === 'CONFIRMED'
+                  ? ' · Casual Leave is used before Earned Leave or Leave Without Pay.'
+                  : ` · Until ${policy.probationEndDate}, only Leave Without Pay can be taken unless it is an emergency.`}
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 8, alignItems: 'end' }}>
               <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -451,6 +477,19 @@ export default function SelfApplyLeavePage() {
                     </option>
                   ))}
                 </select>
+              </label>
+            )}
+
+            <label style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} style={{ marginTop: 2 }} />
+              <span>
+                <b>Emergency</b> — ask GM/HRAD to allow this leave even though the leave policy doesn&apos;t (first 6 months, or Casual Leave not used yet).
+              </span>
+            </label>
+            {emergency && (
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                What is the emergency?
+                <input type="text" value={emergencyReason} onChange={(e) => setEmergencyReason(e.target.value)} required minLength={5} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }} />
               </label>
             )}
 
@@ -514,7 +553,10 @@ export default function SelfApplyLeavePage() {
               leaves.map((lv) => (
                 <div key={lv.id} style={{ background: '#fff', padding: 14, borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <b>{LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}</b>
+                    <b>
+                      {LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}
+                      {lv.serialNo && <span style={{ fontWeight: 400, color: '#6b7280', fontSize: 11.5 }}> · {lv.serialNo}</span>}
+                    </b>
                     {lv.finalStatus === 'APPROVED' && (
                       <span style={{ background: '#dcfce7', color: '#166534', padding: '3px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <CheckCircle2 size={13} /> Approved ({lv.approvedDays || lv.totalDays}d)

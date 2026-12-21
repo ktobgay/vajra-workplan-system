@@ -3,16 +3,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { ArrowLeft, CheckCircle2, Eye, Printer, Trash2, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, FileText, MessageCircle, Printer, Trash2, UserCheck, XCircle } from 'lucide-react';
+import LeaveBalances, { EmergencyTag, LeavePolicyModal, LeaveProfileModal, type BalancePerson } from '@/components/LeaveBalances';
+import { LEAVE_POLICY, LEAVE_TYPE_LABELS, type PersonLeaveBalance } from '@/lib/leavePolicy';
+import { buildLeaveWhatsAppUrl } from '@/lib/leaveWhatsApp';
 
-type LeaveType = 'DAY_LEAVE' | 'LONG_LEAVE' | 'LEAVE_WITHOUT_PAY';
+type LeaveType = string;
 type Department = { id: string; name: string; depth: number };
 
-const LEAVE_LABELS: Record<LeaveType, string> = {
-  DAY_LEAVE: 'Day leave',
-  LONG_LEAVE: 'Long leave',
-  LEAVE_WITHOUT_PAY: 'Leave Without Pay (Probation/Observation)',
-};
+const LEAVE_LABELS: Record<LeaveType, string> = LEAVE_TYPE_LABELS;
 
 const fmtDate = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '—');
 const calcDays = (from: string, to: string) => {
@@ -27,8 +26,14 @@ export default function LeaveManagementPage() {
   const [data, setData] = useState<{
     leaves: any[];
     departments: Department[];
-    me: { id: string; name: string; isAdminOrDirector: boolean };
+    people: BalancePerson[];
+    balances: Record<string, PersonLeaveBalance>;
+    me: { id: string; name: string; isAdminOrDirector: boolean; canViewAll: boolean; canEditJoining: boolean };
   } | null>(null);
+  const [view, setView] = useState<'requests' | 'balances'>('requests');
+  const [showPolicy, setShowPolicy] = useState(false);
+  const [profile, setProfile] = useState<BalancePerson | null>(null);
+  const [waSend, setWaSend] = useState<{ name: string; phone: string; url: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
   const [search, setSearch] = useState('');
@@ -88,8 +93,26 @@ export default function LeaveManagementPage() {
         body: JSON.stringify(payload),
       });
       if (res.ok) {
+        const lv = reviewItem.leave;
+        const mode = reviewItem.mode;
         setReviewItem(null);
         await load();
+        // After GM/HRAD decides, offer a ready-typed WhatsApp message to the applicant.
+        if (mode === 'final') {
+          const url = buildLeaveWhatsAppUrl({
+            phone: lv.applicantContact,
+            applicantName: lv.applicantName,
+            serialNo: lv.serialNo,
+            statusText: decision === 'APPROVED' ? '✅ APPROVED' : '❌ NOT APPROVED',
+            fromDate: revFrom,
+            toDate: revTo,
+            days: calcDays(revFrom, revTo),
+            supervisorName: lv.supervisor?.name || lv.supervisorName || null,
+            finalByName: data?.me.name || 'GM / HRAD',
+            note: revNote.trim() || null,
+          });
+          if (url) setWaSend({ name: lv.applicantName, phone: lv.applicantContact, url });
+        }
       } else {
         const d = await res.json().catch(() => ({}));
         setRevErr(d.error || 'Could not save the decision.');
@@ -177,18 +200,16 @@ export default function LeaveManagementPage() {
     <div class="title">LEAVE FORM</div>
     <div class="code">VIPL_VCSC-2_FSS_FRM_LeaveForm</div>
   </div>
+  ${lv.serialNo ? `<div style="text-align:right;font-size:12px;font-weight:700;font-family:monospace;margin-bottom:4px;">Serial No: ${esc(lv.serialNo)}</div>` : ''}
 
   <table class="form-tbl">
     <tr>
       <td style="width:28%;" class="lbl">Type of leave applied:</td>
       <td>
         <div style="display:flex;gap:36px;flex-wrap:wrap;">
-          <span>${cb(lv.leaveType === 'DAY_LEAVE')} Day leave</span>
-          <span>${cb(lv.leaveType === 'LONG_LEAVE')} Long leave</span>
+          ${LEAVE_POLICY.map((p) => `<span>${cb(lv.leaveType === p.type || (p.type === 'CASUAL_LEAVE' && lv.leaveType === 'DAY_LEAVE') || (p.type === 'EARNED_LEAVE' && lv.leaveType === 'LONG_LEAVE'))} ${esc(p.label)}</span>`).join('')}
         </div>
-        <div style="margin-top:6px;">
-          ${cb(lv.leaveType === 'LEAVE_WITHOUT_PAY')} Leave Without Pay (Probation/Observation)
-        </div>
+        ${lv.emergencyOverride ? `<div style="margin-top:6px;"><b>Emergency:</b> ${esc(lv.overrideReason || '')}</div>` : ''}
       </td>
     </tr>
     <tr>
@@ -371,11 +392,55 @@ export default function LeaveManagementPage() {
           <Link href="/daily-attendance" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <ArrowLeft size={15} /> Daily Attendance
           </Link>
+          {(() => {
+            const mine = data.people.find((p) => p.kind === 'USER' && p.id === me.id);
+            return mine ? (
+              <button type="button" className="btn btn-secondary" onClick={() => setProfile(mine)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <UserCheck size={15} /> My Leave Balance
+              </button>
+            ) : null;
+          })()}
+          <button type="button" className="btn btn-secondary" onClick={() => setShowPolicy(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <FileText size={15} /> Leave Policy
+          </button>
           <button type="button" className="btn btn-secondary" onClick={() => void printPortalQrPoster()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Printer size={15} /> Print Leave QR Poster
           </button>
         </div>
       </div>
+
+      <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+        <button type="button" className={view === 'requests' ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setView('requests')}>
+          Leave Applications
+        </button>
+        <button type="button" className={view === 'balances' ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setView('balances')}>
+          Leave Balances
+        </button>
+      </div>
+
+      {waSend && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div className="card" style={{ maxWidth: 440, width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 12, padding: 20 }}>
+            <h3 style={{ margin: 0, color: '#166534' }}>Let {waSend.name} know</h3>
+            <div style={{ fontSize: 13 }}>
+              The decision is saved. Open WhatsApp with the message already typed to <b>{waSend.phone}</b>, check it, and press send.
+            </div>
+            <a href={waSend.url} target="_blank" rel="noreferrer" onClick={() => setWaSend(null)} className="btn btn-primary" style={{ background: '#16a34a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <MessageCircle size={16} /> Open WhatsApp
+            </a>
+            <button type="button" className="btn btn-secondary" style={{ fontSize: 12 }} onClick={() => setWaSend(null)}>
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+
+      {view === 'balances' && (
+        <LeaveBalances people={data.people} balances={data.balances} leaves={data.leaves} onOpenPerson={setProfile} />
+      )}
+
+      {view === 'requests' && (
+      <>
 
       {/* Notification Alert Banner */}
       {(supPendingCount > 0 || finalPendingCount > 0) && (
@@ -419,9 +484,11 @@ export default function LeaveManagementPage() {
           </select>
           <select value={filterType} onChange={(e) => setFilterType(e.target.value as any)} style={{ width: 'auto' }}>
             <option value="all">All Leave Types</option>
-            <option value="DAY_LEAVE">Day leave</option>
-            <option value="LONG_LEAVE">Long leave</option>
-            <option value="LEAVE_WITHOUT_PAY">Leave Without Pay</option>
+            {LEAVE_POLICY.map((p) => (
+              <option key={p.type} value={p.type}>{p.label}</option>
+            ))}
+            <option value="DAY_LEAVE">Day leave (old)</option>
+            <option value="LONG_LEAVE">Long leave (old)</option>
           </select>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             From <input type="date" value={filterFrom} onChange={(e) => setFilterFrom(e.target.value)} style={{ width: 'auto' }} />
@@ -473,7 +540,16 @@ export default function LeaveManagementPage() {
                 return (
                   <tr key={lv.id}>
                     <td>
-                      <b>{lv.applicantName}</b>
+                      {(() => {
+                        const person = data.people.find((p) => p.key === `${lv.subjectKind}:${lv.userId ?? lv.workerId ?? lv.driverVehicleId}`);
+                        return person ? (
+                          <button type="button" onClick={() => setProfile(person)} title="Leave balance and history" style={{ background: 'none', border: 0, padding: 0, fontWeight: 700, color: '#1b3a24', textDecoration: 'underline', cursor: 'pointer', textAlign: 'left', fontSize: 13 }}>
+                            {lv.applicantName}
+                          </button>
+                        ) : (
+                          <b>{lv.applicantName}</b>
+                        );
+                      })()}
                       <div className="meta">{[lv.applicantDetail || 'Staff', lv.department].filter(Boolean).join(' · ')}</div>
                       <div className="meta">
                         Applied by: <b>{lv.submittedBy?.name || lv.applicantName}</b> · {fmtDate(lv.createdAt)}
@@ -481,7 +557,11 @@ export default function LeaveManagementPage() {
                       {lv.filledByColleague && <div className="meta" style={{ color: '#92400e' }}>Colleague: {lv.colleagueName}</div>}
                     </td>
                     <td>
-                      <div><b>{LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}</b></div>
+                      <div>
+                        <b>{LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}</b>
+                        {lv.emergencyOverride && <EmergencyTag />}
+                      </div>
+                      {lv.serialNo && <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#1b3a24', fontWeight: 700 }}>{lv.serialNo}</div>}
                       <div className="meta" style={{ maxWidth: 180, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={lv.reason}>
                         {lv.reason}
                       </div>
@@ -589,6 +669,8 @@ export default function LeaveManagementPage() {
           </tbody>
         </table>
       </div>
+      </>
+      )}
 
       {/* Full Leave Details Modal */}
       {detailLeave && (
@@ -604,6 +686,7 @@ export default function LeaveManagementPage() {
               <div><b>Designation:</b> {detailLeave.applicantDetail || '—'}</div>
               <div><b>Contact:</b> {detailLeave.applicantContact || '—'}</div>
               <div><b>Leave Type:</b> {LEAVE_LABELS[detailLeave.leaveType as LeaveType] || detailLeave.leaveType}</div>
+              <div><b>Serial No:</b> {detailLeave.serialNo || '—'}</div>
               <div><b>Applied By:</b> {detailLeave.submittedBy?.name || detailLeave.applicantName} ({fmtDate(detailLeave.createdAt)})</div>
               <div><b>Requested Dates:</b> {fmtDate(detailLeave.fromDate)} → {fmtDate(detailLeave.toDate)} (<b>{detailLeave.totalDays}d</b>)</div>
               <div>
@@ -615,6 +698,11 @@ export default function LeaveManagementPage() {
                 ) : 'Pending'}
               </div>
               <div style={{ gridColumn: '1 / -1' }}><b>Reason:</b> {detailLeave.reason}</div>
+              {detailLeave.emergencyOverride && (
+                <div style={{ gridColumn: '1 / -1', color: '#b91c1c' }}>
+                  <b>Emergency (outside the leave policy):</b> {detailLeave.overrideReason || '—'}
+                </div>
+              )}
               {detailLeave.filledByColleague && (
                 <div style={{ gridColumn: '1 / -1', color: '#92400e' }}>
                   <b>Filled by Colleague:</b> {detailLeave.colleagueName} ({detailLeave.colleagueContact || '—'})
@@ -655,6 +743,21 @@ export default function LeaveManagementPage() {
             <div style={{ background: '#f8fafc', padding: 10, borderRadius: 8, fontSize: 12 }}>
               <div><b>Requested:</b> {fmtDate(reviewItem.leave.fromDate)} → {fmtDate(reviewItem.leave.toDate)} (<b>{reviewItem.leave.totalDays} days</b>)</div>
               <div style={{ marginTop: 4 }}><b>Reason:</b> {reviewItem.leave.reason}</div>
+              {reviewItem.leave.emergencyOverride && (
+                <div style={{ marginTop: 4, color: '#b91c1c' }}>
+                  <b>Emergency, outside the leave policy:</b> {reviewItem.leave.overrideReason || '—'}
+                </div>
+              )}
+              {(() => {
+                const lv = reviewItem.leave;
+                const bal = data.balances[`${lv.subjectKind}:${lv.userId ?? lv.workerId ?? lv.driverVehicleId}`];
+                if (!bal) return null;
+                return (
+                  <div style={{ marginTop: 4 }}>
+                    <b>{bal.phaseLabel}</b> · Casual left {bal.casualRemaining}d · Earned left {bal.earnedLeaveRemaining}d
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ fontSize: 12, fontWeight: 600 }}>
@@ -698,6 +801,23 @@ export default function LeaveManagementPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {showPolicy && <LeavePolicyModal onClose={() => setShowPolicy(false)} />}
+      {profile && (
+        <LeaveProfileModal
+          key={profile.key}
+          person={profile}
+          bal={data.balances[profile.key]}
+          leaves={data.leaves}
+          canEditJoining={me.canEditJoining}
+          onClose={() => setProfile(null)}
+          onOpenLeave={(lv) => {
+            setProfile(null);
+            setDetailLeave(data.leaves.find((x) => x.id === lv.id) ?? lv);
+          }}
+          onSaved={load}
+        />
       )}
     </div>
   );

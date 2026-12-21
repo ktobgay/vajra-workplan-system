@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseAttendanceCode } from '@/lib/attendanceQr';
 import type { AttendanceKind } from '@/lib/dailyAttendance';
-import { createLeave, LeaveError, leavePerson, leaveSubjectWhere, leaveSupervisors } from '@/lib/leave';
+import { createLeave, LeaveError, leaveBalanceFor, leavePerson, leaveSubjectWhere, leaveSupervisors } from '@/lib/leave';
 import { prisma, runWithSite } from '@/lib/prisma';
 import { normalizeSite } from '@/lib/sites';
 
@@ -31,8 +31,9 @@ export async function GET(req: NextRequest) {
   return withCard(req.nextUrl.searchParams.get('code'), async (kind, id) => {
     const person = await leavePerson(kind, id);
     if (!person) throw new LeaveError('No active employee was found for this card.', 404);
-    const [supervisors, leaves] = await Promise.all([
+    const [supervisors, balance, leaves] = await Promise.all([
       leaveSupervisors(kind, id, person.headIds),
+      leaveBalanceFor(kind, id, person.joiningDate),
       prisma.leaveApplication.findMany({
         where: leaveSubjectWhere(kind, id),
         orderBy: { createdAt: 'desc' },
@@ -45,8 +46,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       person: { ...shown, hasPhone: !!phone },
       supervisors,
+      // Their own balance under the leave policy (days only, no pay).
+      policy: {
+        phase: balance.phase,
+        phaseLabel: balance.phaseLabel,
+        probationEndDate: balance.probationEndDate,
+        rows: balance.rows.map((r) => ({ type: r.type, label: r.label, entitlementLabel: r.entitlementLabel, condition: r.condition, accrued: r.accrued, used: r.used, pending: r.pending, remaining: r.remaining })),
+      },
       leaves: leaves.map((lv) => ({
         id: lv.id,
+        serialNo: lv.serialNo,
         leaveType: lv.leaveType,
         fromDate: ymd(lv.fromDate),
         toDate: ymd(lv.toDate),

@@ -52,6 +52,8 @@ export type RosterPerson = {
   id: string;
   name: string;
   eid: string | null;
+  joiningDate: string | null; // YYYY-MM-DD, for the leave policy
+  dailyRate: number | null; // Nu./day, for leave encashment
   detail: string;
   department: string;
   bloodGroup: string | null;
@@ -96,6 +98,8 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
         id: true,
         name: true,
         eid: true,
+        joiningDate: true,
+        salaryPerDay: true,
         designation: true,
         bloodGroup: true,
         emergencyContact: true,
@@ -129,6 +133,8 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       id: u.id,
       name: u.name,
       eid: u.eid,
+      joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
+      dailyRate: u.salaryPerDay ?? null,
       detail: u.designation || '',
       department: units.unitNames({ kind: 'USER', id: u.id }) || 'Management',
       bloodGroup: u.bloodGroup ?? null,
@@ -157,6 +163,8 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       id: w.id,
       name: w.name,
       eid: w.eid,
+      joiningDate: w.joiningDate ? w.joiningDate.toISOString().slice(0, 10) : null,
+      dailyRate: w.dailyWage ?? null,
       detail: w.designation || '',
       department: units.unitNames({ kind: 'WORKER', designation: w.designation, orgNodeId: w.orgNodeId }) || SECTION_TITLES[secKey],
       bloodGroup: w.bloodGroup ?? null,
@@ -171,6 +179,8 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       id: d.id,
       name: d.driverName,
       eid: d.eid,
+      joiningDate: d.joiningDate ? d.joiningDate.toISOString().slice(0, 10) : null,
+      dailyRate: d.dailyWage ?? null,
       detail: [d.vehicle, d.vehicleNumberPlate].filter(Boolean).join(' · '),
       department: units.unitNames({ kind: 'DRIVER', orgNodeId: d.orgNodeId }) || SECTION_TITLES.drivers,
       bloodGroup: d.bloodGroup ?? null,

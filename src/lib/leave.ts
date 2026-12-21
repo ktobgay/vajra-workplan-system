@@ -1,8 +1,10 @@
 import { prisma } from './prisma';
 import { parseAttendanceDate, type AttendanceKind } from './dailyAttendance';
 import { loadUnits, type UnitSubject } from './personUnit';
+import { computePersonLeaveBalance, getServiceStatus, LEAVE_POLICY, LEAVE_TYPE_LABELS } from './leavePolicy';
 
-export const LEAVE_TYPES = ['DAY_LEAVE', 'LONG_LEAVE', 'LEAVE_WITHOUT_PAY'] as const;
+// The leave policy's types; Day leave / Long leave are the older names, still accepted.
+export const LEAVE_TYPES = [...LEAVE_POLICY.map((p) => p.type), 'DAY_LEAVE', 'LONG_LEAVE'] as string[];
 const MAX_LEAVE_DAYS = 366;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -37,23 +39,27 @@ export const leaveSubjectWhere = (kind: AttendanceKind, id: string) =>
 /** One active person, with their unit and the head(s) in charge of them. */
 export async function leavePerson(kind: AttendanceKind, id: string) {
   const units = await loadUnits();
-  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string; phone: string | null }) => ({
+  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string; phone: string | null; joining: Date | null }) => ({
     kind,
     id,
-    ...p,
+    name: p.name,
+    eid: p.eid,
+    detail: p.detail,
+    phone: p.phone,
+    joiningDate: p.joining ? ymd(p.joining) : null,
     department: units.unitNames(subject),
     headIds: units.headsFor(subject),
   });
   if (kind === 'USER') {
-    const u = await prisma.user.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, phone: true } });
-    return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '', phone: u.phone }) : null;
+    const u = await prisma.user.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, phone: true, joiningDate: true } });
+    return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '', phone: u.phone, joining: u.joiningDate }) : null;
   }
   if (kind === 'WORKER') {
-    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true, phone: true } });
-    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation, phone: w.phone }) : null;
+    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true, phone: true, joiningDate: true } });
+    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation, phone: w.phone, joining: w.joiningDate }) : null;
   }
-  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true, phone: true } });
-  return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', phone: d.phone }) : null;
+  const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true, phone: true, joiningDate: true } });
+  return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', phone: d.phone, joining: d.joiningDate }) : null;
 }
 
 /**
@@ -76,6 +82,8 @@ export async function leaveSupervisors(kind: AttendanceKind, id: string, headIds
 /** Checks and saves a leave the person applied for themselves, from the no-login page. */
 export async function createLeave(kind: AttendanceKind, id: string, body: any) {
   const leaveType = LEAVE_TYPES.find((t) => t === body?.leaveType);
+  const emergencyOverride = body?.emergencyOverride === true;
+  const overrideReason = text(body?.overrideReason, 500);
   const fromDate = parseAttendanceDate(body?.fromDate);
   const toDate = parseAttendanceDate(body?.toDate);
   const reason = text(body?.reason, 1000);
@@ -89,6 +97,15 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any) {
 
   const person = await leavePerson(kind, id);
   if (!person) throw new LeaveError('Employee not found, or marked inactive.', 404);
+
+  // Leave policy (first 6 months, Casual Leave first). An emergency can go
+  // ahead anyway with a reason; GM/HRAD sees it flagged when deciding.
+  if (emergencyOverride) {
+    if (overrideReason.length < 5) throw new LeaveError('Please say what the emergency is.');
+  } else {
+    const problem = await leavePolicyProblem(kind, id, person.name, person.joiningDate, leaveType, fromDate);
+    if (problem) throw new LeaveError(problem);
+  }
 
   // One head: it goes to them whatever the form says. Otherwise the person picks from the list.
   const options = await leaveSupervisors(kind, id, person.headIds);
@@ -112,6 +129,7 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any) {
 
   return prisma.leaveApplication.create({
     data: {
+      serialNo: await nextLeaveSerialNo(),
       subjectKind: kind,
       ...leaveSubjectWhere(kind, id),
       applicantName: person.name,
@@ -124,9 +142,57 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any) {
       totalDays,
       reason,
       applicantSignature: body?.applicantSignature ?? null,
+      emergencyOverride,
+      overrideReason: emergencyOverride ? overrideReason : null,
       supervisorId: supervisor.id,
       supervisorName: supervisor.name,
       supervisorDetail: supervisor.designation,
     },
   });
+}
+
+/** This year's leave balance for one person, as the policy counts it. */
+export async function leaveBalanceFor(kind: AttendanceKind, id: string, joiningDate: string | null, dailyRate: number | null = null, ref = new Date()) {
+  const yearStart = new Date(Date.UTC(ref.getUTCFullYear(), 0, 1));
+  const [apps, att] = await Promise.all([
+    prisma.leaveApplication.findMany({
+      where: { ...leaveSubjectWhere(kind, id), fromDate: { gte: yearStart } },
+      select: { leaveType: true, totalDays: true, approvedDays: true, finalStatus: true, supervisorStatus: true, fromDate: true, toDate: true, approvedFromDate: true, approvedToDate: true },
+    }),
+    prisma.dailyAttendance.findMany({ where: { ...leaveSubjectWhere(kind, id), date: { gte: yearStart }, status: 'LEAVE' }, select: { date: true } }),
+  ]);
+  return computePersonLeaveBalance(joiningDate, apps, dailyRate, ref, att.map((a) => ymd(a.date)));
+}
+
+/**
+ * Why the leave policy doesn't allow this leave, or null if it does:
+ * - first 6 months (observation + probation): Leave Without Pay only;
+ * - after that, Casual Leave is used up before Earned Leave or Leave Without Pay.
+ * No joining date on file = no check (the date can be added in Master Data).
+ */
+export async function leavePolicyProblem(kind: AttendanceKind, id: string, name: string, joiningDate: string | null, leaveType: string, fromDate: Date) {
+  const svc = getServiceStatus(joiningDate, fromDate);
+  if ((svc.phase === 'OBSERVATION' || svc.phase === 'PROBATION') && leaveType !== 'LEAVE_WITHOUT_PAY') {
+    return `${name} is in the ${svc.phaseLabel} (until ${svc.probationEndDate}). Only Leave Without Pay can be taken in the first 6 months, unless it is an emergency.`;
+  }
+  if (svc.phase === 'CONFIRMED' && ['EARNED_LEAVE', 'LONG_LEAVE', 'LEAVE_WITHOUT_PAY'].includes(leaveType)) {
+    const bal = await leaveBalanceFor(kind, id, joiningDate, null, fromDate);
+    // Casual Leave waiting for approval counts as taken.
+    const casualLeft = bal.casualRemaining - (bal.rows.find((r) => r.type === 'CASUAL_LEAVE')?.pending ?? 0);
+    if (casualLeft >= 1) {
+      return `Casual Leave must be used first: ${name} still has ${casualLeft} day(s) of Casual Leave this year. Choose Casual Leave instead of ${LEAVE_TYPE_LABELS[leaveType] ?? leaveType}.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The next leave serial number for this year, e.g. VIPL/LV/2026-0007. Taken from the
+ * highest one so far (not a count), so a deleted leave never makes a number repeat.
+ */
+export async function nextLeaveSerialNo(on: Date = new Date()) {
+  const prefix = `VIPL/LV/${on.getUTCFullYear()}-`;
+  const last = await prisma.leaveApplication.findFirst({ where: { serialNo: { startsWith: prefix } }, orderBy: { serialNo: 'desc' }, select: { serialNo: true } });
+  const n = last?.serialNo ? Number(last.serialNo.slice(prefix.length)) || 0 : 0;
+  return prefix + String(n + 1).padStart(4, '0');
 }

@@ -79,6 +79,7 @@ const TABS = [
   { key: 'projects', label: 'Projects & Topics', adminOnly: false },
   { key: 'sod', label: 'SOD Rotation', adminOnly: true },
   { key: 'sheet', label: 'Employee Sheet', adminOnly: true },
+  { key: 'joining', label: 'Joining Dates', adminOnly: true },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -242,6 +243,7 @@ export default function MasterDataPage() {
           if (t.key === 'tools') return canManageStoreProcurement;
           if (t.key === 'sheet') return (session?.user as any)?.site === SHEET_SITE && has('employeeSync', isAdminOrDirector);
           if (t.key === 'sod') return has('orgEdit', isAdminOrDirector);
+          if (t.key === 'joining') return has('joiningDates', isAdminOrDirector) || has('leaveViewAll', isAdminOrDirector);
           return !t.adminOnly || isAdminOrDirector;
         }).map((t) => (
           <button
@@ -268,6 +270,7 @@ export default function MasterDataPage() {
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
+      {tab === 'joining' && <JoiningDatesTab />}
       {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}
     </div>
   );
@@ -1841,6 +1844,143 @@ function SodTab() {
           </select>
         </div>
       ))}
+    </div>
+  );
+}
+
+type JoiningRow = { kind: string; id: string; name: string; eid: string | null; detail: string; department: string; joiningDate: string | null; phase: string; phaseLabel: string };
+
+/** Joining dates decide observation / probation and paid leave under the leave policy. */
+function JoiningDatesTab() {
+  const [rows, setRows] = useState<JoiningRow[]>([]);
+  const [canEdit, setCanEdit] = useState(false);
+  const [search, setSearch] = useState('');
+  const [phase, setPhase] = useState('all');
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    const res = await fetch('/api/master-data/joining-dates');
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(d.error || 'Could not load joining dates.');
+    setRows(d.rows || []);
+    setCanEdit(!!d.canEdit);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function saveDate(row: JoiningRow, next: string) {
+    const k = `${row.kind}:${row.id}`;
+    setSavingKey(k);
+    setError('');
+    try {
+      const res = await fetch('/api/master-data/joining-dates', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: row.kind, id: row.id, joiningDate: next || null }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setError(`${row.name}: ${d.error || 'could not save.'}`);
+      }
+      await load();
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
+  const q = search.trim().toLowerCase();
+  const visible = rows.filter(
+    (r) => (phase === 'all' || r.phase === phase) && (!q || `${r.name} ${r.eid || ''} ${r.detail} ${r.department}`.toLowerCase().includes(q))
+  );
+  const notSet = rows.filter((r) => !r.joiningDate).length;
+
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Joining Dates ({visible.length})</h3>
+          <div className="meta">
+            Decides each person&apos;s leave: first 3 months observation, next 3 months probation (Leave Without Pay only), then paid leave.
+            {notSet > 0 && ` ${notSet} still without a date; the policy isn't checked for them.`}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <select value={phase} onChange={(e) => setPhase(e.target.value)} style={{ width: 'auto' }}>
+            <option value="all">All</option>
+            <option value="UNKNOWN">Joining date not set</option>
+            <option value="OBSERVATION">Observation (0–3 months)</option>
+            <option value="PROBATION">Probation (3–6 months)</option>
+            <option value="CONFIRMED">Confirmed (6+ months)</option>
+          </select>
+          <input type="text" placeholder="Search name, EID…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 220 }} />
+        </div>
+      </div>
+      {error && <div style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</div>}
+      <div className="table-scroll">
+        <table className="plan-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>EID</th>
+              <th>Department</th>
+              <th>Service stage</th>
+              <th>Joining date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((r) => {
+              const k = `${r.kind}:${r.id}`;
+              return (
+                <tr key={k}>
+                  <td>
+                    <b>{r.name}</b>
+                    <div className="meta">{r.detail}</div>
+                  </td>
+                  <td>{r.eid || '—'}</td>
+                  <td>{r.department}</td>
+                  <td>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        whiteSpace: 'nowrap',
+                        background: r.phase === 'CONFIRMED' ? '#dcfce7' : r.phase === 'UNKNOWN' ? '#f3f4f6' : '#fef3c7',
+                        color: r.phase === 'CONFIRMED' ? '#166534' : r.phase === 'UNKNOWN' ? '#4b5563' : '#92400e',
+                      }}
+                    >
+                      {r.phaseLabel}
+                    </span>
+                  </td>
+                  <td>
+                    {canEdit ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                          type="date"
+                          aria-label={`Joining date for ${r.name}`}
+                          defaultValue={r.joiningDate || ''}
+                          key={`${k}:${r.joiningDate || ''}`}
+                          onBlur={(e) => {
+                            if (e.target.value !== (r.joiningDate || '')) void saveDate(r, e.target.value);
+                          }}
+                          style={{ width: 'auto' }}
+                        />
+                        {savingKey === k && <span className="meta">Saving…</span>}
+                      </div>
+                    ) : (
+                      <b>{r.joiningDate || 'Not set'}</b>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

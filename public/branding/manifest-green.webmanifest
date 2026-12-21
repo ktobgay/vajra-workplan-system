@@ -1,0 +1,17 @@
+{
+  "name": "Vajra BuildFlow",
+  "short_name": "Vajra",
+  "description": "Vajra BuildFlow: daily attendance, leave, work plans and site operations.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f3",
+  "theme_color": "#1b3a24",
+  "icons": [
+    { "src": "/branding/app-icon-green-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/branding/app-icon-green-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/branding/app-icon-green-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/branding/app-icon-green-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -38,5 +38,5 @@ const LANDING = ['/daily-attendance', '/work-distributions', '/work-report', '/m
 
 export const config = {
   // API sign-in/out, the login and phone leave pages, and static files are left alone.
-  matcher: ['/((?!api/auth|api/apply-leave|login|apply-leave|no-access|_next|branding|favicon.ico).*)'],
+  matcher: ['/((?!api/auth|api/apply-leave|login|apply-leave|no-access|_next|branding|favicon.ico|sw.js).*)'],
 };

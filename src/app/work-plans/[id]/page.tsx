@@ -13,6 +13,9 @@ import { Combobox } from '@/components/Combobox';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
 import { itemsOrLegacy, type EntryItemInput } from '@/lib/entryItems';
 
+/** A typed head-count, at least 1. The box itself may be empty while typing. */
+const countOf = (v: string) => Math.max(1, parseInt(v, 10) || 1);
+
 type Requisition = {
   id: string;
   targetOrgNode: { id: string; name: string };
@@ -161,7 +164,7 @@ function ManpowerPicker({
 }) {
   const { manpowerTypes, driverNames } = options;
   const [manpowerTypeId, setManpowerTypeId] = useState('');
-  const [manpowerCount, setManpowerCount] = useState(1);
+  const [manpowerCount, setManpowerCount] = useState('1');
 
   useEffect(() => {
     setManpowerTypeId(manpowerTypes[0]?.id || '');
@@ -218,7 +221,8 @@ function ManpowerPicker({
             type="number"
             min={1}
             value={manpowerCount}
-            onChange={(e) => setManpowerCount(parseInt(e.target.value, 10) || 1)}
+            onChange={(e) => setManpowerCount(e.target.value)}
+            onBlur={() => setManpowerCount(String(countOf(manpowerCount)))}
             style={{ width: 70 }}
           />
         )}
@@ -236,8 +240,8 @@ function ManpowerPicker({
             }
             const type = manpowerTypes.find((m) => m.id === manpowerTypeId);
             if (!type) return;
-            onChange([...values, `${type.label} (${manpowerCount})`]);
-            setManpowerCount(1);
+            onChange([...values, `${type.label} (${countOf(manpowerCount)})`]);
+            setManpowerCount('1');
           }}
         >
           + Add manpower
@@ -378,7 +382,7 @@ function RequisitionPanel({
 }) {
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
   const [selectedId, setSelectedId] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState('1');
   const [purpose, setPurpose] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -396,7 +400,7 @@ function RequisitionPanel({
         sectionEntryId: entryId,
         targetOrgNodeId: selected.orgNodeId,
         manpowerTypeId: selected.manpowerTypeId,
-        quantity,
+        quantity: countOf(quantity),
         purpose: purpose.trim(),
       }),
     });
@@ -407,7 +411,7 @@ function RequisitionPanel({
       return;
     }
     setSelectedId('');
-    setQuantity(1);
+    setQuantity('1');
     setPurpose('');
     onChanged();
   }
@@ -467,7 +471,8 @@ function RequisitionPanel({
           type="number"
           min={1}
           value={quantity}
-          onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+          onChange={(e) => setQuantity(e.target.value)}
+          onBlur={() => setQuantity(String(countOf(quantity)))}
           style={{ width: 70 }}
         />
         <input
@@ -1628,7 +1633,7 @@ function StagedRequisitionPicker({
 }) {
   const sections = useManpowerTypeUnitOptions(excludeOrgNodeId);
   const [selectedId, setSelectedId] = useState('');
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState('1');
   const [purpose, setPurpose] = useState('');
 
   const selected = sections.flatMap((s) => s.options).find((o) => o.id === selectedId);
@@ -1669,7 +1674,8 @@ function StagedRequisitionPicker({
           type="number"
           min={1}
           value={quantity}
-          onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+          onChange={(e) => setQuantity(e.target.value)}
+          onBlur={() => setQuantity(String(countOf(quantity)))}
           style={{ width: 70 }}
         />
         <input
@@ -1690,11 +1696,11 @@ function StagedRequisitionPicker({
               targetOrgNodeName: selected.unitName,
               manpowerTypeId: selected.manpowerTypeId,
               manpowerLabel: selected.label,
-              quantity,
+              quantity: countOf(quantity),
               purpose: purpose.trim(),
             });
             setSelectedId('');
-            setQuantity(1);
+            setQuantity('1');
             setPurpose('');
           }}
         >

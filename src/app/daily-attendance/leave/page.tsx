@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { ArrowLeft, CheckCircle2, Eye, FileText, MessageCircle, Printer, Trash2, UserCheck, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Eye, FileText, MessageCircle, Plus, Printer, Trash2, UserCheck, XCircle } from 'lucide-react';
 import LeaveBalances, { EmergencyTag, LeavePolicyModal, LeaveProfileModal, type BalancePerson } from '@/components/LeaveBalances';
 import { LEAVE_POLICY, LEAVE_TYPE_LABELS, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { buildLeaveWhatsAppUrl } from '@/lib/leaveWhatsApp';
+import OfficeLeaveForm from '@/components/OfficeLeaveForm';
 
 type LeaveType = string;
 type Department = { id: string; name: string; depth: number };
@@ -33,6 +34,8 @@ export default function LeaveManagementPage() {
   const [view, setView] = useState<'requests' | 'balances'>('requests');
   const [showPolicy, setShowPolicy] = useState(false);
   const [profile, setProfile] = useState<BalancePerson | null>(null);
+  const [showApply, setShowApply] = useState(false);
+  const [applied, setApplied] = useState('');
   const [waSend, setWaSend] = useState<{ name: string; phone: string; url: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'pending' | 'all' | 'approved' | 'rejected'>('pending');
@@ -406,8 +409,18 @@ export default function LeaveManagementPage() {
           <button type="button" className="btn btn-secondary" onClick={() => void printPortalQrPoster()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Printer size={15} /> Print Leave QR Poster
           </button>
+          <button type="button" className="btn btn-primary" onClick={() => setShowApply(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Plus size={16} /> Apply Leave
+          </button>
         </div>
       </div>
+
+      {applied && (
+        <div className="card" style={{ marginBottom: 14, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span>{applied}</span>
+          <button type="button" className="btn btn-secondary" style={{ fontSize: 12 }} onClick={() => setApplied('')}>OK</button>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
         <button type="button" className={view === 'requests' ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setView('requests')}>
@@ -803,6 +816,18 @@ export default function LeaveManagementPage() {
         </div>
       )}
 
+      {showApply && (
+        <OfficeLeaveForm
+          onClose={() => setShowApply(false)}
+          onSaved={async (serialNo) => {
+            setShowApply(false);
+            setApplied(`Leave application${serialNo ? ` ${serialNo}` : ''} submitted. It has gone to the supervisor for review.`);
+            setView('requests');
+            setTab('all');
+            await load();
+          }}
+        />
+      )}
       {showPolicy && <LeavePolicyModal onClose={() => setShowPolicy(false)} />}
       {profile && (
         <LeaveProfileModal

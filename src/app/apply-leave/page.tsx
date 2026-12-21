@@ -423,7 +423,7 @@ export default function SelfApplyLeavePage() {
                   const row = policy?.rows.find((r) => r.type === p.type);
                   return (
                     <option key={p.type} value={p.type}>
-                      {p.label} ({p.entitlementLabel}){row && row.remaining !== null ? ` · ${row.remaining}d left` : ''}
+                      {p.label} ({p.entitlementLabel}){policy && policy.phase !== 'UNKNOWN' && row && row.remaining !== null ? ` · ${row.remaining}d left` : ''}
                     </option>
                   );
                 })}

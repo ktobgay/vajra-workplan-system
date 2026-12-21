@@ -79,8 +79,11 @@ export async function leaveSupervisors(kind: AttendanceKind, id: string, headIds
   return users.map((u) => ({ id: u.id, name: u.name, designation: u.designation || u.systemRole, departments: u.headOf.map((h) => h.orgNode.name) }));
 }
 
-/** Checks and saves a leave the person applied for themselves, from the no-login page. */
-export async function createLeave(kind: AttendanceKind, id: string, body: any) {
+/**
+ * Checks and saves a leave: from the no-login card page, or the office form on
+ * the Leave page (management only; submittedById = who filled it in).
+ */
+export async function createLeave(kind: AttendanceKind, id: string, body: any, submittedById: string | null = null) {
   const leaveType = LEAVE_TYPES.find((t) => t === body?.leaveType);
   const emergencyOverride = body?.emergencyOverride === true;
   const overrideReason = text(body?.overrideReason, 500);
@@ -130,6 +133,7 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any) {
   return prisma.leaveApplication.create({
     data: {
       serialNo: await nextLeaveSerialNo(),
+      submittedById,
       subjectKind: kind,
       ...leaveSubjectWhere(kind, id),
       applicantName: person.name,

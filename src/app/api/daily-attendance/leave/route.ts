@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { attendanceRoster, parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
 import { computePersonLeaveBalance, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
-import { eachDay, inclusiveDays } from '@/lib/leave';
+import { createLeave, eachDay, inclusiveDays, leaveBalanceFor, LeaveError, leavePerson, leaveSupervisors } from '@/lib/leave';
 import { loadUnits, type UnitSubject } from '@/lib/personUnit';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
 
@@ -38,6 +38,10 @@ export async function GET(req: NextRequest) {
     ]);
     return NextResponse.json({ pendingForMe: supPending + finalPending, supPending, finalPending });
   }
+
+  // Office leave form (management only): who it can be for, and that person's supervisor and balance.
+  const formFor = req.nextUrl.searchParams.get('form');
+  if (formFor !== null) return officeFormInfo(me, formFor || me.id);
 
   const [leaves, units] = await Promise.all([
     prisma.leaveApplication.findMany({
@@ -137,6 +141,48 @@ async function leaveBalances(
     people: shown.map((p) => ({ key: key(p.kind, p.id), kind: p.kind, id: p.id, name: p.name, eid: p.eid, detail: p.detail, department: p.department || p.section })),
     balances,
   };
+}
+
+async function officeFormInfo(me: { id: string; canViewAll: boolean }, userId: string) {
+  if (userId !== me.id && !me.canViewAll) return fail('You can only apply for your own leave.', 403);
+  const person = await leavePerson('USER', userId);
+  if (!person) return fail('That person was not found, or is inactive.', 404);
+  const [supervisors, balance, users] = await Promise.all([
+    leaveSupervisors('USER', userId, person.headIds),
+    leaveBalanceFor('USER', userId, person.joiningDate),
+    me.canViewAll
+      ? prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, eid: true, designation: true } })
+      : [],
+  ]);
+  const { dailyRate, encashmentAmount, ...policy } = balance;
+  void dailyRate;
+  void encashmentAmount;
+  return NextResponse.json({
+    person: { id: userId, name: person.name, eid: person.eid, detail: person.detail, department: person.department, phone: person.phone },
+    supervisors,
+    policy,
+    users,
+  });
+}
+
+/**
+ * Office leave form: management (people with logins) only. Each person applies
+ * for themselves; those who see all leave can also fill it in for another.
+ * Workers and drivers apply with their ID card instead.
+ */
+export async function POST(req: NextRequest) {
+  const me = await currentUser();
+  if (!me) return fail('Unauthorized', 401);
+  const body = await req.json().catch(() => null);
+  const userId = typeof body?.userId === 'string' && body.userId ? body.userId : me.id;
+  if (userId !== me.id && !me.canViewAll) return fail('You can only apply for your own leave.', 403);
+  try {
+    const leave = await createLeave('USER', userId, body, me.id);
+    return NextResponse.json({ ok: true, serialNo: leave.serialNo }, { status: 201 });
+  } catch (e) {
+    if (e instanceof LeaveError) return fail(e.message, e.status);
+    throw e;
+  }
 }
 
 /**

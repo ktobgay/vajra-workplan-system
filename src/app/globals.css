@@ -1346,6 +1346,16 @@ table.plan-table tbody tr.row-editing td:first-child {
   margin: 0;
 }
 
+/* Page header button rows wrap instead of running off a phone screen
+   (which made the whole page wider than the screen). */
+.top-actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.top-actions > div {
+  flex-wrap: wrap;
+}
+
 .section-heading {
   display: inline-flex;
   align-items: center;

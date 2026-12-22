@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
+import { resolveGroupWorkItem } from '@/lib/groupWorkItem';
 
 export async function POST(req: Request, { params }: { params: { id: string; groupId: string } }) {
   const session = await getServerSession(authOptions);
@@ -24,8 +25,11 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 
-  const { workerId, onLeave } = await req.json();
+  const { workerId, onLeave, entryItemId } = await req.json();
   if (!workerId) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
+  // Which work item of this group the worker is on (optional).
+  const item = await resolveGroupWorkItem(params.groupId, entryItemId);
+  if ('error' in item) return NextResponse.json({ error: item.error }, { status: 400 });
 
   const existingInDistribution = await prisma.workDistributionWorker.findFirst({
     where: { workDistributionId: params.id, workerId, share: { gt: 0 } },
@@ -63,6 +67,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
         workerId,
         onLeave: !!onLeave,
         order: count,
+        entryItemId: item.id,
         wage: worker?.dailyWage ?? null,
         otNormalWage: worker?.otNormalWage ?? null,
         otOddWage: worker?.otOddWage ?? null,

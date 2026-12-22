@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
 import { REGULAR_DAY_HOURS, parseOtParts } from '@/lib/otWages';
+import { resolveGroupWorkItem } from '@/lib/groupWorkItem';
 
 /**
  * A worker dispatched here to fulfill another unit's Manpower Requisition
@@ -79,6 +80,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
       return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
     }
     data.onLeave = !!body.onLeave;
+  }
+
+  // Which work item the worker is on — the group's own head decides.
+  if (body.entryItemId !== undefined) {
+    if (!isGroupHead) {
+      return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
+    }
+    const item = await resolveGroupWorkItem(params.groupId, body.entryItemId);
+    if ('error' in item) return NextResponse.json({ error: item.error }, { status: 400 });
+    data.entryItemId = item.id;
   }
 
   // Wage and OT rates come from Master Data only — never edited per day.

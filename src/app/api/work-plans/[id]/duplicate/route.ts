@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSodGroupForDate } from '@/lib/sod';
 import { canOpenWorkPlan, resolveNodeHeadUserId } from '@/lib/org';
+import { flattenEntryItems } from '@/lib/entryItems';
 
 /**
  * Most days the work is unfinished and simply carries into the next day
@@ -26,10 +27,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     );
   }
 
-  const { meetingDate, sodDate, entryIds } = await req.json();
+  const { meetingDate, sodDate, entryIds, itemIds } = await req.json();
   // Optional: only these agenda entries (and the Work Distribution groups made
   // from them) are carried over. Omitted = everything, as before.
   const keep = Array.isArray(entryIds) ? new Set<string>(entryIds) : null;
+  // Optional: of a carried entry's work items, only these. Omitted = all of them.
+  const keepItems = Array.isArray(itemIds) ? new Set<string>(itemIds) : null;
   if (!meetingDate) return NextResponse.json({ error: 'meetingDate is required' }, { status: 400 });
   const resolvedDate = new Date(meetingDate);
 
@@ -100,7 +103,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // requisition stay tagged to it (their own unit's head keeps control of their
   // hours/OT, not the head of the site they're working at).
   const requisitionIdMap = new Map<string, string>();
+  // Old work item id → its copy, so a worker stays on the same work item.
+  const itemIdMap = new Map<string, string>();
   for (const e of source.entries.filter((x) => !keep || keep.has(x.id))) {
+    const items = keepItems && e.items.length > 0 ? e.items.filter((it) => keepItems.has(it.id)) : e.items;
+    // Leaving work items out also leaves them out of the entry-level lists.
+    const lists = items.length !== e.items.length ? flattenEntryItems(items) : { discussionPoints: e.discussionPoints, manpowerLines: e.manpowerLines };
     const newEntry = await prisma.sectionEntry.create({
       data: {
         workPlanId: newPlan.id,
@@ -109,14 +117,19 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         orgNodeId: e.orgNodeId,
         topic: e.topic,
         topicId: e.topicId,
-        discussionPoints: e.discussionPoints,
-        manpowerLines: e.manpowerLines,
+        discussionPoints: lists.discussionPoints,
+        manpowerLines: lists.manpowerLines,
         actionResponsible: e.actionResponsible,
         createdByUserId: (await headOf(e.orgNodeId)) ?? e.createdByUserId ?? userId,
-        items: { create: e.items.map((it) => ({ order: it.order, text: it.text, manpowerLines: it.manpowerLines })) },
       },
     });
     entryIdMap.set(e.id, newEntry.id);
+    for (const [i, it] of items.entries()) {
+      const copy = await prisma.sectionEntryItem.create({
+        data: { entryId: newEntry.id, order: i, text: it.text, manpowerLines: it.manpowerLines },
+      });
+      itemIdMap.set(it.id, copy.id);
+    }
     for (const r of e.manpowerRequisitions) {
       const copy = await prisma.manpowerRequisition.create({
         data: {
@@ -161,7 +174,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         },
       });
       // Ad-hoc moves belong to that one day — only the original plan carries over.
-      const plannedWorkers = g.workers.filter((w) => !w.transferFromGroupId);
+      // A worker on a work item that was left out stays behind (free to place).
+      const plannedWorkers = g.workers.filter((w) => !w.transferFromGroupId && (!w.entryItemId || itemIdMap.has(w.entryItemId)));
       if (plannedWorkers.length > 0) {
         await prisma.workDistributionWorker.createMany({
           data: plannedWorkers.map((w) => ({
@@ -171,6 +185,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
             onLeave: false,
             order: w.order,
             requisitionId: w.requisitionId ? requisitionIdMap.get(w.requisitionId) ?? null : null,
+            entryItemId: w.entryItemId ? itemIdMap.get(w.entryItemId) ?? null : null,
             // Pay rates always come from Master Data (as when a worker is added by hand).
             wage: w.worker.dailyWage,
             otNormalWage: w.worker.otNormalWage,

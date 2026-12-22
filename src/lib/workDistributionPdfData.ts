@@ -28,6 +28,7 @@ export async function getWorkDistributionForPdf(id: string) {
               linkedTopic: { select: { name: true } },
               discussionPoints: true,
               manpowerLines: true,
+              items: { orderBy: { order: 'asc' }, select: { id: true, text: true } },
               orgNode: { select: { name: true } },
               // Manpower requisitions only — a Driver & Vehicle request's
               // "For" is auto-text about the driver, not the work.
@@ -56,6 +57,8 @@ export async function getWorkDistributionForPdf(id: string) {
         ? workDescriptionWithPurposes(g.sourceEntry.discussionPoints, g.sourceEntry.manpowerRequisitions.map((r) => r.purpose))
         : g.remarks,
       topicId: g.sourceEntry?.topicId ?? null,
+      // Workers print under the work item they're on (entryItemId).
+      workItems: g.sourceEntry?.items ?? [],
       // Who to contact at the site: the head who wrote this Work Plan entry.
       contact: g.sourceEntry?.createdBy?.name ?? g.createdBy?.name ?? null,
       workers: [
@@ -65,6 +68,7 @@ export async function getWorkDistributionForPdf(id: string) {
           .map((w) => ({ ...w, worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) } })),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,
+          entryItemId: null as string | null,
           worker: { name: d.name, designation: d.designation, dietPreference: null, onLongLeave: false },
         })),
       ],

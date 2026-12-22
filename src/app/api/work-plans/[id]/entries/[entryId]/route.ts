@@ -49,7 +49,21 @@ export async function PATCH(req: Request, { params }: { params: { id: string; en
     const parsed = parseEntryItems(body.items);
     if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
     Object.assign(data, flattenEntryItems(parsed.items));
-    data.items = { deleteMany: {}, create: parsed.items.map((it, i) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })) };
+    // Items that already exist are updated in place, so their ids — and the
+    // roster workers put on them — survive the edit; the rest are new.
+    const existingIds = new Set(
+      (await prisma.sectionEntryItem.findMany({ where: { entryId: entry.id }, select: { id: true } })).map((r) => r.id)
+    );
+    const kept = parsed.items.map((it, i) => ({ ...it, order: i })).filter((it) => it.id && existingIds.has(it.id));
+    const keptIds = kept.map((it) => it.id!);
+    data.items = {
+      deleteMany: { id: { notIn: keptIds } },
+      update: kept.map((it) => ({ where: { id: it.id! }, data: { order: it.order, text: it.text, manpowerLines: it.manpowerLines } })),
+      create: parsed.items
+        .map((it, i) => ({ it, i }))
+        .filter(({ it }) => !(it.id && existingIds.has(it.id)))
+        .map(({ it, i }) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })),
+    };
   }
   // Only Agenda 2 (WORK_DISTRIBUTION) entries carry an orgNodeId — reassigning
   // it moves which unit/section this entry (and its manpower picker) belongs to.

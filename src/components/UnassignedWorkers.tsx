@@ -11,6 +11,20 @@ type Data = {
   groups: { nodeId: string; nodeName: string; total: number; workers: { id: string; name: string; designation: string; reservedFor: string | null }[] }[];
 };
 
+type FreeWorker = Data['groups'][number]['workers'][number];
+
+// Workers of the same designation together, designations A–Z (blank last).
+function byDesignation(workers: FreeWorker[]) {
+  const map = new Map<string, { label: string; workers: FreeWorker[] }>();
+  for (const w of workers) {
+    const label = (w.designation || '').trim();
+    const key = label.toLowerCase();
+    if (!map.has(key)) map.set(key, { label, workers: [] });
+    map.get(key)!.workers.push(w);
+  }
+  return Array.from(map.values()).sort((a, b) => (!a.label ? 1 : !b.label ? -1 : a.label.localeCompare(b.label)));
+}
+
 // "Who under me isn't placed yet?" — for one day: every worker of the units
 // this person heads who is present but not in any Work Distribution group.
 export default function UnassignedWorkers({ date, refreshKey, defaultOpen = false }: { date: string; refreshKey?: unknown; defaultOpen?: boolean }) {
@@ -51,15 +65,21 @@ export default function UnassignedWorkers({ date, refreshKey, defaultOpen = fals
                 <div className="unassigned-group-head">
                   {g.nodeName} <span className="meta">· {g.workers.length} of {g.total} free</span>
                 </div>
-                <div className="unassigned-chips">
-                  {g.workers.map((w) => (
-                    <span key={w.id} className="unassigned-chip" title={w.reservedFor ? `Reserved for ${w.reservedFor}` : undefined}>
-                      {w.name}
-                      <span className="meta"> · {w.designation}</span>
-                      {w.reservedFor && <span className="tag tag-draft" style={{ marginLeft: 6 }}>Reserved: {w.reservedFor}</span>}
-                    </span>
-                  ))}
-                </div>
+                {byDesignation(g.workers).map((d) => (
+                  <div key={d.label || '-'} className="unassigned-desig">
+                    <div className="unassigned-desig-head">
+                      {d.label || 'No designation'} <span className="meta">· {d.workers.length}</span>
+                    </div>
+                    <div className="unassigned-chips">
+                      {d.workers.map((w) => (
+                        <span key={w.id} className="unassigned-chip" title={w.reservedFor ? `Reserved for ${w.reservedFor}` : undefined}>
+                          {w.name}
+                          {w.reservedFor && <span className="tag tag-draft" style={{ marginLeft: 6 }}>Reserved: {w.reservedFor}</span>}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             ))}
         </div>

@@ -22,8 +22,11 @@ type DistributionForPdf = {
     drivers: { remarks: string | null; driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
     tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
+    // The entry's work items; a worker on one (entryItemId) prints beside it.
+    workItems?: { id: string; text: string }[];
     workers: {
       onLeave: boolean;
+      entryItemId?: string | null;
       worker: DistWorker;
     }[];
   }[];
@@ -137,17 +140,41 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
     .map((cluster) => {
       // Workers of the same designation print together (designations in the
       // order they first appear, workers in their own order within each).
-      const listed = cluster.flatMap((g) => g.workers.map((w) => ({ ...w, group: g })));
-      const designationOrder = new Map<string, number>();
-      for (const w of listed) {
-        const k = (w.worker.designation || '').trim().toLowerCase();
-        if (!designationOrder.has(k)) designationOrder.set(k, designationOrder.size);
+      type Listed = DistGroup['workers'][number] & { group: DistGroup };
+      const byDesig = (list: Listed[]) => {
+        const order = new Map<string, number>();
+        for (const w of list) {
+          const k = (w.worker.designation || '').trim().toLowerCase();
+          if (!order.has(k)) order.set(k, order.size);
+        }
+        return list
+          .map((w, i) => ({ w, i, k: order.get((w.worker.designation || '').trim().toLowerCase())! }))
+          .sort((a, b) => a.k - b.k || a.i - b.i)
+          .map((x) => x.w);
+      };
+      const listed: Listed[] = cluster.flatMap((g) => g.workers.map((w) => ({ ...w, group: g })));
+
+      // Work Description blocks: each work item that has workers on it gets
+      // its own cell beside them; everything else (workers on no item, the
+      // remaining items and requisition reasons) shares the last block. With
+      // no worker on any item this is one block — the roster as before.
+      const items = cluster.flatMap((g) => g.workItems ?? []);
+      const itemIds = new Set(items.map((it) => it.id));
+      const blocks: { desc: string[]; workers: Listed[] }[] = [];
+      const usedTexts = new Set<string>();
+      for (const it of items) {
+        const on = listed.filter((w) => w.entryItemId === it.id);
+        if (on.length === 0) continue;
+        blocks.push({ desc: [it.text], workers: byDesig(on) });
+        usedTexts.add(it.text);
       }
-      const allWorkers = listed
-        .map((w, i) => ({ w, i, k: designationOrder.get((w.worker.designation || '').trim().toLowerCase())! }))
-        .sort((a, b) => a.k - b.k || a.i - b.i)
-        .map((x) => x.w);
-      const workerCount = allWorkers.length || 1;
+      const rest = byDesig(listed.filter((w) => !w.entryItemId || !itemIds.has(w.entryItemId)));
+      const restDesc = cluster.flatMap((g) => g.remarks).filter((r) => !usedTexts.has(r));
+      if (blocks.length === 0 || rest.length > 0 || restDesc.length > 0) blocks.push({ desc: restDesc, workers: rest });
+      const allWorkers = blocks.flatMap((b) => b.workers);
+      // A block with no workers still prints one row so its work shows.
+      const blockRows = (b: (typeof blocks)[number]) => Math.max(b.workers.length, 1);
+      const workerCount = blocks.reduce((n, b) => n + blockRows(b), 0);
       // driverLabel() already HTML-escapes its own output — join these
       // directly rather than through bulletList() (which would escape a
       // second time).
@@ -172,7 +199,6 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
             : `<ul>${driverEntries.map(([l, n]) => `<li>${driverHtml(l, n)}</li>`).join('')}</ul>`;
       const contacts = Array.from(new Set(cluster.map((g) => g.contact).filter((c): c is string => !!c)));
       const contactHtml = contacts.length ? `<div class="cell-note"><b>Contact:</b> ${contacts.map(esc).join(', ')}</div>` : '';
-      const combinedRemarks = cluster.flatMap((g) => g.remarks);
       // Issued quantity once Store & Procurement has issued it, the requested
       // one until then; a line issued as 0 isn't going out at all.
       const combinedTools = cluster.flatMap((g) => g.tools).filter((t) => issuedQuantity(t) !== 0);
@@ -182,29 +208,34 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
           : '--NA--';
       const siteLocation = cluster[0].siteLocation;
 
-      const rowsSource = allWorkers.length > 0 ? allWorkers : [null];
-      const workerRows = rowsSource.map((entry, i) => {
-        slNo += 1;
-        const group = entry ? entry.group : cluster[0];
-        // A separate Diet cell only exists for rows whose own originating
-        // group is out-of-area — every other row absorbs that column width
-        // into Designation instead, so the Diet column has no presence for
-        // it at all, regardless of what other groups in this cluster are.
-        const showDietSlot = anyOutOfArea && group.outOfArea;
-        const designationColspan = anyOutOfArea && !group.outOfArea ? 2 : 1;
-        const red = !!entry && (entry.onLeave || entry.worker.onLongLeave);
-        const nameCell = entry
-          ? workerCells(entry.worker, red, designationColspan)
-          : `<td colspan="${1 + designationColspan}" style="color:#999;">-No workers added yet-</td>`;
-        const dietTd = !showDietSlot ? '' : entry ? dietCell(entry.worker.dietPreference, red) : blankDietCell(red);
-        const groupCells =
-          i === 0
-            ? `<td rowspan="${workerCount}">${driverCellContent}</td>
-               <td rowspan="${workerCount}">${esc(siteLocation)}${contactHtml}</td>
-               <td rowspan="${workerCount}">${bulletList(combinedRemarks)}</td>
-               <td rowspan="${workerCount}">${toolsLabel}</td>`
-            : '';
-        return `<tr><td>${slNo}</td>${nameCell}${dietTd}${groupCells}</tr>`;
+      let rowIndex = 0;
+      const workerRows = blocks.flatMap((block) => {
+        const rowsSource: (Listed | null)[] = block.workers.length > 0 ? block.workers : [null];
+        return rowsSource.map((entry, j) => {
+          slNo += 1;
+          const i = rowIndex++;
+          const group = entry ? entry.group : cluster[0];
+          // A separate Diet cell only exists for rows whose own originating
+          // group is out-of-area — every other row absorbs that column width
+          // into Designation instead, so the Diet column has no presence for
+          // it at all, regardless of what other groups in this cluster are.
+          const showDietSlot = anyOutOfArea && group.outOfArea;
+          const designationColspan = anyOutOfArea && !group.outOfArea ? 2 : 1;
+          const red = !!entry && (entry.onLeave || entry.worker.onLongLeave);
+          const emptyText = allWorkers.length === 0 ? '-No workers added yet-' : '-No workers on this work-';
+          const nameCell = entry
+            ? workerCells(entry.worker, red, designationColspan)
+            : `<td colspan="${1 + designationColspan}" style="color:#999;">${emptyText}</td>`;
+          const dietTd = !showDietSlot ? '' : entry ? dietCell(entry.worker.dietPreference, red) : blankDietCell(red);
+          const leadCells =
+            i === 0
+              ? `<td rowspan="${workerCount}">${driverCellContent}</td>
+               <td rowspan="${workerCount}">${esc(siteLocation)}${contactHtml}</td>`
+              : '';
+          const descCell = j === 0 ? `<td rowspan="${blockRows(block)}">${bulletList(block.desc)}</td>` : '';
+          const toolsCell = i === 0 ? `<td rowspan="${workerCount}">${toolsLabel}</td>` : '';
+          return `<tr><td>${slNo}</td>${nameCell}${dietTd}${leadCells}${descCell}${toolsCell}</tr>`;
+        });
       });
       return workerRows.join('');
     })

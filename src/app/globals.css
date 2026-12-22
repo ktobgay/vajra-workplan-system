@@ -2058,6 +2058,7 @@ html[data-logo='brown'] .login-backdrop::before {
 }
 .dup-item:hover { background: var(--green-50); }
 .dup-item input { margin-top: 2px; }
+.dup-subitem { margin-left: 26px; font-size: 13.5px; padding-top: 4px; padding-bottom: 4px; }
 
 /* Unassigned workers panel */
 .unassigned-card { padding: 0; overflow: hidden; }
@@ -2098,6 +2099,8 @@ html[data-logo='brown'] .login-backdrop::before {
 .unassigned-group { margin-top: 14px; }
 .unassigned-group-head { font-weight: 700; margin-bottom: 8px; }
 .unassigned-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.unassigned-desig { margin: 0 0 10px; }
+.unassigned-desig-head { font-size: 12.5px; font-weight: 650; color: var(--color-dark-forest); margin-bottom: 5px; }
 .unassigned-chip {
   display: inline-flex;
   align-items: center;
@@ -3572,3 +3575,8 @@ html[data-logo='brown'] .login-backdrop::before {
   align-items: center;
   gap: 6px;
 }
+
+/* Work Distribution — which work item a worker is on */
+.work-item-picker { flex: 0 1 260px; min-width: 180px; max-width: 100%; }
+.work-item-select { width: 100%; min-width: 150px; max-width: 280px; padding-top: 6px; padding-bottom: 6px; font-size: 13px; }
+.work-item-select.is-empty { color: var(--text-muted); border-style: dashed; }

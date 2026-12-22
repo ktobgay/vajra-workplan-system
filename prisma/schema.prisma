@@ -352,6 +352,9 @@ model SectionEntryItem {
   text          String
   manpowerLines String[] // e.g. "Welder (3)", "Phub Wangdi (1)"
 
+  // Roster workers put on this work item (WorkDistributionWorker.entryItemId).
+  workers WorkDistributionWorker[]
+
   @@map("section_entry_items")
 }
 
@@ -863,6 +866,13 @@ model WorkDistributionWorker {
   // added directly by this group's own head.
   requisitionId String?
   requisition   ManpowerRequisition? @relation(fields: [requisitionId], references: [id])
+
+  // Which work item of the group's Agenda 2 entry this worker is on — lets
+  // the roster (and its PDF) show who is doing what. Null = not chosen
+  // (older rows, requisition dispatches, ad-hoc moves). Item ids survive
+  // entry edits (see the entries PATCH route); deleting the item clears it.
+  entryItemId String?
+  entryItem   SectionEntryItem? @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
 
   // Daily Manpower Expense — pre-filled from Worker.dailyWage when the
   // worker is dispatched to this group, editable per day thereafter. otCount

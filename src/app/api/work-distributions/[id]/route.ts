@@ -37,6 +37,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
             select: {
               id: true,
               manpowerLines: true,
+              items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true } },
               topic: true,
               topicId: true,
               linkedTopic: { select: { name: true } },

@@ -30,6 +30,7 @@ export type Feature = {
 export const FEATURES: Feature[] = [
   // ---- Daily work ----
   { key: 'workPlan', kind: 'page', group: 'Daily work', label: 'Work Plan', normally: 'Everyone can open it. New plans: Admin, Director, Project Engineer and Project Coordinator heads.', allowGives: 'Can also start and copy work plans.', paths: ['/work-plans'], apiPaths: ['/api/work-plans', '/api/org/can-open-work-plan'] },
+  { key: 'weeklyPlan', kind: 'page', group: 'Daily work', label: 'Weekly Plan', normally: 'Everyone (heads see the items given to their sections).', paths: ['/weekly-plans'], apiPaths: ['/api/weekly-plans'] },
   { key: 'workDistribution', kind: 'page', group: 'Daily work', label: 'Work Distribution', normally: 'Everyone (each head sees their own units).', paths: ['/work-distributions'], apiPaths: ['/api/work-distributions'] },
   { key: 'workReport', kind: 'page', group: 'Daily work', label: 'Work Report', normally: 'Everyone.', paths: ['/work-report'] },
   { key: 'dailyAttendance', kind: 'page', group: 'Daily work', label: 'Daily Attendance and Leave', normally: 'Everyone.', paths: ['/daily-attendance'], apiPaths: ['/api/daily-attendance'] },
@@ -52,6 +53,7 @@ export const FEATURES: Feature[] = [
 
   // ---- Actions ----
   { key: 'workPlanManage', kind: 'action', group: 'Work Plan and Distribution', label: 'Run work plans for the whole company', normally: 'Admin and Director.', allowGives: 'Meeting info, attendees, SODs, Drivers & Operators, all units\' entries, publish, reopen and delete.' },
+  { key: 'weeklyPlanManage', kind: 'action', group: 'Work Plan and Distribution', label: 'Make weekly plans (Project Coordinator)', normally: 'Admin, Director, Project Engineer and Project Coordinator heads.', allowGives: 'Start weekly plans, edit every item, send them to the sections and delete them.' },
   { key: 'workDistributionManage', kind: 'action', group: 'Work Plan and Distribution', label: 'Run work distributions for the whole company', normally: 'Admin and Director.', allowGives: 'Start new ones, edit details, see all units, publish, reopen and delete.' },
   { key: 'inventoryExpense', kind: 'action', group: 'Work Plan and Distribution', label: 'Enter Inventory Expense (Work Report Section D)', normally: 'Admin.' },
   { key: 'attendanceCards', kind: 'action', group: 'Attendance and leave', label: 'QR codes and ID cards', normally: 'Admin and Director.', allowGives: 'Download QR codes, print ID cards and edit card details (blood group, emergency contact).' },

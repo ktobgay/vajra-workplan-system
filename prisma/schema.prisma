@@ -148,6 +148,8 @@ model OrgNode {
   workDistributionGroups WorkDistributionGroup[]
   manpowerRequisitions   ManpowerRequisition[]
   workerReservations     WorkerReservation[]
+  weeklyItemsAsSection   WeeklyPlanItem[]        @relation("WeeklyItemSection")
+  weeklyItemsAsCell      WeeklyPlanItem[]        @relation("WeeklyItemCell")
 
   @@map("org_nodes")
 }
@@ -355,6 +357,10 @@ model SectionEntryItem {
   // Roster workers put on this work item (WorkDistributionWorker.entryItemId).
   workers WorkDistributionWorker[]
 
+  // The Weekly Plan work item this daily item was picked from, if any.
+  weeklyItemId String?
+  weeklyItem   WeeklyPlanItem? @relation(fields: [weeklyItemId], references: [id], onDelete: SetNull)
+
   @@map("section_entry_items")
 }
 
@@ -379,7 +385,8 @@ model Project {
   order     Int      @default(0)
   createdAt DateTime @default(now())
 
-  topics Topic[]
+  topics      Topic[]
+  weeklyItems WeeklyPlanItem[]
 
   @@map("projects")
 }
@@ -393,7 +400,8 @@ model Topic {
   order     Int      @default(0)
   createdAt DateTime @default(now())
 
-  entries SectionEntry[]
+  entries     SectionEntry[]
+  weeklyItems WeeklyPlanItem[]
 
   @@map("topics")
 }
@@ -710,6 +718,73 @@ model ToolEquipment {
 // group(s) for their own workers, same responsibility rule as Agenda 2
 // (see src/lib/org.ts -> canUserFillNode / getNodesUserCanFill).
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// WEEKLY PLAN — a second planning flow beside the daily Work Plan. The
+// Project Coordinator plans a whole week of work items (project, code,
+// description, qty, unit, rate, section, start/end dates); once sent, each
+// section head sees their items, picks the responsible unit ("cell"),
+// estimates the workers needed and reports status/remarks back. Daily Work
+// Plan items can then be picked from these (SectionEntryItem.weeklyItemId).
+// ---------------------------------------------------------------------------
+
+model WeeklyPlan {
+  id              String         @id @default(cuid())
+  weekStart       DateTime
+  weekEnd         DateTime
+  title           String?
+  status          WorkPlanStatus @default(DRAFT) // PUBLISHED = sent to the sections
+  createdByUserId String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  items WeeklyPlanItem[]
+
+  @@map("weekly_plans")
+}
+
+model WeeklyPlanItem {
+  id           String     @id @default(cuid())
+  weeklyPlanId String
+  weeklyPlan   WeeklyPlan @relation(fields: [weeklyPlanId], references: [id], onDelete: Cascade)
+  order        Int        @default(0)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id])
+  topicId   String?
+  topic     Topic?   @relation(fields: [topicId], references: [id])
+  workName  String? // free "name of work" when no project is picked (items a section adds itself)
+
+  code        String // auto "OFF-001" per project/site, editable
+  description String
+  quantity    Float?
+  unit        String?
+  rate        Float?
+
+  // The section/unit the PC gives the item to.
+  sectionId String?
+  section   OrgNode?  @relation("WeeklyItemSection", fields: [sectionId], references: [id])
+  startDate DateTime?
+  endDate   DateTime?
+  remarks   String? // PC's remarks
+  status    String    @default("NOT_STARTED") // NOT_STARTED | ONGOING | COMPLETED | CANCELLED
+
+  // Filled by the section head.
+  cellId         String?
+  cell           OrgNode? @relation("WeeklyItemCell", fields: [cellId], references: [id])
+  plannedWorkers Int?
+  sectionRemarks String?
+  addedBySection Boolean  @default(false)
+
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  dailyItems SectionEntryItem[]
+
+  @@index([weeklyPlanId])
+  @@map("weekly_plan_items")
+}
 
 model WorkDistribution {
   id               String         @id @default(cuid())

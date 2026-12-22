@@ -32,7 +32,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
             },
           },
           workDistributionGroup: { select: { drivers: { select: { driverVehicleId: true } } } },
-          items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true } },
+          items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true, weeklyItemId: true } },
         },
       },
       workDistribution: { select: { id: true } },

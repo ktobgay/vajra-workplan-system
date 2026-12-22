@@ -1,0 +1,48 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { canManageWeeklyPlans, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
+
+// The PC adds items to any plan. A section head can add their own items
+// (like "Shifting of battens") to a plan that was sent, for their section.
+export async function POST(req: Request, { params }: { params: { id: string } }) {
+  const session = await getServerSession(authOptions);
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const user = { id: (session.user as any).id as string, systemRole: (session.user as any).role as string };
+  const plan = await prisma.weeklyPlan.findUnique({ where: { id: params.id } });
+  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+  const body = await req.json().catch(() => ({}));
+  const manage = await canManageWeeklyPlans(user);
+  if (!manage) {
+    const mine = await weeklyHeadNodeIds(user.id);
+    if (plan.status !== 'PUBLISHED' || mine.length === 0) return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can add items.' }, { status: 403 });
+    if (typeof body.sectionId !== 'string' || !mine.includes(body.sectionId)) return NextResponse.json({ error: 'Pick one of your own sections.' }, { status: 403 });
+  }
+
+  const built = await buildItemData(body, [...PLAN_FIELDS, ...SECTION_FIELDS], typeof body.sectionId === 'string' ? body.sectionId : null);
+  if ('error' in built) return NextResponse.json({ error: built.error }, { status: 400 });
+  const data = built.data;
+  if (!data.description) return NextResponse.json({ error: 'Description of work is needed.' }, { status: 400 });
+  if (manage && !data.projectId && !data.workName) return NextResponse.json({ error: 'Pick a project.' }, { status: 400 });
+  if (data.startDate && data.endDate && data.endDate < data.startDate) return NextResponse.json({ error: 'End date is before start date.' }, { status: 400 });
+
+  if (!data.code) {
+    const name = await codeSourceName(data.projectId ?? null, data.topicId ?? null);
+    data.code = name ? await nextWeeklyCode(name) : 'NA';
+  }
+  const count = await prisma.weeklyPlanItem.count({ where: { weeklyPlanId: plan.id } });
+  const item = await prisma.weeklyPlanItem.create({
+    data: {
+      ...(data as any),
+      weeklyPlanId: plan.id,
+      order: count,
+      addedBySection: !manage,
+      createdByUserId: user.id,
+    },
+    include: weeklyItemInclude,
+  });
+  return NextResponse.json(item, { status: 201 });
+}

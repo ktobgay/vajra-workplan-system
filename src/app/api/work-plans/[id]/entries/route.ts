@@ -110,7 +110,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       ...(items
         ? {
             ...flattenEntryItems(items),
-            items: { create: items.map((it, i) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })) },
+            items: { create: items.map((it, i) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines, weeklyItemId: it.weeklyItemId ?? null })) },
           }
         : { discussionPoints: discussionPoints || [], manpowerLines: manpowerLines || [] }),
       actionResponsible: actionResponsible || null,

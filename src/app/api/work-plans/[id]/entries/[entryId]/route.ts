@@ -58,11 +58,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string; en
     const keptIds = kept.map((it) => it.id!);
     data.items = {
       deleteMany: { id: { notIn: keptIds } },
-      update: kept.map((it) => ({ where: { id: it.id! }, data: { order: it.order, text: it.text, manpowerLines: it.manpowerLines } })),
+      update: kept.map((it) => ({ where: { id: it.id! }, data: { order: it.order, text: it.text, manpowerLines: it.manpowerLines, weeklyItemId: it.weeklyItemId ?? null } })),
       create: parsed.items
         .map((it, i) => ({ it, i }))
         .filter(({ it }) => !(it.id && existingIds.has(it.id)))
-        .map(({ it, i }) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines })),
+        .map(({ it, i }) => ({ order: i, text: it.text, manpowerLines: it.manpowerLines, weeklyItemId: it.weeklyItemId ?? null })),
     };
   }
   // Only Agenda 2 (WORK_DISTRIBUTION) entries carry an orgNodeId — reassigning

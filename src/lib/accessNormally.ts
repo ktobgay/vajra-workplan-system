@@ -4,6 +4,7 @@ import {
   canManageDriverVehicleMasterDataNormally,
   canManageProjectsAndTopicsNormally,
   canManageStoreProcurementMasterDataNormally,
+  canOpenWorkPlanNormally,
   isMechanicalHeadStrictNormally,
   isRealMechanicalHead,
   isStoreProcurementHeadStrictNormally,
@@ -17,7 +18,7 @@ import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
 export async function normalAccess(user: { id: string; systemRole: string }): Promise<Record<FeatureKey, boolean>> {
   const admin = user.systemRole === 'ADMIN';
   const adminOrDirector = admin || user.systemRole === 'DIRECTOR';
-  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier] = await Promise.all([
+  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier, planner] = await Promise.all([
     isStoreProcurementHeadStrictNormally(user),
     isMechanicalHeadStrictNormally(user),
     isRealMechanicalHead(user),
@@ -27,9 +28,12 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     prisma.orgNode.count({ where: { heads: { some: { userId: user.id } } } }),
     headOf(MR_PREPARER_NODE),
     headOf(MR_VERIFIER_NODE),
+    canOpenWorkPlanNormally(user),
   ]);
   return {
     workPlan: true,
+    weeklyPlan: true,
+    weeklyPlanManage: planner,
     workDistribution: true,
     workReport: true,
     dailyAttendance: true,

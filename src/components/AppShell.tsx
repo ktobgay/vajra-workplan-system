@@ -40,6 +40,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number; 
 // Work Plan → Work Distribution → Work Report are the same day's paperwork,
 // in the order it is filled in.
 const DAILY_NAV: NavItem[] = [
+  { href: '/weekly-plans', label: 'Weekly Plan', icon: CalendarDays },
   { href: '/work-plans', label: 'Work Plan', icon: ClipboardList },
   { href: '/work-distributions', label: 'Work Distribution', icon: Workflow },
   { href: '/work-report', label: 'Work Report', icon: FileText },

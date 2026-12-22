@@ -128,7 +128,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     entryIdMap.set(e.id, newEntry.id);
     for (const [i, it] of items.entries()) {
       const copy = await prisma.sectionEntryItem.create({
-        data: { entryId: newEntry.id, order: i, text: it.text, manpowerLines: it.manpowerLines },
+        data: { entryId: newEntry.id, order: i, text: it.text, manpowerLines: it.manpowerLines, weeklyItemId: it.weeklyItemId },
       });
       itemIdMap.set(it.id, copy.id);
     }

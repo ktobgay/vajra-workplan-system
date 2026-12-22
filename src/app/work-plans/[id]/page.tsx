@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { DateField, MonthField } from '@/components/DateField';
 import PdfButtons from '@/components/PdfButtons';
 import SiteScopeBar, { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
@@ -12,6 +12,39 @@ import { buildOrgColorMap } from '@/lib/orgColors';
 import { Combobox } from '@/components/Combobox';
 import type { CurrentAttendeeStatus } from '@/lib/attendance';
 import { itemsOrLegacy, type EntryItemInput } from '@/lib/entryItems';
+
+// The plan's day ('YYYY-MM-DD'), so work item editors can offer that day's Weekly Plan items.
+const PlanDateContext = createContext('');
+
+type WeeklyPick = {
+  id: string;
+  code: string;
+  description: string;
+  quantity: number | null;
+  unit: string | null;
+  plannedWorkers: number | null;
+  topicId: string | null;
+  workName: string | null;
+  project: { name: string } | null;
+  topic: { name: string } | null;
+};
+
+/** Weekly Plan items this unit can pick on the plan's day. */
+function useWeeklyPicks(orgNodeId: string): WeeklyPick[] {
+  const date = useContext(PlanDateContext);
+  const [picks, setPicks] = useState<WeeklyPick[]>([]);
+  useEffect(() => {
+    if (!orgNodeId || !date) {
+      setPicks([]);
+      return;
+    }
+    fetch(`/api/weekly-plans/pick?orgNodeId=${encodeURIComponent(orgNodeId)}&date=${date}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setPicks(Array.isArray(d) ? d : []))
+      .catch(() => setPicks([]));
+  }, [orgNodeId, date]);
+  return picks;
+}
 
 /** A typed head-count, at least 1. The box itself may be empty while typing. */
 const countOf = (v: string) => Math.max(1, parseInt(v, 10) || 1);
@@ -42,7 +75,7 @@ type Entry = {
   workDistributionGroup: { drivers: { driverVehicleId: string }[] } | null;
   // Agenda 2 work items, each with its own manpower (empty for entries from
   // before per-item entry — those show discussionPoints/manpowerLines as-is).
-  items: { id: string; text: string; manpowerLines: string[] }[];
+  items: { id: string; text: string; manpowerLines: string[]; weeklyItemId?: string | null }[];
 };
 
 type ProjectRow = { id: string; name: string };
@@ -255,14 +288,21 @@ function ManpowerPicker({
 // Responsibility — Manpower Required.
 function WorkItemsEditor({
   orgNodeId,
+  topicId,
   items,
   onChange,
 }: {
   orgNodeId: string;
+  topicId?: string;
   items: EntryItemInput[];
   onChange: (items: EntryItemInput[]) => void;
 }) {
   const options = useManpowerOptions(orgNodeId);
+  const weeklyPicks = useWeeklyPicks(orgNodeId);
+  const pickedIds = new Set(items.map((it) => it.weeklyItemId).filter(Boolean));
+  // Items of the chosen site first; items with no site always fit.
+  const freePicks = weeklyPicks.filter((p) => !pickedIds.has(p.id) && (!topicId || !p.topicId || p.topicId === topicId));
+  const pickCode = (id: string | null | undefined) => (id ? weeklyPicks.find((p) => p.id === id)?.code ?? 'Weekly' : null);
   const [draft, setDraft] = useState('');
   const allLines = items.flatMap((it) => it.manpowerLines);
   const update = (i: number, patch: Partial<EntryItemInput>) => onChange(items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
@@ -278,6 +318,11 @@ function WorkItemsEditor({
         <div key={i} className="node-block" style={{ background: 'var(--bg-page)', marginBottom: 8 }}>
           <div className="bullet-input-row">
             <strong style={{ minWidth: 22 }}>{i + 1}.</strong>
+            {it.weeklyItemId && (
+              <span className="weekly-link-tag" title="Picked from the Weekly Plan">
+                {pickCode(it.weeklyItemId)}
+              </span>
+            )}
             <input value={it.text} placeholder="Work item" onChange={(e) => update(i, { text: e.target.value })} />
             <button type="button" className="icon-btn" title="Remove this work item" onClick={() => onChange(items.filter((_, idx) => idx !== i))}>
               ×
@@ -289,6 +334,26 @@ function WorkItemsEditor({
           <ManpowerPicker options={options} values={it.manpowerLines} takenLabels={allLines} onChange={(v) => update(i, { manpowerLines: v })} />
         </div>
       ))}
+      {freePicks.length > 0 && (
+        <div className="bullet-input-row weekly-pick-row">
+          <select
+            value=""
+            onChange={(e) => {
+              const p = weeklyPicks.find((x) => x.id === e.target.value);
+              if (p) onChange([...items, { text: p.description, manpowerLines: [], weeklyItemId: p.id }]);
+            }}
+          >
+            <option value="">+ Pick from Weekly Plan ({freePicks.length})…</option>
+            {freePicks.map((p) => (
+              <option key={p.id} value={p.id}>
+                {[p.topic?.name || p.project?.name || p.workName, p.code, p.description].filter(Boolean).join(' · ')}
+                {p.quantity != null ? ` — ${p.quantity} ${p.unit ?? ''}`.trimEnd() : ''}
+                {p.plannedWorkers != null ? ` — ${p.plannedWorkers} workers planned` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="bullet-input-row">
         <input
           value={draft}
@@ -728,6 +793,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   });
 
   return (
+    <PlanDateContext.Provider value={toLocalISODate(new Date(plan.meetingDate))}>
     <div>
       <div className="top-actions">
         <div>
@@ -1109,6 +1175,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         />
       </div>
     </div>
+    </PlanDateContext.Provider>
   );
 }
 
@@ -1374,7 +1441,7 @@ function EntryEditForm({
       {isAgenda2 ? (
         <div className="field">
           <label>Discussion (work items)</label>
-          <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} items={items} onChange={setItems} />
+          <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} topicId={topicId} items={items} onChange={setItems} />
         </div>
       ) : (
         <>
@@ -1866,7 +1933,7 @@ function WorkDistributionForm({
       )}
       <div className="field">
         <label>Discussion (work items)</label>
-        {nodeId && <WorkItemsEditor orgNodeId={nodeId} items={items} onChange={setItems} />}
+        {nodeId && <WorkItemsEditor orgNodeId={nodeId} topicId={topicId} items={items} onChange={setItems} />}
       </div>
       <StagedRequisitionPicker
         excludeOrgNodeId={nodeId}

@@ -201,10 +201,10 @@ export default function DailyAttendancePage() {
     @font-face { font-family: 'Poppins'; font-weight: 600; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
     @font-face { font-family: 'Poppins'; font-weight: 700; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
     .card { position: absolute; width: 252pt; height: 165.6pt; border: 1.2pt solid #1b3a24; border-radius: 6pt; overflow: hidden; display: flex; flex-direction: column; background: #fff; font-family: 'Poppins', Arial, sans-serif; }
-    .head { display: flex; align-items: center; gap: 5pt; padding: 6pt 6pt 5pt; border-bottom: 1.4pt solid #1b3a24; }
-    .logo { width: 42pt; height: 42pt; object-fit: contain; flex: none; }
-    .co { flex: 1; min-width: 0; text-align: center; white-space: nowrap; font-size: 9pt; font-weight: 700; color: #1b3a24; letter-spacing: 0.1pt; }
-    .qr, .qr svg { width: 56pt; height: 56pt; display: block; flex: none; }
+    .head { display: flex; align-items: center; gap: 3pt; padding: 5pt 5pt 4pt 4pt; border-bottom: 1.4pt solid #1b3a24; }
+    .logo { width: 48pt; height: 48pt; object-fit: contain; flex: none; }
+    .co { flex: 1; min-width: 0; text-align: center; white-space: nowrap; font-size: 10.5pt; font-weight: 700; color: #1b3a24; letter-spacing: 0; }
+    .qr, .qr svg { width: 53pt; height: 53pt; display: block; flex: none; }
     .body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 2pt 8pt; line-height: 1.3; }
     .name { font-size: 13.5pt; font-weight: 700; }
     .desig { font-size: 9.5pt; font-weight: 600; color: #333; }
@@ -213,7 +213,9 @@ export default function DailyAttendancePage() {
     /* The green strip is drawn as a thick border, not a background, so it
        prints even when the browser's "Background graphics" is off. */
     .foot { position: relative; height: 17pt; flex: none; }
-    .foot::before { content: ''; position: absolute; inset: 0; border-top: 17pt solid #1b3a24; }
+    /* Runs 3pt past the card's bottom edge (clipped by the card) so no white
+       line is left between the strip and the card border. */
+    .foot::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 20pt; border-top: 20pt solid #1b3a24; }
     .foot span { position: relative; display: block; text-align: center; line-height: 17pt; color: #fff; font-size: 8.5pt; font-weight: 500; }
     @media print {
       body { background: #fff; }
@@ -230,7 +232,14 @@ export default function DailyAttendancePage() {
   </div>
   ${pages}
   <script>
-    window.addEventListener('load', function () { document.fonts.ready.then(function () { setTimeout(function () { window.print(); }, 150); }); });
+    // Shrink the company name only as far as needed to stay on one line.
+    function fitNames() {
+      document.querySelectorAll('.co').forEach(function (el) {
+        var size = 10.5;
+        while (el.scrollWidth > el.clientWidth + 0.5 && size > 7) { size -= 0.25; el.style.fontSize = size + 'pt'; }
+      });
+    }
+    window.addEventListener('load', function () { document.fonts.ready.then(function () { fitNames(); setTimeout(function () { window.print(); }, 150); }); });
   </script>
 </body>
 </html>`);

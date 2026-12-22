@@ -43,7 +43,7 @@ const statusLabel = (s: Status | null) => look(s)?.label ?? 'blank';
 const fmtTime = (s: string) => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
 
 const DEFAULT_EMERGENCY = '17445083 (HRO)';
-const CARDS_PER_SHEET = 6;
+const CARDS_PER_SHEET = 8;
 
 export default function DailyAttendancePage() {
   const [date, setDate] = useState(toLocalISODate(new Date()));
@@ -137,10 +137,10 @@ export default function DailyAttendancePage() {
       .replace(/"/g, '&quot;');
 
   /**
-   * Opens the ID cards ready to print double-sided, six to an A4 sheet: a page
-   * of fronts (name side), then a page of backs (QR side). The backs have left
-   * and right swapped so each lands behind its own front when the paper is
-   * flipped on the long edge. Same layout as the Worker Name Cards PDF.
+   * Opens the ID cards ready to print one-sided, eight to an A4 sheet (2 x 4,
+   * 5 mm apart). Each card has the logo top-left,
+   * company name top-centre and attendance QR top-right, then the person's
+   * name, designation, EID and blood group, and the emergency contact strip.
    */
   async function printCards(cards: Array<{ person: Person; bloodGroup: string; emergencyContact: string }>, title: string) {
     if (cards.length === 0 || !data) return;
@@ -151,42 +151,37 @@ export default function DailyAttendancePage() {
     }
     const qrs = await Promise.all(
       cards.map((c) =>
-        QRCode.toString(attendanceQrUrl(window.location.origin, data.site, c.person.kind, c.person.id), { type: 'svg', errorCorrectionLevel: 'M', margin: 2 })
+        QRCode.toString(attendanceQrUrl(window.location.origin, data.site, c.person.kind, c.person.id), { type: 'svg', errorCorrectionLevel: 'M', margin: 1 })
       )
     );
-    const front = (i: number) => {
+    const card = (i: number) => {
       const { person, bloodGroup, emergencyContact } = cards[i];
-      return `<img class="emblem" src="${window.location.origin}/branding/emblem-green.png" alt="" />
-        <div class="txt">
-          <div class="name">${escHtml(person.name)}</div>
-          <div class="bold">${escHtml(person.detail || 'Staff')}</div>
-          <div class="bold">Blood Group: ${escHtml(bloodGroup.trim() || '________')}</div>
+      return `<div class="head">
+          <img class="logo" src="${window.location.origin}/branding/logo-green.png" alt="Vajra" />
           <div class="co">VAJRA INFRATECH PTE. LTD.</div>
-          <div class="em">Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</div>
-        </div>`;
-    };
-    const back = (i: number) => {
-      const { person } = cards[i];
-      return `<div class="bk">
-          <div class="bco">VAJRA INFRATECH PTE. LTD.</div>
           <div class="qr">${qrs[i]}</div>
-          <div class="bname">${escHtml(person.name)}</div>
-          <div class="beid">${escHtml([person.eid ? `EID: ${person.eid}` : '', person.detail].filter(Boolean).join(' · '))}</div>
-        </div>`;
+        </div>
+        <div class="body">
+          <div class="name">${escHtml(person.name)}</div>
+          <div class="desig">${escHtml(person.detail || 'Staff')}</div>
+          <div class="facts">
+            <span><b>EID:</b> ${escHtml(person.eid || '________')}</span>
+            <span><b>Blood Group:</b> ${escHtml(bloodGroup.trim() || '____')}</span>
+          </div>
+        </div>
+        <div class="foot"><span>Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</span></div>`;
     };
-    const LEFT = [30.35, 313.15];
-    const TOP = [88, 330.9, 573.8];
-    const sheet = (idx: number[], side: 'Front' | 'Back') =>
+    // 2 x 4 cards of 252 x 165.6 pt, 14 pt (5 mm) apart, centred on A4.
+    const LEFT = [38.5, 304.5];
+    const TOP = [68.3, 247.9, 427.5, 607.1];
+    const sheet = (idx: number[]) =>
       `<section class="page">${idx
-        .map((i, n) => {
-          const col = side === 'Back' ? 1 - (n % 2) : n % 2;
-          return `<div class="card" style="left:${LEFT[col]}pt;top:${TOP[Math.floor(n / 2)]}pt">${side === 'Back' ? back(i) : front(i)}</div>`;
-        })
+        .map((i, n) => `<div class="card" style="left:${LEFT[n % 2]}pt;top:${TOP[Math.floor(n / 2)]}pt">${card(i)}</div>`)
         .join('')}</section>`;
     let pages = '';
     for (let s = 0; s < cards.length; s += CARDS_PER_SHEET) {
       const idx = cards.slice(s, s + CARDS_PER_SHEET).map((_, n) => s + n);
-      pages += sheet(idx, 'Front') + sheet(idx, 'Back');
+      pages += sheet(idx);
     }
 
     w.document.open();
@@ -202,18 +197,24 @@ export default function DailyAttendancePage() {
     .toolbar { font: 13px Arial, sans-serif; max-width: 595pt; margin: 0 auto; padding: 14px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .toolbar button { background: #1b3a24; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .page { position: relative; width: 595pt; height: 841pt; margin: 0 auto 14px; background: #fff; overflow: hidden; }
-    .card { position: absolute; width: 252pt; height: 165.6pt; border: 1.6pt solid #000; overflow: hidden; }
-    .emblem { position: absolute; inset: 2pt 0 0 0; width: 100%; height: 100%; object-fit: contain; opacity: 0.38; }
-    .txt, .bk { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 6pt; }
-    .txt { padding-bottom: 14pt; line-height: 1.32; }
-    .name { font-size: 16pt; font-weight: 700; }
-    .bold { font-size: 12pt; font-weight: 700; }
-    .co { font-size: 12.5pt; font-weight: 700; }
-    .em { font-size: 11pt; }
-    .bco { font-size: 8pt; font-weight: 700; letter-spacing: 0.6pt; margin-bottom: 3pt; }
-    .qr, .qr svg { width: 92pt; height: 92pt; display: block; }
-    .bname { font-size: 12pt; font-weight: 700; margin-top: 3pt; }
-    .beid { font-size: 9pt; }
+    @font-face { font-family: 'Poppins'; font-weight: 500; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
+    @font-face { font-family: 'Poppins'; font-weight: 600; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
+    @font-face { font-family: 'Poppins'; font-weight: 700; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
+    .card { position: absolute; width: 252pt; height: 165.6pt; border: 1.2pt solid #1b3a24; border-radius: 6pt; overflow: hidden; display: flex; flex-direction: column; background: #fff; font-family: 'Poppins', Arial, sans-serif; }
+    .head { display: flex; align-items: center; gap: 5pt; padding: 6pt 6pt 5pt; border-bottom: 1.4pt solid #1b3a24; }
+    .logo { width: 42pt; height: 42pt; object-fit: contain; flex: none; }
+    .co { flex: 1; min-width: 0; text-align: center; white-space: nowrap; font-size: 9pt; font-weight: 700; color: #1b3a24; letter-spacing: 0.1pt; }
+    .qr, .qr svg { width: 56pt; height: 56pt; display: block; flex: none; }
+    .body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 2pt 8pt; line-height: 1.3; }
+    .name { font-size: 13.5pt; font-weight: 700; }
+    .desig { font-size: 9.5pt; font-weight: 600; color: #333; }
+    .facts { display: flex; flex-wrap: wrap; gap: 2pt 14pt; justify-content: center; font-size: 9pt; font-weight: 500; margin-top: 3pt; }
+    .facts b { font-weight: 700; }
+    /* The green strip is drawn as a thick border, not a background, so it
+       prints even when the browser's "Background graphics" is off. */
+    .foot { position: relative; height: 17pt; flex: none; }
+    .foot::before { content: ''; position: absolute; inset: 0; border-top: 17pt solid #1b3a24; }
+    .foot span { position: relative; display: block; text-align: center; line-height: 17pt; color: #fff; font-size: 8.5pt; font-weight: 500; }
     @media print {
       body { background: #fff; }
       .toolbar { display: none; }
@@ -224,12 +225,12 @@ export default function DailyAttendancePage() {
 </head>
 <body>
   <div class="toolbar">
-    <div><b>${escHtml(title)}</b><br />Print on <b>both sides</b>, <b>flip on long edge</b>, at <b>100%</b> (Actual size).</div>
+    <div><b>${escHtml(title)}</b><br />Print <b>one-sided</b> at <b>100%</b> (Actual size). ${CARDS_PER_SHEET} cards per A4 sheet.</div>
     <button onclick="window.print()">Print / Save PDF</button>
   </div>
   ${pages}
   <script>
-    window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 150); });
+    window.addEventListener('load', function () { document.fonts.ready.then(function () { setTimeout(function () { window.print(); }, 150); }); });
   </script>
 </body>
 </html>`);
@@ -646,7 +647,7 @@ export default function DailyAttendancePage() {
       </div>
       {/* QR Code Modal */}
       {qrPerson && (() => {
-        const printFrontBackCard = async () => {
+        const printIdCard = async () => {
           if (
             (cardBloodGroup.trim() || null) !== (qrPerson.bloodGroup ?? null) ||
             (cardEmergencyContact.trim() || null) !== (qrPerson.emergencyContact ?? null)
@@ -695,10 +696,10 @@ export default function DailyAttendancePage() {
                 </div>
               </div>
 
-              {/* Back-of-Card Details (auto-saved silently in background) */}
+              {/* Card details (auto-saved silently in background) */}
               <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, textAlign: 'left' }}>
                 <label style={{ fontSize: 11, fontWeight: 600 }}>
-                  Blood Group (for Back)
+                  Blood Group
                   <input
                     className="input"
                     placeholder="e.g. O+"
@@ -721,8 +722,8 @@ export default function DailyAttendancePage() {
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
-                <button type="button" className="btn btn-primary" onClick={printFrontBackCard}>
-                  Print Front &amp; Back Card
+                <button type="button" className="btn btn-primary" onClick={printIdCard}>
+                  Print ID Card
                 </button>
                 <a
                   href={`/api/daily-attendance/qr?kind=${encodeURIComponent(qrPerson.kind)}&id=${encodeURIComponent(qrPerson.id)}&format=svg`}
@@ -767,7 +768,7 @@ export default function DailyAttendancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: 0 }}>Print Multiple Employee ID Cards (A4 Sheet)</h3>
-                  <div className="meta">Double-sided: fronts on one page, QR backs on the next, {CARDS_PER_SHEET} cards per A4 sheet. Print on both sides, flip on long edge.</div>
+                  <div className="meta">One-sided, {CARDS_PER_SHEET} cards per A4 sheet. Logo, company name and QR on top; name, designation, EID and blood group below.</div>
                 </div>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowBulkPrint(false)}>Close</button>
               </div>

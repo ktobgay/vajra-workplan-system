@@ -50,6 +50,7 @@ export async function GET(req: Request) {
           ...shown,
           bloodGroup: canCards ? p.bloodGroup : null,
           emergencyContact: canCards ? p.emergencyContact : null,
+          documentsUrl: canCards ? p.documentsUrl : null,
           status: row?.status ?? null,
           markedBy: row?.markedBy.name ?? null,
           markedAt: row?.updatedAt ?? null,

@@ -62,7 +62,7 @@ export default function PwaInstallPrompt({ icon }: { icon: string }) {
   }
 
   // Workers use the no-login leave page; the installed app opens the staff sign-in.
-  if (pathname?.startsWith('/apply-leave')) return null;
+  if (pathname?.startsWith('/apply-leave') || pathname === '/card') return null;
   if (dismissed || (!deferredPrompt && !showIosTip)) return null;
 
   return (

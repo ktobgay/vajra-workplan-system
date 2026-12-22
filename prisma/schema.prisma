@@ -73,6 +73,7 @@ model User {
   canBypassGeofence Boolean        @default(false)
   bloodGroup        String?
   emergencyContact  String?
+  documentsUrl      String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
   phone             String?
   joiningDate       DateTime?      @db.Date // leave policy: observation / probation / confirmed
   createdAt         DateTime       @default(now())
@@ -523,6 +524,7 @@ model Worker {
   cidNumber        String?
   bloodGroup       String?
   emergencyContact String?
+  documentsUrl     String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
   phone            String?
   joiningDate      DateTime?         @db.Date
   tpn              String?
@@ -561,6 +563,7 @@ model DriverVehicle {
   tpn                String?
   bloodGroup         String?
   emergencyContact   String?
+  documentsUrl       String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
   phone              String?
   joiningDate        DateTime? @db.Date
   orgNodeId          String?

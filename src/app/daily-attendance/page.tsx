@@ -21,6 +21,7 @@ type Person = {
   department?: string;
   bloodGroup?: string | null;
   emergencyContact?: string | null;
+  documentsUrl?: string | null;
   longLeave: boolean;
   status: Status | null;
   markedBy: string | null;
@@ -69,6 +70,8 @@ export default function DailyAttendancePage() {
   const [qrPerson, setQrPerson] = useState<Person | null>(null);
   const [cardBloodGroup, setCardBloodGroup] = useState('');
   const [cardEmergencyContact, setCardEmergencyContact] = useState(DEFAULT_EMERGENCY);
+  const [cardDocsUrl, setCardDocsUrl] = useState('');
+  const [cardDocsError, setCardDocsError] = useState('');
   const [chipFilter, setChipFilter] = useState<'ALL' | Status | 'BLANK' | null>(null);
   const [chipSearch, setChipSearch] = useState('');
   const [showBulkPrint, setShowBulkPrint] = useState(false);
@@ -105,13 +108,16 @@ export default function DailyAttendancePage() {
   function openQrModal(p: Person) {
     setCardBloodGroup(p.bloodGroup ?? '');
     setCardEmergencyContact(p.emergencyContact ?? DEFAULT_EMERGENCY);
+    setCardDocsUrl(p.documentsUrl ?? '');
+    setCardDocsError('');
     setQrPerson(p);
   }
 
-  async function saveCardInfoToDb(p: Person, bloodGroup: string, emergencyContact: string) {
+  async function saveCardInfoToDb(p: Person, bloodGroup: string, emergencyContact: string, documentsUrl?: string) {
     if (
       (bloodGroup.trim() || null) === (p.bloodGroup ?? null) &&
-      (emergencyContact.trim() || null) === (p.emergencyContact ?? null)
+      (emergencyContact.trim() || null) === (p.emergencyContact ?? null) &&
+      (documentsUrl === undefined || (documentsUrl.trim() || null) === (p.documentsUrl ?? null))
     ) {
       return;
     }
@@ -119,8 +125,12 @@ export default function DailyAttendancePage() {
       const res = await fetch('/api/daily-attendance/card-info', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: p.kind, id: p.id, bloodGroup, emergencyContact }),
+        body: JSON.stringify({ kind: p.kind, id: p.id, bloodGroup, emergencyContact, ...(documentsUrl !== undefined ? { documentsUrl } : {}) }),
       });
+      if (documentsUrl !== undefined) {
+        const d = res.ok ? null : await res.json().catch(() => ({}));
+        setCardDocsError(d ? d.error || 'Could not save the documents link.' : '');
+      }
       if (res.ok) {
         await load(true);
       }
@@ -661,7 +671,7 @@ export default function DailyAttendancePage() {
             (cardBloodGroup.trim() || null) !== (qrPerson.bloodGroup ?? null) ||
             (cardEmergencyContact.trim() || null) !== (qrPerson.emergencyContact ?? null)
           ) {
-            void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact);
+            void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact, cardDocsUrl);
           }
           await printCards(
             [{ person: qrPerson, bloodGroup: cardBloodGroup, emergencyContact: cardEmergencyContact }],
@@ -714,7 +724,7 @@ export default function DailyAttendancePage() {
                     placeholder="e.g. O+"
                     value={cardBloodGroup}
                     onChange={(e) => setCardBloodGroup(e.target.value)}
-                    onBlur={() => void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact)}
+                    onBlur={() => void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact, cardDocsUrl)}
                     style={{ marginTop: 3, width: '100%' }}
                   />
                 </label>
@@ -724,11 +734,29 @@ export default function DailyAttendancePage() {
                     className="input"
                     value={cardEmergencyContact}
                     onChange={(e) => setCardEmergencyContact(e.target.value)}
-                    onBlur={() => void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact)}
+                    onBlur={() => void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact, cardDocsUrl)}
                     style={{ marginTop: 3, width: '100%' }}
                   />
                 </label>
               </div>
+
+              <label style={{ width: '100%', fontSize: 11, fontWeight: 600, textAlign: 'left' }}>
+                Documents link (opens when the card's QR is scanned)
+                <input
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://drive.google.com/…"
+                  value={cardDocsUrl}
+                  onChange={(e) => setCardDocsUrl(e.target.value)}
+                  onBlur={() => void saveCardInfoToDb(qrPerson, cardBloodGroup, cardEmergencyContact, cardDocsUrl)}
+                  style={{ marginTop: 3, width: '100%' }}
+                />
+                <span className="meta" style={{ fontWeight: 400, display: 'block', marginTop: 3 }}>
+                  Optional. Anyone who scans the card can open this link, so share the file as &quot;Anyone with the link can view&quot; and only put in papers the person is happy to show.
+                </span>
+                {cardDocsError && <span style={{ color: '#b91c1c', fontWeight: 600, display: 'block', marginTop: 3 }}>{cardDocsError}</span>}
+              </label>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
                 <button type="button" className="btn btn-primary" onClick={printIdCard}>

@@ -58,6 +58,7 @@ export type RosterPerson = {
   department: string;
   bloodGroup: string | null;
   emergencyContact: string | null;
+  documentsUrl: string | null;
   longLeave: boolean;
 };
 export type RosterSection = { key: SectionKey; title: string; kind: AttendanceKind; people: RosterPerson[] };
@@ -103,6 +104,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
         designation: true,
         bloodGroup: true,
         emergencyContact: true,
+        documentsUrl: true,
       },
     }),
     prisma.worker.findMany({
@@ -139,6 +141,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       department: units.unitNames({ kind: 'USER', id: u.id }) || 'Management',
       bloodGroup: u.bloodGroup ?? null,
       emergencyContact: u.emergencyContact ?? null,
+      documentsUrl: u.documentsUrl ?? null,
       longLeave: false,
     });
   }
@@ -169,6 +172,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       department: units.unitNames({ kind: 'WORKER', designation: w.designation, orgNodeId: w.orgNodeId }) || SECTION_TITLES[secKey],
       bloodGroup: w.bloodGroup ?? null,
       emergencyContact: w.emergencyContact ?? null,
+      documentsUrl: w.documentsUrl ?? null,
       longLeave: isOnLongLeave(w, day),
     };
     buckets[secKey].push(person);
@@ -185,6 +189,7 @@ export async function attendanceRoster(day: Date = new Date()): Promise<RosterSe
       department: units.unitNames({ kind: 'DRIVER', orgNodeId: d.orgNodeId }) || SECTION_TITLES.drivers,
       bloodGroup: d.bloodGroup ?? null,
       emergencyContact: d.emergencyContact ?? null,
+      documentsUrl: d.documentsUrl ?? null,
       longLeave: false,
     });
   }

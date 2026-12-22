@@ -291,7 +291,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (signedInSite) document.documentElement.dataset.logo = siteLogoTone(signedInSite);
   }, [signedInSite]);
 
-  if (pathname === '/login' || pathname.startsWith('/apply-leave'))
+  if (pathname === '/login' || pathname.startsWith('/apply-leave') || pathname === '/card')
     return <main className="main main-bare">{children}</main>;
 
   const toggleCollapsed = () => {

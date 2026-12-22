@@ -13,6 +13,13 @@ export async function middleware(req: NextRequest) {
 
   if (!token) {
     if (isApi) return NextResponse.next(); // each API checks the sign-in itself
+    // An ID-card QR scanned by someone not signed in: show the public card
+    // page (name and documents link) instead of the login page.
+    if (pathname === '/daily-attendance/scan' && req.nextUrl.searchParams.get('c')) {
+      const card = new URL('/card', req.url);
+      card.searchParams.set('c', req.nextUrl.searchParams.get('c')!);
+      return NextResponse.redirect(card);
+    }
     const login = new URL('/login', req.url);
     login.searchParams.set('callbackUrl', pathname + search);
     return NextResponse.redirect(login);
@@ -37,6 +44,6 @@ export async function middleware(req: NextRequest) {
 const LANDING = ['/daily-attendance', '/work-distributions', '/work-report', '/manpower-requisitions', '/account'];
 
 export const config = {
-  // API sign-in/out, the login and phone leave pages, and static files are left alone.
-  matcher: ['/((?!api/auth|api/apply-leave|login|apply-leave|no-access|_next|branding|favicon.ico|sw.js).*)'],
+  // API sign-in/out, the login, phone leave and public ID card pages, and static files are left alone.
+  matcher: ['/((?!api/auth|api/apply-leave|login|apply-leave|card|no-access|_next|branding|favicon.ico|sw.js).*)'],
 };

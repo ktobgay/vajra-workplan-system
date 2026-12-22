@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import jsQR from 'jsqr';
-import { ArrowLeft, Camera, CameraOff, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { ArrowLeft, Camera, CameraOff, CheckCircle2, Clock, FileText, XCircle } from 'lucide-react';
 
 type Choice = 'PRESENT' | 'LATE_PRESENT';
-type Person = { code: string; name: string; detail: string; status: string | null; statusLabel: string | null; markedBy: string | null };
+type Person = { code: string; name: string; detail: string; status: string | null; statusLabel: string | null; markedBy: string | null; documentsUrl: string | null };
 type Done = { ok: true; name: string; status: Choice; time: string; changed: boolean } | { ok: false; error: string };
 
 const SAME_CODE_PAUSE_MS = 4000; // ignore the same card still held in front of the camera
@@ -51,7 +51,7 @@ export default function AttendanceScanPage() {
       setDone(null);
       try {
         const d = await post({ code });
-        setPerson({ code, name: d.name, detail: d.detail, status: d.status, statusLabel: d.statusLabel, markedBy: d.markedBy });
+        setPerson({ code, name: d.name, detail: d.detail, status: d.status, statusLabel: d.statusLabel, markedBy: d.markedBy, documentsUrl: d.documentsUrl ?? null });
         buzz(60);
       } catch (e: any) {
         setPerson(null);
@@ -212,6 +212,11 @@ export default function AttendanceScanPage() {
                 <Clock size={22} /> LP
               </button>
             </div>
+            {person.documentsUrl && (
+              <a href={person.documentsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, justifyContent: 'center' }}>
+                <FileText size={16} /> View documents
+              </a>
+            )}
             <button type="button" className="scan-skip" disabled={saving} onClick={skip}>
               Skip
             </button>

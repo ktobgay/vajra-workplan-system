@@ -19,6 +19,9 @@ export function Combobox<T extends { id: string }>({
   getSearchText,
   placeholder,
   emptyText,
+  selectedIds,
+  onToggle,
+  isDisabled,
 }: {
   sections: { label: string; options: T[] }[];
   value: string;
@@ -27,7 +30,14 @@ export function Combobox<T extends { id: string }>({
   getSearchText: (o: T) => string;
   placeholder: string;
   emptyText?: string;
+  // Multi-select: pass the picked ids and a toggle — each option gets a tick
+  // box and the list stays open while picking.
+  selectedIds?: string[];
+  onToggle?: (id: string) => void;
+  // Options shown but not pickable (multi-select only).
+  isDisabled?: (o: T) => boolean;
 }) {
+  const multi = !!onToggle;
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
@@ -57,7 +67,8 @@ export function Combobox<T extends { id: string }>({
     };
   }, [open]);
 
-  const selected = sections.flatMap((s) => s.options).find((o) => o.id === value);
+  const selected = multi ? undefined : sections.flatMap((s) => s.options).find((o) => o.id === value);
+  const picked = new Set(selectedIds ?? []);
   const filteredSections = sections
     .map((s) => ({
       label: s.label,
@@ -72,7 +83,7 @@ export function Combobox<T extends { id: string }>({
         ref={inputRef}
         type="text"
         value={open ? query : selected ? getLabel(selected) : query}
-        placeholder={placeholder}
+        placeholder={multi && picked.size > 0 ? `${picked.size} selected — search to add more…` : placeholder}
         onFocus={() => {
           setOpen(true);
           setQuery('');
@@ -80,7 +91,7 @@ export function Combobox<T extends { id: string }>({
         onChange={(e) => {
           setQuery(e.target.value);
           setOpen(true);
-          if (value) onSelect('');
+          if (!multi && value) onSelect('');
         }}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => e.key === 'Escape' && inputRef.current?.blur()}
@@ -100,7 +111,28 @@ export function Combobox<T extends { id: string }>({
             {filteredSections.map((sec) => (
               <div key={sec.label}>
                 {showGroupLabels && sec.label && <div className="combobox-group">{sec.label}</div>}
-                {sec.options.map((o) => (
+                {sec.options.map((o) => {
+                  if (multi) {
+                    const disabled = !!isDisabled?.(o);
+                    const on = picked.has(o.id);
+                    return (
+                      <div
+                        key={o.id}
+                        role="option"
+                        aria-selected={on}
+                        aria-disabled={disabled}
+                        className={`combo-option combo-option-multi${on ? ' combo-option-selected' : ''}${disabled ? ' combo-option-disabled' : ''}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          if (!disabled) onToggle!(o.id);
+                        }}
+                      >
+                        <input type="checkbox" checked={on} disabled={disabled} readOnly tabIndex={-1} />
+                        <span>{getLabel(o)}</span>
+                      </div>
+                    );
+                  }
+                  return (
                   <div
                     key={o.id}
                     className={`combo-option${o.id === value ? ' combo-option-selected' : ''}`}
@@ -114,7 +146,8 @@ export function Combobox<T extends { id: string }>({
                   >
                     {getLabel(o)}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ))}
           </div>,

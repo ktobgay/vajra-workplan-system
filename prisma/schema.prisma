@@ -484,7 +484,9 @@ model ManpowerRequisition {
   createdBy       User?    @relation(fields: [createdByUserId], references: [id])
   createdAt       DateTime @default(now())
 
-  fulfillments WorkDistributionWorker[]
+  fulfillments WorkDistributionWorker[] @relation("RequisitionFulfillments")
+  // Roster workers put on this requisition's work ("For") — see WorkDistributionWorker.workRequisitionId.
+  workers      WorkDistributionWorker[] @relation("WorkerOnRequisitionWork")
 
   @@map("manpower_requisitions")
 }
@@ -865,14 +867,18 @@ model WorkDistributionWorker {
   // Manpower Requisition (see ManpowerRequisition above) rather than being
   // added directly by this group's own head.
   requisitionId String?
-  requisition   ManpowerRequisition? @relation(fields: [requisitionId], references: [id])
+  requisition   ManpowerRequisition? @relation("RequisitionFulfillments", fields: [requisitionId], references: [id])
 
   // Which work item of the group's Agenda 2 entry this worker is on — lets
   // the roster (and its PDF) show who is doing what. Null = not chosen
   // (older rows, requisition dispatches, ad-hoc moves). Item ids survive
   // entry edits (see the entries PATCH route); deleting the item clears it.
-  entryItemId String?
-  entryItem   SectionEntryItem? @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
+  entryItemId       String?
+  entryItem         SectionEntryItem?    @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
+  // Or: the work of one of the entry's Manpower Requisitions (its "For"),
+  // when that isn't one of the work items. At most one of these two is set.
+  workRequisitionId String?
+  workRequisition   ManpowerRequisition? @relation("WorkerOnRequisitionWork", fields: [workRequisitionId], references: [id], onDelete: SetNull)
 
   // Daily Manpower Expense — pre-filled from Worker.dailyWage when the
   // worker is dispatched to this group, editable per day thereafter. otCount

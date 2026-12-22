@@ -5,6 +5,7 @@ import { workDescriptionWithPurposes } from './requisitionPurpose';
 import { AWAY_STATUSES } from './dailyAttendance';
 import { isOnLongLeave } from './longLeave';
 import { vehicleStatusList } from './vehicleStatus';
+import { groupWorkOptions, workerWorkKey } from './workOptions';
 
 /** A Work Distribution shaped for the roster PDF, or null if it doesn't exist. */
 export async function getWorkDistributionForPdf(id: string) {
@@ -28,11 +29,15 @@ export async function getWorkDistributionForPdf(id: string) {
               linkedTopic: { select: { name: true } },
               discussionPoints: true,
               manpowerLines: true,
-              items: { orderBy: { order: 'asc' }, select: { id: true, text: true } },
+              items: { orderBy: { order: 'asc' }, select: { id: true, text: true, manpowerLines: true } },
               orgNode: { select: { name: true } },
               // Manpower requisitions only — a Driver & Vehicle request's
               // "For" is auto-text about the driver, not the work.
-              manpowerRequisitions: { where: { driverVehicleId: null }, orderBy: { order: 'asc' }, select: { purpose: true } },
+              manpowerRequisitions: {
+                where: { driverVehicleId: null },
+                orderBy: { order: 'asc' },
+                select: { id: true, purpose: true, manpowerLabel: true, quantity: true, targetOrgNode: { select: { name: true } } },
+              },
             },
           },
         },
@@ -48,6 +53,7 @@ export async function getWorkDistributionForPdf(id: string) {
   // labour in the Work Plan print as rows of their group, after its
   // dispatched workers (see plannedDriversByGroup).
   const groups = dist.groups.map((g) => {
+    const work = groupWorkOptions(g.sourceEntry?.items ?? [], g.sourceEntry?.manpowerRequisitions ?? []);
     const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
     return {
       ...g,
@@ -57,18 +63,22 @@ export async function getWorkDistributionForPdf(id: string) {
         ? workDescriptionWithPurposes(g.sourceEntry.discussionPoints, g.sourceEntry.manpowerRequisitions.map((r) => r.purpose))
         : g.remarks,
       topicId: g.sourceEntry?.topicId ?? null,
-      // Workers print under the work item they're on (entryItemId).
-      workItems: g.sourceEntry?.items ?? [],
+      // Workers print under the work (item or requisition) they're on.
+      workOptions: work.options.map((o) => ({ key: o.key, label: o.label })),
       // Who to contact at the site: the head who wrote this Work Plan entry.
       contact: g.sourceEntry?.createdBy?.name ?? g.createdBy?.name ?? null,
       workers: [
         ...g.workers
           // On leave → listed in the separate "On Leave" table instead.
           .filter((w) => (w.share > 0 || (w.otHours ?? 0) > 0) && w.transferStatus !== 'PENDING' && !w.onLeave)
-          .map((w) => ({ ...w, worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) } })),
+          .map((w) => ({
+            ...w,
+            workKey: workerWorkKey(w, work.options, work.reqToKey),
+            worker: { ...w.worker, onLongLeave: isOnLongLeave(w.worker, dist.distributionDate) },
+          })),
         ...(planned.get(g.id) ?? []).map((d) => ({
           onLeave: false,
-          entryItemId: null as string | null,
+          workKey: '',
           worker: { name: d.name, designation: d.designation, dietPreference: null, onLongLeave: false },
         })),
       ],

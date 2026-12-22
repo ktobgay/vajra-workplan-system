@@ -27,12 +27,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     );
   }
 
-  const { meetingDate, sodDate, entryIds, itemIds } = await req.json();
+  const { meetingDate, sodDate, entryIds, itemIds, requisitionIds } = await req.json();
   // Optional: only these agenda entries (and the Work Distribution groups made
   // from them) are carried over. Omitted = everything, as before.
   const keep = Array.isArray(entryIds) ? new Set<string>(entryIds) : null;
   // Optional: of a carried entry's work items, only these. Omitted = all of them.
   const keepItems = Array.isArray(itemIds) ? new Set<string>(itemIds) : null;
+  // Optional: of a carried entry's manpower requisitions, only these. Omitted = all.
+  const keepReqs = Array.isArray(requisitionIds) ? new Set<string>(requisitionIds) : null;
   if (!meetingDate) return NextResponse.json({ error: 'meetingDate is required' }, { status: 400 });
   const resolvedDate = new Date(meetingDate);
 
@@ -130,7 +132,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       });
       itemIdMap.set(it.id, copy.id);
     }
-    for (const r of e.manpowerRequisitions) {
+    for (const r of e.manpowerRequisitions.filter((x) => !keepReqs || keepReqs.has(x.id))) {
       const copy = await prisma.manpowerRequisition.create({
         data: {
           sectionEntryId: newEntry.id,
@@ -174,8 +176,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         },
       });
       // Ad-hoc moves belong to that one day — only the original plan carries over.
-      // A worker on a work item that was left out stays behind (free to place).
-      const plannedWorkers = g.workers.filter((w) => !w.transferFromGroupId && (!w.entryItemId || itemIdMap.has(w.entryItemId)));
+      // A worker on a work item or requisition that was left out stays behind
+      // (free to place).
+      const plannedWorkers = g.workers.filter(
+        (w) =>
+          !w.transferFromGroupId &&
+          (!w.entryItemId || itemIdMap.has(w.entryItemId)) &&
+          (!w.workRequisitionId || requisitionIdMap.has(w.workRequisitionId)) &&
+          (!w.requisitionId || requisitionIdMap.has(w.requisitionId))
+      );
       if (plannedWorkers.length > 0) {
         await prisma.workDistributionWorker.createMany({
           data: plannedWorkers.map((w) => ({
@@ -186,6 +195,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
             order: w.order,
             requisitionId: w.requisitionId ? requisitionIdMap.get(w.requisitionId) ?? null : null,
             entryItemId: w.entryItemId ? itemIdMap.get(w.entryItemId) ?? null : null,
+            workRequisitionId: w.workRequisitionId ? requisitionIdMap.get(w.workRequisitionId) ?? null : null,
             // Pay rates always come from Master Data (as when a worker is added by hand).
             wage: w.worker.dailyWage,
             otNormalWage: w.worker.otNormalWage,

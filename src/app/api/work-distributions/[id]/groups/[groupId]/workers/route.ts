@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
-import { resolveGroupWorkItem } from '@/lib/groupWorkItem';
+import { resolveGroupWork } from '@/lib/groupWorkItem';
 
 export async function POST(req: Request, { params }: { params: { id: string; groupId: string } }) {
   const session = await getServerSession(authOptions);
@@ -25,57 +25,76 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 
-  const { workerId, onLeave, entryItemId } = await req.json();
-  if (!workerId) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
-  // Which work item of this group the worker is on (optional).
-  const item = await resolveGroupWorkItem(params.groupId, entryItemId);
-  if ('error' in item) return NextResponse.json({ error: item.error }, { status: 400 });
+  const body = await req.json();
+  // One worker (workerId) or several at once (workerIds).
+  const workerIds: string[] = Array.isArray(body.workerIds)
+    ? Array.from(new Set<string>(body.workerIds.filter((x: unknown) => typeof x === 'string' && x)))
+    : body.workerId
+      ? [body.workerId]
+      : [];
+  if (workerIds.length === 0) return NextResponse.json({ error: 'workerId is required' }, { status: 400 });
+  // Which work (work item or requisition) of this group they're on (optional).
+  const work = await resolveGroupWork(params.groupId, body.work);
+  if ('error' in work) return NextResponse.json({ error: work.error }, { status: 400 });
+  const workCols = work;
+  const distDate = dist.distributionDate;
+  const nodeId = groupOrgNodeId;
 
-  const existingInDistribution = await prisma.workDistributionWorker.findFirst({
-    where: { workDistributionId: params.id, workerId, share: { gt: 0 } },
-    include: { group: { select: { siteLocation: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } } } },
-  });
-  if (existingInDistribution) {
-    // Live-derive the site name the same way GET /api/work-distributions/[id]
-    // does — the group's own siteLocation can be a stale snapshot once its
-    // Agenda 2 entry's Topic/Section is reassigned.
-    const g = existingInDistribution.group;
-    const liveSiteLocation = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : g.siteLocation;
-    return NextResponse.json(
-      { error: `This worker is already assigned to "${liveSiteLocation}" today.` },
-      { status: 409 }
-    );
+  const added: any[] = [];
+  const errors: string[] = [];
+  for (const workerId of workerIds) {
+    const result = await addOne(workerId);
+    if ('error' in result) errors.push(result.error);
+    else added.push(result.row);
   }
+  if (added.length === 0) return NextResponse.json({ error: errors.join(' ') }, { status: 409 });
+  if (workerIds.length === 1 && body.workerId) return NextResponse.json(added[0], { status: 201 });
+  return NextResponse.json({ added: added.length, errors }, { status: 201 });
 
-  // A worker reserved (and accepted) for another unit that day stays with them.
-  const reservation = await prisma.workerReservation.findFirst({
-    where: { workerId, date: dist.distributionDate, status: 'ACCEPTED', forOrgNodeId: { not: groupOrgNodeId } },
-    include: { forOrgNode: { select: { name: true } } },
-  });
-  if (reservation) {
-    return NextResponse.json({ error: `This worker is reserved for ${reservation.forOrgNode.name} on this day.` }, { status: 409 });
+  async function addOne(workerId: string): Promise<{ row: any } | { error: string }> {
+    const who = async () => (await prisma.worker.findUnique({ where: { id: workerId }, select: { name: true } }))?.name ?? 'This worker';
+    const existingInDistribution = await prisma.workDistributionWorker.findFirst({
+      where: { workDistributionId: params.id, workerId, share: { gt: 0 } },
+      include: { group: { select: { siteLocation: true, sourceEntry: { select: { topic: true, linkedTopic: { select: { name: true } } } } } } },
+    });
+    if (existingInDistribution) {
+      // Live-derive the site name the same way GET /api/work-distributions/[id]
+      // does — the group's own siteLocation can be a stale snapshot once its
+      // Agenda 2 entry's Topic/Section is reassigned.
+      const g = existingInDistribution.group;
+      const liveSiteLocation = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : g.siteLocation;
+      return { error: `${await who()} is already assigned to "${liveSiteLocation}" today.` };
+    }
+
+    // A worker reserved (and accepted) for another unit that day stays with them.
+    const reservation = await prisma.workerReservation.findFirst({
+      where: { workerId, date: distDate, status: 'ACCEPTED', forOrgNodeId: { not: nodeId } },
+      include: { forOrgNode: { select: { name: true } } },
+    });
+    if (reservation) return { error: `${await who()} is reserved for ${reservation.forOrgNode.name} on this day.` };
+
+    const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true, otNormalWage: true, otOddWage: true } });
+    if (!worker) return { error: 'Worker not found.' };
+
+    const count = await prisma.workDistributionWorker.count({ where: { groupId: params.groupId } });
+    const row = await prisma.workDistributionWorker
+      .create({
+        data: {
+          groupId: params.groupId,
+          workDistributionId: params.id,
+          workerId,
+          onLeave: !!body.onLeave,
+          order: count,
+          entryItemId: workCols.entryItemId,
+          workRequisitionId: workCols.workRequisitionId,
+          wage: worker.dailyWage ?? null,
+          otNormalWage: worker.otNormalWage ?? null,
+          otOddWage: worker.otOddWage ?? null,
+        },
+        include: { worker: true },
+      })
+      .catch(() => null);
+    if (!row) return { error: `${await who()} is already in this group.` };
+    return { row };
   }
-
-  const worker = await prisma.worker.findUnique({ where: { id: workerId }, select: { dailyWage: true, otNormalWage: true, otOddWage: true } });
-
-  const count = await prisma.workDistributionWorker.count({ where: { groupId: params.groupId } });
-  const row = await prisma.workDistributionWorker
-    .create({
-      data: {
-        groupId: params.groupId,
-        workDistributionId: params.id,
-        workerId,
-        onLeave: !!onLeave,
-        order: count,
-        entryItemId: item.id,
-        wage: worker?.dailyWage ?? null,
-        otNormalWage: worker?.otNormalWage ?? null,
-        otOddWage: worker?.otOddWage ?? null,
-      },
-      include: { worker: true },
-    })
-    .catch(() => null);
-
-  if (!row) return NextResponse.json({ error: 'This worker is already in this group.' }, { status: 409 });
-  return NextResponse.json(row, { status: 201 });
 }

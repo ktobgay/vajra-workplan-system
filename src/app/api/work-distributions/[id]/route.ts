@@ -44,9 +44,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
               discussionPoints: true,
               orgNode: true,
               manpowerRequisitions: {
-                where: { driverVehicleId: { not: null } },
                 orderBy: { order: 'asc' },
-                select: { id: true, driverVehicleId: true, manpowerLabel: true },
+                select: { id: true, driverVehicleId: true, manpowerLabel: true, quantity: true, purpose: true, targetOrgNode: { select: { name: true } } },
               },
             },
           },
@@ -84,7 +83,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       driverVehicles: g.drivers.map((d) => ({ ...d.driverVehicle, remarks: d.remarks })),
       // A non-Mechanical unit's Driver & Vehicle requests to Mechanical — each
       // pending until its driver is in driverVehicles (i.e. Mechanical assigned it).
-      driverRequests: g.sourceEntry?.manpowerRequisitions ?? [],
+      driverRequests: (g.sourceEntry?.manpowerRequisitions ?? []).filter((r) => r.driverVehicleId),
     };
   });
 

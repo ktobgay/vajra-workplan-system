@@ -22,11 +22,12 @@ type DistributionForPdf = {
     drivers: { remarks: string | null; driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
     tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
-    // The entry's work items; a worker on one (entryItemId) prints beside it.
-    workItems?: { id: string; text: string }[];
+    // The work choices (work items, then requisition work); a worker on one
+    // (workKey) prints beside it.
+    workOptions?: { key: string; label: string }[];
     workers: {
       onLeave: boolean;
-      entryItemId?: string | null;
+      workKey?: string;
       worker: DistWorker;
     }[];
   }[];
@@ -158,17 +159,17 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // its own cell beside them; everything else (workers on no item, the
       // remaining items and requisition reasons) shares the last block. With
       // no worker on any item this is one block — the roster as before.
-      const items = cluster.flatMap((g) => g.workItems ?? []);
-      const itemIds = new Set(items.map((it) => it.id));
+      const choices = cluster.flatMap((g) => g.workOptions ?? []);
+      const choiceKeys = new Set(choices.map((c) => c.key));
       const blocks: { desc: string[]; workers: Listed[] }[] = [];
       const usedTexts = new Set<string>();
-      for (const it of items) {
-        const on = listed.filter((w) => w.entryItemId === it.id);
+      for (const c of choices) {
+        const on = listed.filter((w) => w.workKey === c.key);
         if (on.length === 0) continue;
-        blocks.push({ desc: [it.text], workers: byDesig(on) });
-        usedTexts.add(it.text);
+        blocks.push({ desc: [c.label], workers: byDesig(on) });
+        usedTexts.add(c.label);
       }
-      const rest = byDesig(listed.filter((w) => !w.entryItemId || !itemIds.has(w.entryItemId)));
+      const rest = byDesig(listed.filter((w) => !w.workKey || !choiceKeys.has(w.workKey)));
       const restDesc = cluster.flatMap((g) => g.remarks).filter((r) => !usedTexts.has(r));
       if (blocks.length === 0 || rest.length > 0 || restDesc.length > 0) blocks.push({ desc: restDesc, workers: rest });
       const allWorkers = blocks.flatMap((b) => b.workers);

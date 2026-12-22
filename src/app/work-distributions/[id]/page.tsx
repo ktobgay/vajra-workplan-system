@@ -18,6 +18,7 @@ import { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeB
 import UnitSiteBar, { type UnitOption } from '@/components/UnitSiteBar';
 import VehicleStatusCard from '@/components/VehicleStatusCard';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
+import { groupWorkOptions, workerWorkKey, type RequisitionLike, type WorkOption } from '@/lib/workOptions';
 
 // The distribution's date, for hiding workers/drivers the SOD marked Absent/Leave that day.
 const DistDateContext = createContext('');
@@ -56,6 +57,8 @@ type GroupWorker = {
   requisitionId: string | null;
   // The work item of the group's entry this worker is on (null = not chosen).
   entryItemId: string | null;
+  // Or the requisition work ("For") they're on — see src/lib/workOptions.ts.
+  workRequisitionId: string | null;
   requisition: { targetOrgNodeId: string; targetOrgNode: { name: string } } | null;
   worker: { id: string; name: string; designation: string; category?: 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN' | 'ASSISTANT' | null };
   // Ad-hoc day-end move: this row's fraction of the worker's single daily wage,
@@ -78,7 +81,13 @@ type Group = {
   createdBy: { id: string; name: string } | null;
   workers: GroupWorker[];
   tools: GroupTool[];
-  sourceEntry: { id: string; manpowerLines: string[]; topicId: string | null; items: WorkItem[] } | null;
+  sourceEntry: {
+    id: string;
+    manpowerLines: string[];
+    topicId: string | null;
+    items: WorkItem[];
+    manpowerRequisitions: RequisitionLike[];
+  } | null;
   // Another unit's group, shown only because this head dispatched some of its
   // workers by requisition — workers limited to those, no tools.
   dispatchedOnly: boolean;
@@ -525,12 +534,13 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             onSetDriver={(change) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', change)}
             onDeleteGroup={() => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'DELETE')}
             onToggleOutOfArea={(outOfArea) => api(`/api/work-distributions/${dist.id}/groups/${group.id}`, 'PATCH', { outOfArea })}
-            onAddWorker={(workerId, entryItemId) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers`, 'POST', { workerId, entryItemId })
-            }
-            onSetWorkItem={(rowId, entryItemId) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { entryItemId })
-            }
+            onAddWorkers={async (workerIds, work) => {
+              const res = await api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers`, 'POST', { workerIds, work });
+              // Some added, some not (e.g. placed elsewhere meanwhile) — say which.
+              if (res?.errors?.length) setError(res.errors.join(' '));
+              return !!res;
+            }}
+            onSetWork={(rowId, work) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { work })}
             onToggleLeave={(rowId, onLeave) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/workers/${rowId}`, 'PATCH', { onLeave })
             }
@@ -642,8 +652,8 @@ function GroupCard({
   onSetDriver,
   onDeleteGroup,
   onToggleOutOfArea,
-  onAddWorker,
-  onSetWorkItem,
+  onAddWorkers,
+  onSetWork,
   onToggleLeave,
   onRemoveWorker,
   onUpdateWorkerExpense,
@@ -675,8 +685,8 @@ function GroupCard({
   onSetDriver: (change: { addDriverVehicleId: string } | { removeDriverVehicleId: string } | { driverRemark: { driverVehicleId: string; remarks: string } }) => void;
   onDeleteGroup: () => void;
   onToggleOutOfArea: (outOfArea: boolean) => void;
-  onAddWorker: (workerId: string, entryItemId: string | null) => void;
-  onSetWorkItem: (rowId: string, entryItemId: string | null) => void;
+  onAddWorkers: (workerIds: string[], work: string) => Promise<boolean>;
+  onSetWork: (rowId: string, work: string) => void;
   onToggleLeave: (rowId: string, onLeave: boolean) => void;
   onRemoveWorker: (rowId: string) => void;
   onUpdateWorkerExpense: (rowId: string, data: Partial<OtParts> & { hours?: string }) => void;
@@ -692,9 +702,13 @@ function GroupCard({
   const canActOnRow = (w: GroupWorker) => canEdit || (!!w.requisitionId && canEditPayFor(w));
   const showActions = !locked && (canEdit || group.workers.some(canActOnRow));
   // The entry's work items — each worker can be put on one of them.
-  const workItems = group.dispatchedOnly ? [] : group.sourceEntry?.items ?? [];
-  const showWorkItem = workItems.length > 0;
-  const itemText = new Map(workItems.map((it) => [it.id, it.text]));
+  // Its work items plus any requisition work ("For") that isn't one of them.
+  const { options: workOptions, reqToKey } = group.dispatchedOnly
+    ? { options: [] as WorkOption[], reqToKey: new Map<string, string>() }
+    : groupWorkOptions(group.sourceEntry?.items ?? [], group.sourceEntry?.manpowerRequisitions ?? []);
+  const showWorkItem = workOptions.length > 0;
+  const workLabel = new Map(workOptions.map((o) => [o.key, o.label]));
+  const workKeyOf = (w: GroupWorker) => workerWorkKey(w, workOptions, reqToKey);
 
   return (
     <div className="node-block" style={color ? { borderLeftColor: color } : undefined}>
@@ -823,20 +837,16 @@ function GroupCard({
                   <td>
                     {!locked && canEdit && w.transferStatus !== 'PENDING' ? (
                       <select
-                        value={w.entryItemId && itemText.has(w.entryItemId) ? w.entryItemId : ''}
-                        onChange={(e) => onSetWorkItem(w.id, e.target.value || null)}
-                        className={`work-item-select ${w.entryItemId ? '' : 'is-empty'}`}
+                        value={workKeyOf(w)}
+                        onChange={(e) => onSetWork(w.id, e.target.value)}
+                        className={`work-item-select ${workKeyOf(w) ? '' : 'is-empty'}`}
                         title="Which work item this worker is on"
                       >
                         <option value="">— Not chosen —</option>
-                        {workItems.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            {it.text}
-                          </option>
-                        ))}
+                        <WorkOptionList options={workOptions} />
                       </select>
-                    ) : w.entryItemId && itemText.has(w.entryItemId) ? (
-                      itemText.get(w.entryItemId)
+                    ) : workKeyOf(w) ? (
+                      workLabel.get(workKeyOf(w))
                     ) : (
                       <span className="meta">—</span>
                     )}
@@ -989,20 +999,20 @@ function GroupCard({
         <AddWorkerForm
           orgNodeId={group.orgNode.id}
           workerAssignments={workerAssignments}
-          workItems={workItems}
-          neededLabelsFor={(itemId) => {
+          workOptions={workOptions}
+          neededLabelsFor={(key) => {
             // With a work item picked: what that item still needs, counting
             // only the workers already on it. Otherwise the whole group's.
-            const item = itemId ? workItems.find((it) => it.id === itemId) : undefined;
+            const opt = key ? workOptions.find((o) => o.key === key) : undefined;
             return computeManpowerProgress(
-              item ? item.manpowerLines : group.sourceEntry?.manpowerLines || [],
-              item ? group.workers.filter((w) => w.entryItemId === item.id) : group.workers,
+              opt ? opt.manpowerLines : group.sourceEntry?.manpowerLines || [],
+              opt ? group.workers.filter((w) => workKeyOf(w) === opt.key) : group.workers,
               group.plannedDrivers.map((d) => d.name)
             )
               .filter((p) => p.outstanding > 0)
               .map((p) => p.label);
           }}
-          onAdd={onAddWorker}
+          onAdd={onAddWorkers}
         />
       )}
 
@@ -1356,10 +1366,28 @@ function AddToolForm({
   );
 }
 
+// Work item choices — the entry's own items, then requisition work.
+function WorkOptionList({ options }: { options: WorkOption[] }) {
+  const items = options.filter((o) => !o.fromRequisition);
+  const reqs = options.filter((o) => o.fromRequisition);
+  const opt = (o: WorkOption) => (
+    <option key={o.key} value={o.key}>
+      {o.label}
+    </option>
+  );
+  if (reqs.length === 0) return <>{items.map(opt)}</>;
+  return (
+    <>
+      {items.length > 0 && <optgroup label="Work items">{items.map(opt)}</optgroup>}
+      <optgroup label="Requisitioned work">{reqs.map(opt)}</optgroup>
+    </>
+  );
+}
+
 function AddWorkerForm({
   orgNodeId,
   workerAssignments,
-  workItems,
+  workOptions,
   neededLabelsFor,
   onAdd,
 }: {
@@ -1371,20 +1399,21 @@ function AddWorkerForm({
   // vanishing, so a head can actually see "he's at Lucas — Civil today" and
   // go sort it out there, rather than wonder why he's missing.
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
-  // The group's work items — when there are any, the worker is added onto one.
-  workItems: WorkItem[];
-  neededLabelsFor: (itemId: string | null) => string[];
-  onAdd: (workerId: string, entryItemId: string | null) => void;
+  // The group's work choices — when there are any, the workers are added onto one.
+  workOptions: WorkOption[];
+  neededLabelsFor: (key: string | null) => string[];
+  onAdd: (workerIds: string[], work: string) => Promise<boolean>;
 }) {
   const distDate = useContext(DistDateContext);
   const [options, setOptions] = useState<WorkerRow[]>([]);
-  const [workerId, setWorkerId] = useState('');
-  const [itemId, setItemId] = useState(workItems.length === 1 ? workItems[0].id : '');
+  // Several workers can be ticked and added in one go.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [workKey, setWorkKey] = useState(workOptions.length === 1 ? workOptions[0].key : '');
   // Keep the pick valid when the entry's work items change.
-  const itemValid = workItems.some((it) => it.id === itemId);
-  const pickedItem = itemValid ? itemId : workItems.length === 1 ? workItems[0].id : '';
-  const needsItem = workItems.length > 0 && !pickedItem;
-  const neededLabels = neededLabelsFor(pickedItem || null);
+  const pickedWork = workOptions.some((o) => o.key === workKey) ? workKey : workOptions.length === 1 ? workOptions[0].key : '';
+  const needsItem = workOptions.length > 0 && !pickedWork;
+  const neededLabels = neededLabelsFor(pickedWork || null);
 
   useEffect(() => {
     fetch(`/api/workers?orgNodeId=${orgNodeId}&activeOnly=1&date=${distDate}`)
@@ -1419,7 +1448,7 @@ function AddWorkerForm({
 
   const sections = [
     { label: 'Reserved for this unit today', options: reservedHere },
-    { label: pickedItem ? 'Needed for this work item' : 'Needed for this group', options: neededWorkers },
+    { label: pickedWork ? 'Needed for this work item' : 'Needed for this group', options: neededWorkers },
     { label: neededWorkers.length > 0 ? 'Other workers' : 'All workers', options: otherWorkers },
     { label: 'Already assigned elsewhere today', options: assignedElsewhere },
     { label: 'Reserved by another unit today', options: reservedElsewhere },
@@ -1434,63 +1463,67 @@ function AddWorkerForm({
     }))
     .filter((s) => s.options.length > 0);
 
-  const selected = pickable.find((o) => o.id === workerId);
-  const selectedAt = selected ? workerAssignments.get(selected.id) : undefined;
+  // Only free workers can be ticked; the others stay listed to show where they are.
+  const isBlocked = (o: WorkerRow) => isAssignedElsewhere(o) || isReservedElsewhere(o);
+  const toAdd = picked.filter((id) => pickable.some((o) => o.id === id && !isBlocked(o)));
+  const pickedNames = toAdd.map((id) => pickable.find((o) => o.id === id)!.name);
 
   return (
     <div className="bullet-input-row" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-      {workItems.length > 0 && (
+      {workOptions.length > 0 && (
         <select
-          value={pickedItem}
-          onChange={(e) => setItemId(e.target.value)}
+          value={pickedWork}
+          onChange={(e) => setWorkKey(e.target.value)}
           className="work-item-picker"
           aria-label="Work item"
-          title="Which work item the worker will be on"
+          title="Which work item the workers will be on"
         >
           <option value="">Choose work item…</option>
-          {workItems.map((it) => (
-            <option key={it.id} value={it.id}>
-              {it.text}
-            </option>
-          ))}
+          <WorkOptionList options={workOptions} />
         </select>
       )}
       <Combobox
         sections={sections}
-        value={workerId}
-        onSelect={setWorkerId}
+        value=""
+        onSelect={() => {}}
+        selectedIds={toAdd}
+        onToggle={(id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))}
+        isDisabled={isBlocked}
         getLabel={optionLabel}
         getSearchText={searchText}
-        placeholder="Search or select a worker…"
+        placeholder="Search or tick workers…"
         emptyText="No worker matches that search."
       />
       <button
         className="btn btn-primary"
         type="button"
-        disabled={!workerId || needsItem || !!selectedAt || !!selected?.reservedFor}
-        title={
-          selectedAt
-            ? `Already assigned to "${selectedAt.siteLocation}" (${selectedAt.orgNodeName}) — remove them there first.`
-            : needsItem
-              ? 'Choose the work item first'
-              : undefined
-        }
-        onClick={() => {
-          onAdd(workerId, pickedItem || null);
-          setWorkerId('');
+        disabled={toAdd.length === 0 || needsItem || adding}
+        title={needsItem ? 'Choose the work item first' : undefined}
+        onClick={async () => {
+          setAdding(true);
+          const ok = await onAdd(toAdd, pickedWork);
+          setAdding(false);
+          if (ok) setPicked([]);
         }}
       >
-        Add worker
+        {adding ? 'Adding…' : toAdd.length > 1 ? `Add ${toAdd.length} workers` : 'Add worker'}
       </button>
-      {!selectedAt && selected?.reservedFor && (
-        <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
-          Reserved for {selected.reservedFor} today.
-        </span>
-      )}
-      {selectedAt && (
-        <span className="meta" style={{ color: '#b03434', padding: '9px 0' }}>
-          Already assigned to "{selectedAt.siteLocation}" ({selectedAt.orgNodeName}) today — remove them there first.
-        </span>
+      {toAdd.length > 0 && (
+        <div className="picked-workers">
+          {pickedNames.map((n, i) => (
+            <span key={toAdd[i]} className="picked-chip">
+              {n}
+              <button type="button" aria-label={`Remove ${n}`} onClick={() => setPicked((cur) => cur.filter((x) => x !== toAdd[i]))}>
+                ×
+              </button>
+            </span>
+          ))}
+          {toAdd.length > 1 && (
+            <button type="button" className="link-btn" onClick={() => setPicked([])}>
+              Clear
+            </button>
+          )}
+        </div>
       )}
       {options.length === 0 && (
         <span className="meta" style={{ padding: '9px 0' }}>

@@ -578,8 +578,8 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [duplicateDate, setDuplicateDate] = useState('');
   // Which agenda entries (and their Work Distribution groups) to carry over.
   const [dupSelected, setDupSelected] = useState<Set<string>>(new Set());
-  // Which work items (Agenda 2) to carry over; an entry with work items goes
-  // along when at least one of them is ticked.
+  // Which work items and manpower requisitions (Agenda 2) to carry over (ids
+  // of both); an entry that has any goes along when at least one is ticked.
   const [dupItems, setDupItems] = useState<Set<string>>(new Set());
   const [attendeeSearch, setAttendeeSearch] = useState('');
   const [canOpenPlan, setCanOpenPlan] = useState(false);
@@ -634,12 +634,18 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     base.setDate(base.getDate() + 1);
     setDuplicateDate(toLocalISODate(base));
     setDupSelected(new Set(plan ? plan.entries.map((e) => e.id) : []));
-    setDupItems(new Set(plan ? plan.entries.flatMap((e) => e.items.map((it) => it.id)) : []));
+    setDupItems(new Set(plan ? plan.entries.flatMap(dupPartIds) : []));
     setShowDuplicateDate(true);
   }
 
+  // An entry's tickable parts: its work items, then its manpower requisitions.
+  function dupPartIds(e: Entry) {
+    return [...e.items.map((it) => it.id), ...e.manpowerRequisitions.map((r) => r.id)];
+  }
+
   function isDupEntrySelected(e: Entry) {
-    return e.items.length > 0 ? e.items.some((it) => dupItems.has(it.id)) : dupSelected.has(e.id);
+    const parts = dupPartIds(e);
+    return parts.length > 0 ? parts.some((id) => dupItems.has(id)) : dupSelected.has(e.id);
   }
 
   function setDupEntry(e: Entry, on: boolean) {
@@ -647,11 +653,12 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     if (on) next.add(e.id);
     else next.delete(e.id);
     setDupSelected(next);
-    if (e.items.length > 0) {
+    const parts = dupPartIds(e);
+    if (parts.length > 0) {
       const items = new Set(dupItems);
-      for (const it of e.items) {
-        if (on) items.add(it.id);
-        else items.delete(it.id);
+      for (const id of parts) {
+        if (on) items.add(id);
+        else items.delete(id);
       }
       setDupItems(items);
     }
@@ -666,7 +673,13 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     const res = await fetch(`/api/work-plans/${params.id}/duplicate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ meetingDate: duplicateDate, sodDate, entryIds, itemIds: Array.from(dupItems) }),
+      body: JSON.stringify({
+        meetingDate: duplicateDate,
+        sodDate,
+        entryIds,
+        itemIds: plan ? plan.entries.flatMap((e) => e.items.map((it) => it.id)).filter((id) => dupItems.has(id)) : [],
+        requisitionIds: plan ? plan.entries.flatMap((e) => e.manpowerRequisitions.map((r) => r.id)).filter((id) => dupItems.has(id)) : [],
+      }),
     });
     setDuplicating(false);
     if (!res.ok) {
@@ -775,7 +788,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
               type="button"
               onClick={() => {
                 setDupSelected(new Set(plan.entries.map((e) => e.id)));
-                setDupItems(new Set(plan.entries.flatMap((e) => e.items.map((it) => it.id))));
+                setDupItems(new Set(plan.entries.flatMap(dupPartIds)));
               }}
             >
               Select all
@@ -806,7 +819,14 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
                 <div className="dup-group-head">{heading}</div>
                 {list.map((e) => {
                   const title = e.linkedTopic?.name || e.topic || e.items[0]?.text || e.discussionPoints[0] || 'Untitled entry';
-                  const picked = e.items.filter((it) => dupItems.has(it.id)).length;
+                  const parts = dupPartIds(e);
+                  const picked = parts.filter((id) => dupItems.has(id)).length;
+                  const toggle = (id: string, on: boolean) => {
+                    const next = new Set(dupItems);
+                    if (on) next.add(id);
+                    else next.delete(id);
+                    setDupItems(next);
+                  };
                   return (
                     <div key={e.id}>
                       <label className="dup-item">
@@ -814,40 +834,43 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
                           type="checkbox"
                           checked={isDupEntrySelected(e)}
                           ref={(el) => {
-                            if (el) el.indeterminate = picked > 0 && picked < e.items.length;
+                            if (el) el.indeterminate = picked > 0 && picked < parts.length;
                           }}
                           onChange={(ev) => setDupEntry(e, ev.target.checked)}
                         />
                         <span>
                           <strong>{title}</strong>
                           {e.orgNode && <span className="meta"> — {e.orgNode.name}</span>}
-                          {e.items.length > 1 && (
+                          {parts.length > 1 && (
                             <span className="meta">
                               {' '}
-                              · {picked} of {e.items.length} work items
+                              · {picked} of {parts.length} selected
                             </span>
                           )}
                         </span>
                       </label>
-                      {e.items.length > 1 &&
-                        e.items.map((it) => (
-                          <label key={it.id} className="dup-item dup-subitem">
-                            <input
-                              type="checkbox"
-                              checked={dupItems.has(it.id)}
-                              onChange={(ev) => {
-                                const next = new Set(dupItems);
-                                if (ev.target.checked) next.add(it.id);
-                                else next.delete(it.id);
-                                setDupItems(next);
-                              }}
-                            />
-                            <span>
-                              {it.text}
-                              {it.manpowerLines.length > 0 && <span className="meta"> — {it.manpowerLines.join(', ')}</span>}
+                      {e.items.map((it) => (
+                        <label key={it.id} className="dup-item dup-subitem">
+                          <input type="checkbox" checked={dupItems.has(it.id)} onChange={(ev) => toggle(it.id, ev.target.checked)} />
+                          <span>
+                            {it.text}
+                            {it.manpowerLines.length > 0 && <span className="meta"> — {it.manpowerLines.join(', ')}</span>}
+                          </span>
+                        </label>
+                      ))}
+                      {e.manpowerRequisitions.map((r) => (
+                        <label key={r.id} className="dup-item dup-subitem">
+                          <input type="checkbox" checked={dupItems.has(r.id)} onChange={(ev) => toggle(r.id, ev.target.checked)} />
+                          <span>
+                            <span className="dup-req-tag">Requisition</span>
+                            {r.purpose?.trim() || (r.driverVehicleId ? 'Driver & Vehicle' : r.manpowerLabel)}
+                            <span className="meta">
+                              {' '}
+                              — {r.manpowerLabel} ({r.quantity}) from {r.targetOrgNode.name}
                             </span>
-                          </label>
-                        ))}
+                          </span>
+                        </label>
+                      ))}
                     </div>
                   );
                 })}

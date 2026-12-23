@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isHalfDay } from '@/lib/dailyAttendance';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -55,9 +56,11 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     select: { share: true, halfDay: true },
   });
   const used = allRows.reduce((n, r) => n + r.share * (r.halfDay ? 0.5 : 1), 0);
+  // Marked Half Day in Daily Attendance: the day is 4 hours, not 8.
+  const dayShare = (await isHalfDay(row.workerId, dist.distributionDate)) ? 0.5 : 1;
   // The rest of the 8-hour day goes there; nothing left (or "OT only") means
   // the worker did only overtime at that site — a line with 0 regular hours.
-  const amount = body.otOnly ? 0 : Math.max(0, Math.round((1 - used) * 10000) / 10000);
+  const amount = body.otOnly ? 0 : Math.max(0, Math.round((dayShare - used) * 10000) / 10000);
 
   const toGroup = await prisma.workDistributionGroup.findUnique({ where: { id: toGroupId } });
   if (!toGroup || toGroup.workDistributionId !== params.id) {

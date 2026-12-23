@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isHalfDay } from '@/lib/dailyAttendance';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -77,6 +78,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
     if (!worker) return { error: 'Worker not found.' };
 
     const count = await prisma.workDistributionWorker.count({ where: { groupId: params.groupId } });
+    const halfDay = await isHalfDay(workerId, distDate);
     const row = await prisma.workDistributionWorker
       .create({
         data: {
@@ -84,6 +86,7 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
           workDistributionId: params.id,
           workerId,
           onLeave: !!body.onLeave,
+          halfDay,
           order: count,
           entryItemId: workCols.entryItemId,
           workRequisitionId: workCols.workRequisitionId,

@@ -15,4 +15,6 @@ Lets **Master Data → Employee Sheet** read the HR Google Sheet. One way only: 
 To change the key, delete `KEY` under Project Settings → Script properties, run **setup** again and update `EMPLOYEE_SHEET_KEY`.
 After editing the script, use Deploy → **Manage deployments** → Edit → **New version** so the URL stays the same.
 
-The script sends ID, Full Name, Designation, Employment Type, Status, CID No./WP No., TPN, Blood Group and Mobile No. (these columns must exist), plus these when the sheet has them: Marital Status, Date of Joining, Gender, Date of Birth, Education Level, Personal Email, Village, Gewog, Dzongkhag, House Number, Thram Number, Emergency Contact Name, Relation, Emergency Phone No.
+The script sends ID, Full Name, Designation, Employment Type, Status, CID No./WP No., TPN, Blood Group and Mobile No. (these columns must exist), plus these when the sheet has them: Marital Status, Date of Joining, Gender, Date of Birth, Education Level, Personal Email, Village, Gewog, Dzongkhag, House Number, Thram Number, Emergency Contact Name, Relation, Emergency Phone No., Photo File ID
+
+When the sheet has **Photo File ID**, the app can also ask for one half photo at a time. The script only sends files listed in that column, shrunk to 800 pixels. Because this reads Google Drive, run **setup** once more after updating the script and allow Drive access.

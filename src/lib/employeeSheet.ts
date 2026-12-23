@@ -32,6 +32,7 @@ export type SheetEmployee = {
   emergencyName: string;
   emergencyRelation: string;
   emergencyPhone: string;
+  photoFileId: string; // Google Drive file ID of the half photo
 };
 export type SyncField =
   | 'bloodGroup'
@@ -52,7 +53,8 @@ export type SyncField =
   | 'thramNumber'
   | 'emergencyName'
   | 'emergencyRelation'
-  | 'emergencyContact';
+  | 'emergencyContact'
+  | 'photo';
 export type SyncKind = 'USER' | 'WORKER' | 'DRIVER';
 /** Dates as 'YYYY-MM-DD'. */
 export type SystemPerson = {
@@ -85,7 +87,15 @@ export const FIELD_LABEL: Record<SyncField, string> = {
   emergencyName: 'Emergency contact',
   emergencyRelation: 'Relation',
   emergencyContact: 'Emergency phone',
+  photo: 'Half photo',
 };
+/**
+ * The half photo isn't a text field: `photo` on a SystemPerson is its
+ * state — null (no photo), 'app' (added here) or 'sheet:<file id>'. A photo
+ * change's `to` is the sheet's file ID.
+ */
+export const photoState = (p: { sourceId: string | null } | undefined) => (!p ? null : p.sourceId ? `sheet:${p.sourceId}` : 'app');
+export const isDriveId = (s: string) => /^[\w-]{20,100}$/.test(s);
 /** `from` null = blank in the system. `warning` = look twice before accepting. */
 export type SyncChange = { field: SyncField; from: string | null; to: string; warning?: string };
 export type SyncMatch = {
@@ -291,6 +301,7 @@ export function compareSheet(sheet: SheetEmployee[], people: SystemPerson[]): Sy
       emergencyName: e.emergencyName,
       emergencyRelation: e.emergencyRelation,
       emergencyContact: e.emergencyPhone,
+      photo: e.photoFileId,
     };
     const changes: SyncChange[] = [];
     for (const field of FIELDS_FOR[p.kind]) {
@@ -308,6 +319,11 @@ export function compareSheet(sheet: SheetEmployee[], people: SystemPerson[]): Sy
         if (a <= 12 && b <= 12 && a !== b) warning = 'check the day and month aren’t swapped';
       }
       changes.push({ field, from, to, ...(warning ? { warning } : {}) });
+    }
+    const photoId = tidy(e.photoFileId);
+    if (isDriveId(photoId) && p.photo !== `sheet:${photoId}`) {
+      const from = p.photo ?? null;
+      changes.push({ field: 'photo', from, to: photoId, ...(from === 'app' ? { warning: 'replaces the photo added here' } : {}) });
     }
     if (changes.length === 0) continue;
     matches.push({

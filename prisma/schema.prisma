@@ -285,6 +285,7 @@ enum AttendeeStatus {
   LEAVE
   LATE_PRESENT
   ON_TOUR
+  HALF_DAY // Daily Attendance only: worked half the day (4 regular hours)
 }
 
 model Attendee {
@@ -1110,7 +1111,7 @@ model BrandSettings {
 // One row per person per day, exactly one of workerId / driverVehicleId /
 // userId set. No row = Present. Workers/drivers marked ABSENT or LEAVE for a
 // date drop out of that day's Work Distribution pickers (see /api/workers).
-// Uses AttendeeStatus, but only PRESENT / ABSENT / LEAVE are ever written.
+// Uses AttendeeStatus: PRESENT, LATE_PRESENT, LEAVE, ON_TOUR, ABSENT, HALF_DAY.
 // ---------------------------------------------------------------------------
 
 model DailyAttendance {
@@ -1451,6 +1452,8 @@ model PersonPhoto {
   subjectId String
   image     Bytes
   mime      String
+  // The sheet's Photo File ID it came from; null when added in the app.
+  sourceId  String?
   updatedAt DateTime @updatedAt
 
   @@unique([kind, subjectId])

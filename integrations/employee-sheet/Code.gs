@@ -1,6 +1,6 @@
 /**
  * Lets Vajra BuildFlow read the employee columns of the "Employees" sheet.
- * Read-only: it never changes the sheet. Setup steps are in README.md.
+ * Read-only: it never changes the sheet or the photos. Setup steps are in README.md.
  */
 var SHEET_ID = 'PASTE_SHEET_ID_HERE'; // the long code in the sheet's web address
 var TAB = 'Employees';
@@ -34,7 +34,10 @@ var OPTIONAL_COLUMNS = {
   emergencyName: 'Emergency Contact Name',
   emergencyRelation: 'Relation',
   emergencyPhone: 'Emergency Phone No.',
+  photoFileId: 'Photo File ID',
 };
+var PHOTO_COLUMN = 'Photo File ID';
+var PHOTO_SIZE = 800; // longest side in pixels; keeps each photo small
 var DATE_KEYS = ['joiningDate', 'dateOfBirth'];
 
 /** Run this once. It makes the secret key and shows it in the Execution log. */
@@ -47,13 +50,15 @@ function setup() {
   }
   console.log('Key: ' + key);
   console.log('Employees found: ' + readEmployees_().length);
+  DriveApp.getRootFolder(); // asks for Drive access now, for the half photos
 }
 
 function doPost(e) {
   try {
     var key = PropertiesService.getScriptProperties().getProperty('KEY');
-    var sent = JSON.parse(e.postData.contents).key;
-    if (!key || sent !== key) return json_({ error: 'wrong key' });
+    var body = JSON.parse(e.postData.contents);
+    if (!key || body.key !== key) return json_({ error: 'wrong key' });
+    if (body.photo) return json_(readPhoto_(String(body.photo)));
     return json_({ employees: readEmployees_() });
   } catch (err) {
     return json_({ error: String((err && err.message) || err) });
@@ -89,6 +94,31 @@ function readEmployees_() {
     out.push(row);
   });
   return out;
+}
+
+/** One half photo, as base64. Only files named in the Photo File ID column are sent. */
+function readPhoto_(id) {
+  var tab = SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB);
+  var rows = tab.getDataRange().getDisplayValues();
+  var col = rows[0].map(function (h) { return h.trim().toLowerCase(); }).indexOf(PHOTO_COLUMN.toLowerCase());
+  var listed = col >= 0 && rows.slice(1).some(function (r) { return r[col].trim() === id; });
+  if (!listed) return { error: 'that photo is not in the sheet' };
+
+  var blob = null;
+  try {
+    // Drive's own preview, shrunk; it also turns iPhone HEIC photos into JPG.
+    var auth = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+    var meta = JSON.parse(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=thumbnailLink&supportsAllDrives=true', auth).getContentText());
+    if (meta.thumbnailLink) blob = UrlFetchApp.fetch(meta.thumbnailLink.replace(/=s\d+$/, '=s' + PHOTO_SIZE), auth).getBlob();
+  } catch (err) {
+    blob = null;
+  }
+  if (!blob) blob = DriveApp.getFileById(id).getBlob();
+  var mime = blob.getContentType();
+  if (!/^image\/(jpeg|png|webp)$/.test(mime)) return { error: 'a photo is not JPG, PNG or WebP' };
+  var bytes = blob.getBytes();
+  if (bytes.length > 3 * 1024 * 1024) return { error: 'a photo is bigger than 3 MB' };
+  return { mime: mime, data: Utilities.base64Encode(bytes) };
 }
 
 function json_(data) {

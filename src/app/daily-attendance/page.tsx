@@ -10,7 +10,7 @@ import { attendanceQrUrl } from '@/lib/attendanceQr';
 import { toLocalISODate } from '@/lib/format';
 import { DateField, MonthField } from '@/components/DateField';
 
-type Status = 'PRESENT' | 'LEAVE' | 'LATE_PRESENT' | 'ON_TOUR' | 'ABSENT';
+type Status = 'PRESENT' | 'LEAVE' | 'LATE_PRESENT' | 'HALF_DAY' | 'ON_TOUR' | 'ABSENT';
 type Kind = 'WORKER' | 'DRIVER' | 'USER';
 type Person = {
   kind: Kind;
@@ -35,10 +35,11 @@ const OPTIONS: { value: Status; label: string; fg: string; bg: string }[] = [
   { value: 'PRESENT', label: 'Present', fg: '#1b5e20', bg: '#d7edd8' },
   { value: 'LEAVE', label: 'Leave', fg: '#8a4b00', bg: '#fce6c4' },
   { value: 'LATE_PRESENT', label: 'LP', fg: '#0d47a1', bg: '#d8e7fa' },
+  { value: 'HALF_DAY', label: 'Half Day', fg: '#00695c', bg: '#d2efea' },
   { value: 'ON_TOUR', label: 'Tour', fg: '#5b1a87', bg: '#eadcf5' },
   { value: 'ABSENT', label: 'Absent', fg: '#8e1b1b', bg: '#f8d7d7' },
 ];
-const CODE: Record<Status, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: 'LP', ON_TOUR: 'T', ABSENT: 'A' };
+const CODE: Record<Status, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: 'LP', HALF_DAY: 'HD', ON_TOUR: 'T', ABSENT: 'A' };
 const look = (s: Status | null) => (s ? OPTIONS.find((o) => o.value === s) ?? null : null);
 const statusLabel = (s: Status | null) => look(s)?.label ?? 'blank';
 const fmtTime = (s: string) => new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
@@ -302,8 +303,8 @@ export default function DailyAttendancePage() {
   };
   const setStatus = (p: Person, status: Status | '') => {
     let reason = '';
-    if (p.status === 'LEAVE' && (status === 'PRESENT' || status === 'LATE_PRESENT')) {
-      reason = (window.prompt(`${p.name} is on leave today. Why mark them ${status === 'LATE_PRESENT' ? 'Late Present' : 'Present'}? (Saved in the change log with your name.)`) || '').trim();
+    if (p.status === 'LEAVE' && (status === 'PRESENT' || status === 'LATE_PRESENT' || status === 'HALF_DAY')) {
+      reason = (window.prompt(`${p.name} is on leave today. Why mark them ${status === 'LATE_PRESENT' ? 'Late Present' : status === 'HALF_DAY' ? 'Half Day' : 'Present'}? (Saved in the change log with your name.)`) || '').trim();
       if (!reason) {
         setError('A reason is needed to change Leave to Present.');
         return;
@@ -499,7 +500,7 @@ export default function DailyAttendancePage() {
                 {sec.title} <span className="meta">({people.length})</span>
               </h3>
               <div className="meta" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                {count('PRESENT')} present · {count('LATE_PRESENT')} LP · {count('LEAVE')} leave · {count('ON_TOUR')} tour · {count('ABSENT')} absent · {count(null)} blank
+                {count('PRESENT')} present · {count('LATE_PRESENT')} LP · {count('HALF_DAY')} half day · {count('LEAVE')} leave · {count('ON_TOUR')} tour · {count('ABSENT')} absent · {count(null)} blank
                 {blanks.length > 0 && (
                   <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => blanks.forEach((p) => setStatus(p, 'PRESENT'))}>
                     Mark blanks Present
@@ -909,6 +910,7 @@ export default function DailyAttendancePage() {
           ALL: 'All Employees',
           PRESENT: 'Present Employees',
           LATE_PRESENT: 'Late Present (LP) Employees',
+          HALF_DAY: 'Half Day Employees',
           LEAVE: 'On Leave Employees',
           ON_TOUR: 'On Tour Employees',
           ABSENT: 'Absent Employees',
@@ -947,6 +949,7 @@ export default function DailyAttendancePage() {
                   <option value="ALL">All Statuses</option>
                   <option value="PRESENT">Present</option>
                   <option value="LATE_PRESENT">Late Present (LP)</option>
+                  <option value="HALF_DAY">Half Day</option>
                   <option value="LEAVE">Leave</option>
                   <option value="ON_TOUR">On Tour</option>
                   <option value="ABSENT">Absent</option>
@@ -1045,6 +1048,7 @@ export default function DailyAttendancePage() {
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <Chip label="Present" n={personHistory.summary.PRESENT} fg="#1b5e20" bg="#d7edd8" />
                       <Chip label="Late Present" n={personHistory.summary.LATE_PRESENT} fg="#0d47a1" bg="#d8e7fa" />
+                      <Chip label="Half Day" n={personHistory.summary.HALF_DAY ?? 0} fg="#00695c" bg="#d2efea" />
                       <Chip label="Leave" n={personHistory.summary.LEAVE} fg="#8a4b00" bg="#fce6c4" />
                       <Chip label="On Tour" n={personHistory.summary.ON_TOUR} fg="#5b1a87" bg="#eadcf5" />
                       <Chip label="Absent" n={personHistory.summary.ABSENT} fg="#8e1b1b" bg="#f8d7d7" />

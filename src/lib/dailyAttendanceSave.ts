@@ -8,7 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * page and by the QR scan. entries: [{ kind: 'WORKER'|'DRIVER'|'USER', id, status }];
  * status null/'' clears it back to blank. Every change is logged. Leave / Tour /
  * Absent also marks the worker on leave in that day's draft Work Distribution
- * (Present / LP takes them off leave again).
+ * (Present / LP takes them off leave again). Half Day halves the worker's
+ * regular hours there (4 h instead of 8); changing away from Half Day undoes it.
  */
 export async function saveDailyAttendance(date: Date, rawEntries: unknown[], userId: string) {
   const body = { entries: rawEntries } as { entries: any[] };
@@ -80,7 +81,7 @@ export async function saveDailyAttendance(date: Date, rawEntries: unknown[], use
       ops.push(
         prisma.attendee.updateMany({
           where: { userId: e.id, workPlan: { meetingDate: new Date(date.getTime() + DAY_MS), status: 'DRAFT' } },
-          data: { status: (e.status === 'LATE_PRESENT' ? 'PRESENT' : e.status) as any },
+          data: { status: (e.status === 'LATE_PRESENT' || e.status === 'HALF_DAY' ? 'PRESENT' : e.status) as any },
         })
       );
     }
@@ -91,6 +92,16 @@ export async function saveDailyAttendance(date: Date, rawEntries: unknown[], use
         prisma.workDistributionWorker.updateMany({
           where: { workerId: e.id, workDistribution: { distributionDate: { gte: date, lt: new Date(date.getTime() + DAY_MS) }, status: 'DRAFT' } },
           data: { onLeave: isAway(e.status) },
+        })
+      );
+    }
+    // Half Day: every line of theirs that day counts half (a worker split over
+    // two sites keeps the same split). A published (locked) roster is left alone.
+    if (e.kind === 'WORKER' && (e.status === 'HALF_DAY' || from === 'HALF_DAY')) {
+      ops.push(
+        prisma.workDistributionWorker.updateMany({
+          where: { workerId: e.id, workDistribution: { distributionDate: { gte: date, lt: new Date(date.getTime() + DAY_MS) }, status: 'DRAFT' } },
+          data: { halfDay: e.status === 'HALF_DAY' },
         })
       );
     }

@@ -90,7 +90,7 @@ export async function PUT(req: Request) {
   for (const e of body.entries) {
     if (!e?.kind || !e?.id) continue;
     const was = current.get(subjectKey(e.kind, String(e.id)))?.get(dayKey)?.status;
-    if (was === 'LEAVE' && (e.status === 'PRESENT' || e.status === 'LATE_PRESENT') && !(typeof e.reason === 'string' && e.reason.trim())) {
+    if (was === 'LEAVE' && (e.status === 'PRESENT' || e.status === 'LATE_PRESENT' || e.status === 'HALF_DAY') && !(typeof e.reason === 'string' && e.reason.trim())) {
       return NextResponse.json({ error: 'Give a reason when changing Leave to Present.' }, { status: 400 });
     }
   }

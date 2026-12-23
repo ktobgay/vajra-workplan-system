@@ -56,7 +56,7 @@ export async function POST(req: Request) {
   await prisma.personPhoto.upsert({
     where: { kind_subjectId: { kind: t.kind, subjectId: t.id } },
     create: { kind: t.kind, subjectId: t.id, image, mime: file.type },
-    update: { image, mime: file.type },
+    update: { image, mime: file.type, sourceId: null },
   });
   return NextResponse.json({ ok: true });
 }

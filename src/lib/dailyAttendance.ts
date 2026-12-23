@@ -12,19 +12,34 @@ export function parseAttendanceDate(s: string | null | undefined): Date | null {
 
 // ---------------------------------------------------------------------------
 // Statuses. Blank (no row) = not known yet. LP = Late Present (worked).
-// Absent = not at work (counts as away, like Leave / Tour).
+// Absent = not at work (counts as away, like Leave / Tour). Half Day = worked
+// half the day: 4 regular hours instead of 8 (see dailyAttendanceSave).
 // ---------------------------------------------------------------------------
-export const DAILY_STATUSES = ['PRESENT', 'LEAVE', 'LATE_PRESENT', 'ON_TOUR', 'ABSENT'] as const;
+export const DAILY_STATUSES = ['PRESENT', 'LEAVE', 'LATE_PRESENT', 'HALF_DAY', 'ON_TOUR', 'ABSENT'] as const;
 export type DailyStatus = (typeof DAILY_STATUSES)[number];
 
 export const STATUS_LABEL: Record<DailyStatus, string> = {
   PRESENT: 'Present',
   LEAVE: 'Leave',
   LATE_PRESENT: 'LP',
+  HALF_DAY: 'Half Day',
   ON_TOUR: 'Tour',
   ABSENT: 'Absent',
 };
-export const STATUS_CODE: Record<DailyStatus, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: 'LP', ON_TOUR: 'T', ABSENT: 'A' };
+export const STATUS_CODE: Record<DailyStatus, string> = { PRESENT: 'P', LEAVE: 'L', LATE_PRESENT: 'LP', HALF_DAY: 'HD', ON_TOUR: 'T', ABSENT: 'A' };
+/** Days worked that a status counts for (Half Day = ½). */
+export const DAY_VALUE: Record<DailyStatus, number> = { PRESENT: 1, LATE_PRESENT: 1, HALF_DAY: 0.5, LEAVE: 0, ON_TOUR: 0, ABSENT: 0 };
+
+/** Workers marked Half Day on `date`: their regular hours that day are 4, not 8. */
+export async function isHalfDay(workerId: string, date: Date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  return (await prisma.dailyAttendance.count({ where: { date: day, workerId, status: 'HALF_DAY' as any } })) > 0;
+}
+export async function halfDayWorkerIds(date: Date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const rows = await prisma.dailyAttendance.findMany({ where: { date: day, workerId: { not: null }, status: 'HALF_DAY' as any }, select: { workerId: true } });
+  return new Set(rows.map((r) => r.workerId!));
+}
 
 /** Not at site that day: marked on leave in Work Distribution and can't be dispatched. */
 export const AWAY_STATUSES: DailyStatus[] = ['LEAVE', 'ON_TOUR', 'ABSENT'];

@@ -36,7 +36,7 @@ export type AttendanceExport = {
   heading?: string;
 };
 
-export const DEFAULT_CODES: DailyStatus[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR', 'ABSENT'];
+export const DEFAULT_CODES: DailyStatus[] = ['PRESENT', 'LATE_PRESENT', 'HALF_DAY', 'LEAVE', 'ON_TOUR', 'ABSENT'];
 const longName = (s: DailyStatus) => (s === 'LATE_PRESENT' ? 'Late Present' : STATUS_LABEL[s]);
 const shortName = (s: DailyStatus) => (s === 'PRESENT' || s === 'LATE_PRESENT' ? STATUS_CODE[s] : STATUS_LABEL[s]);
 const headingOf = (x: { type: string; heading?: string }) => x.heading ?? `${x.type === 'monthly' ? 'Monthly' : 'Daily'} Attendance`;
@@ -88,10 +88,11 @@ export async function buildAttendanceExport(type: 'daily' | 'monthly', start: Da
 // ---------------------------------------------------------------------------
 // Shared look
 // ---------------------------------------------------------------------------
-const STATUS_ORDER: (DailyStatus | null)[] = ['PRESENT', 'LATE_PRESENT', 'LEAVE', 'ON_TOUR', 'ABSENT', null];
+const STATUS_ORDER: (DailyStatus | null)[] = ['PRESENT', 'LATE_PRESENT', 'HALF_DAY', 'LEAVE', 'ON_TOUR', 'ABSENT', null];
 const COLORS: Record<string, { fg: string; bg: string }> = {
   PRESENT: { fg: '1B5E20', bg: 'D7EDD8' },
   LATE_PRESENT: { fg: '0D47A1', bg: 'D8E7FA' },
+  HALF_DAY: { fg: '00695C', bg: 'D2EFEA' },
   LEAVE: { fg: '8A4B00', bg: 'FCE6C4' },
   ON_TOUR: { fg: '5B1A87', bg: 'EADCF5' },
   ABSENT: { fg: '8E1B1B', bg: 'F8D7D7' },
@@ -108,8 +109,11 @@ const colorOf = (s: DailyStatus | null) => COLORS[s ?? 'BLANK'];
 const fmtTime = (d: Date | null) =>
   d ? d.toLocaleString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : '';
 
+/** Days worked: Present + LP, plus ½ for each Half Day. */
+const daysWorked = (pc: Record<string, number>) => pc.PRESENT + pc.LATE_PRESENT + pc.HALF_DAY / 2;
+
 function counts(people: ExportPerson[], dayIdx?: number) {
-  const c: Record<string, number> = { PRESENT: 0, LATE_PRESENT: 0, LEAVE: 0, ON_TOUR: 0, ABSENT: 0, BLANK: 0 };
+  const c: Record<string, number> = { PRESENT: 0, LATE_PRESENT: 0, HALF_DAY: 0, LEAVE: 0, ON_TOUR: 0, ABSENT: 0, BLANK: 0 };
   for (const p of people) {
     const days = dayIdx === undefined ? p.days : [p.days[dayIdx]];
     for (const d of days) c[d.status ?? 'BLANK']++;
@@ -230,7 +234,7 @@ export async function attendanceXlsx(x: AttendanceExport, companyName: string): 
           p.detail,
           ...p.days.map((d) => code(d.status)),
           ...codes.map((s) => pc[s]),
-          pc.PRESENT + pc.LATE_PRESENT,
+          daysWorked(pc),
         ]);
         row.eachCell({ includeEmpty: true }, (cell, i) => {
           cell.border = thin;
@@ -324,7 +328,7 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
             return `<tr><td class="c">${i + 1}</td><td class="eid">${esc(p.eid ?? '')}</td><td class="name">${esc(p.name)}</td><td class="det">${esc(p.detail)}</td>${cells}${codes
               .map((s) => `<td class="t">${pc[s]}</td>`)
               .join('')}<td class="t days">${
-              pc.PRESENT + pc.LATE_PRESENT
+              daysWorked(pc)
             }</td></tr>`;
           })
           .join('');
@@ -399,7 +403,7 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
   </style></head><body>
   <header>${logoDataUri ? `<img src="${logoDataUri}" />` : ''}<div><div class="co">${esc(companyName)}</div><div class="ti">${esc(headingOf(x))} — <b>${esc(x.title)}</b></div></div></header>
   <div class="chips">${chips}</div>
-  <div class="legend">${legend}${monthly ? `<span class="lg">Days = ${codes.includes('LATE_PRESENT') ? 'Present + LP' : 'Present'}</span>` : ''}</div>
+  <div class="legend">${legend}${monthly ? `<span class="lg">Days = Present + LP + ½ Half Day</span>` : ''}</div>
   ${sectionsHtml}
   <footer><span>Generated ${fmtTime(new Date())}</span><span>${esc(companyName)}</span></footer>
   </body></html>`;

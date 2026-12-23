@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isHalfDay } from '@/lib/dailyAttendance';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -134,14 +135,19 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
         select: { share: true, halfDay: true },
       });
       const otherHours = others.reduce((n, o) => n + o.share * (o.halfDay ? 0.5 : 1) * REGULAR_DAY_HOURS, 0);
-      const max = Math.max(0, REGULAR_DAY_HOURS - otherHours);
+      // Marked Half Day in Daily Attendance: 4 hours that day, not 8.
+      const dist = await prisma.workDistribution.findUnique({ where: { id: params.id }, select: { distributionDate: true } });
+      const dayHours = dist && (await isHalfDay(ctx.row.workerId, dist.distributionDate)) ? REGULAR_DAY_HOURS / 2 : REGULAR_DAY_HOURS;
+      const max = Math.max(0, dayHours - otherHours);
       if (h > max + 1e-9) {
         return NextResponse.json(
           {
             error:
               otherHours > 0
-                ? `At most ${Math.round(max * 100) / 100} h here — this worker already has ${Math.round(otherHours * 100) / 100} h at another site (${REGULAR_DAY_HOURS} h a day in total).`
-                : `Regular hours can't be more than ${REGULAR_DAY_HOURS} — put the extra under OT Hrs.`,
+                ? `At most ${Math.round(max * 100) / 100} h here — this worker already has ${Math.round(otherHours * 100) / 100} h at another site (${dayHours} h a day in total).`
+                : dayHours < REGULAR_DAY_HOURS
+                  ? `This worker is on Half Day, so regular hours can't be more than ${dayHours} — put the extra under OT Hrs.`
+                  : `Regular hours can't be more than ${REGULAR_DAY_HOURS} — put the extra under OT Hrs.`,
           },
           { status: 400 }
         );

@@ -56,6 +56,7 @@ export default function EmployeeSheetSync() {
         return;
       }
       setDone(`Saved ${d.saved} change(s).${d.skipped ? ` ${d.skipped} skipped because they were edited here meanwhile.` : ''}`);
+      if (d.photoErrors?.length) setError(`${d.photoErrors.length} photo(s) couldn’t be brought in: ${[...new Set(d.photoErrors)].join(' · ')}`);
       await check();
     } catch {
       setError('Could not reach the server. Press “Check again” to see what was saved.');
@@ -113,7 +114,11 @@ export default function EmployeeSheetSync() {
                         <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, padding: '2px 0' }}>
                           <input type="checkbox" checked={ticked.has(k)} onChange={(e) => toggle([k], e.target.checked)} style={{ width: 'auto' }} />
                           <span>
-                            {FIELD_LABEL[c.field]}: {c.from && <><s>{c.from}</s> → </>}<b>{c.to}</b>
+                            {c.field === 'photo' ? (
+                              <>{FIELD_LABEL.photo}: <b>{c.from ? 'replace with the sheet’s photo' : 'add from the sheet'}</b></>
+                            ) : (
+                              <>{FIELD_LABEL[c.field]}: {c.from && <><s>{c.from}</s> → </>}<b>{c.to}</b></>
+                            )}
                             {c.warning && <span style={{ color: '#b45309' }}> ({c.warning})</span>}
                           </span>
                         </label>
@@ -159,7 +164,7 @@ export default function EmployeeSheetSync() {
       <div className="card" style={{ marginBottom: 14 }}>
         <h3 style={{ marginTop: 0 }}>Employee Sheet</h3>
         <p className="meta" style={{ marginTop: 0 }}>
-          Brings in blood group, CID, TPN and mobile number from the HR Google Sheet. Nothing is saved until you tick it and press Save, and the sheet itself is never changed.
+          Brings in employee details and half photos from the HR Google Sheet. Nothing is saved until you tick it and press Save, and the sheet itself is never changed.
         </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button

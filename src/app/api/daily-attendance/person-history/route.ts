@@ -54,7 +54,7 @@ export async function GET(req: Request) {
 
   if (!person) return NextResponse.json({ error: 'Employee not found.' }, { status: 404 });
 
-  const summary = { PRESENT: 0, LATE_PRESENT: 0, LEAVE: 0, ON_TOUR: 0, ABSENT: 0 };
+  const summary = { PRESENT: 0, LATE_PRESENT: 0, HALF_DAY: 0, LEAVE: 0, ON_TOUR: 0, ABSENT: 0 };
   for (const r of records) {
     if (r.status in summary) summary[r.status as keyof typeof summary]++;
   }

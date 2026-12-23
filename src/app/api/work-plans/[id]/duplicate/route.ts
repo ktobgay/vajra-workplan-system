@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { halfDayWorkerIds } from '@/lib/dailyAttendance';
 import { seedAttendees } from '@/lib/attendeeSeed';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -182,12 +183,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
           (!w.requisitionId || requisitionIdMap.has(w.requisitionId))
       );
       if (plannedWorkers.length > 0) {
+        const halfDays = await halfDayWorkerIds(newDistribution.distributionDate);
         await prisma.workDistributionWorker.createMany({
           data: plannedWorkers.map((w) => ({
             groupId: newGroup.id,
             workDistributionId: newDistribution.id,
             workerId: w.workerId,
             onLeave: false,
+            halfDay: halfDays.has(w.workerId),
             order: w.order,
             requisitionId: w.requisitionId ? requisitionIdMap.get(w.requisitionId) ?? null : null,
             entryItemId: w.entryItemId ? itemIdMap.get(w.entryItemId) ?? null : null,

@@ -79,8 +79,6 @@ export default function DailyAttendancePage() {
   const [bulkSearch, setBulkSearch] = useState('');
   const [bulkSection, setBulkSection] = useState('all');
   const [bulkPrinting, setBulkPrinting] = useState(false);
-  const [expFrom, setExpFrom] = useState(toLocalISODate(new Date()));
-  const [expTo, setExpTo] = useState(toLocalISODate(new Date()));
   const [expSection, setExpSection] = useState('all');
   const [personHistory, setPersonHistory] = useState<any | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -98,8 +96,6 @@ export default function DailyAttendancePage() {
   }
 
   function openChipModal(filter: 'ALL' | Status | 'BLANK') {
-    setExpFrom(date);
-    setExpTo(date);
     setExpSection('all');
     setChipSearch('');
     setChipFilter(filter);
@@ -427,9 +423,6 @@ export default function DailyAttendancePage() {
           <a className="btn btn-secondary" href={exportUrl('pdf')} title={dirty ? 'Save first — unsaved changes are not in the export' : undefined}>
             PDF
           </a>
-          <button type="button" className="btn btn-secondary" onClick={() => openChipModal('ALL')}>
-            Filtered CSV
-          </button>
         </div>
       </div>
 
@@ -527,7 +520,6 @@ export default function DailyAttendancePage() {
                       <th style={{ minWidth: 120 }}>{sec.kind === 'DRIVER' ? 'Vehicle' : 'Designation'}</th>
                       <th style={{ minWidth: 155 }}>Status</th>
                       <th style={{ minWidth: 170 }}>Marked by</th>
-                      {canQr && <th style={{ width: 80 }}>Card</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -601,17 +593,6 @@ export default function DailyAttendancePage() {
                           <td className="meta">
                             {changed ? 'unsaved' : p.markedBy ? `${p.markedBy} · ${fmtTime(p.markedAt!)}` : ''}
                           </td>
-                          {canQr && <td>
-                            <button
-                              type="button"
-                              className="btn btn-secondary"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', fontSize: 12 }}
-                              onClick={() => openQrModal(p)}
-                              title={`Show and print ${p.name}’s ID card`}
-                            >
-                              <Printer size={13} /> Card
-                            </button>
-                          </td>}
                         </tr>
                       );
                     })}
@@ -933,7 +914,6 @@ export default function DailyAttendancePage() {
           ABSENT: 'Absent Employees',
           BLANK: 'Not Marked Employees',
         };
-        const filteredCsvHref = `/api/daily-attendance/export-filtered?from=${encodeURIComponent(expFrom)}&to=${encodeURIComponent(expTo)}&status=${encodeURIComponent(chipFilter)}&section=${encodeURIComponent(expSection)}`;
         return (
           <div
             onClick={() => setChipFilter(null)}
@@ -948,7 +928,7 @@ export default function DailyAttendancePage() {
                 <button type="button" className="btn btn-secondary" onClick={() => setChipFilter(null)}>Close</button>
               </div>
 
-              {/* Export & Search Filters Bar */}
+              {/* Search & filters */}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: 10, background: '#f5f6f4', borderRadius: 8, fontSize: 12 }}>
                 <input
                   type="text"
@@ -957,9 +937,6 @@ export default function DailyAttendancePage() {
                   onChange={(e) => setChipSearch(e.target.value)}
                   style={{ width: 170, padding: '5px 8px' }}
                 />
-                <span className="meta"><b>Export Filters:</b></span>
-                <label>From <input type="date" value={expFrom} onChange={(e) => setExpFrom(e.target.value)} style={{ width: 'auto', padding: '4px 6px' }} /></label>
-                <label>To <input type="date" value={expTo} onChange={(e) => setExpTo(e.target.value)} style={{ width: 'auto', padding: '4px 6px' }} /></label>
                 <select value={expSection} onChange={(e) => setExpSection(e.target.value)} style={{ width: 'auto', padding: '4px 8px' }}>
                   <option value="all">All Sections</option>
                   {data.sections.map((s) => (
@@ -975,9 +952,6 @@ export default function DailyAttendancePage() {
                   <option value="ABSENT">Absent</option>
                   <option value="BLANK">Not Marked</option>
                 </select>
-                <a href={filteredCsvHref} className="btn btn-primary" style={{ marginLeft: 'auto' }}>
-                  Export Filtered CSV
-                </a>
               </div>
 
               <div className="table-scroll" style={{ overflowY: 'auto', flex: 1 }}>

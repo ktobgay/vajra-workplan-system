@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { parseProfile } from '@/lib/personProfile';
 import { PROFILE_KEYS } from '@/lib/personProfileFields';
+import { photoTimes } from '@/lib/personPhoto';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -55,9 +56,11 @@ export async function GET(req: Request) {
   const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role)))
     ? {}
     : Object.fromEntries([...PROFILE_KEYS.filter((k) => k !== 'joiningDate'), 'accountNumber'].map((k) => [k, null]));
-  const withLeave = <T extends { onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
+  const photoAt = await photoTimes('WORKER');
+  const withLeave = <T extends { id: string; onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
     ...r,
     ...hide,
+    photoAt: photoAt.get(r.id) ?? null,
     onLongLeaveSet: r.onLongLeave,
     onLongLeave: isOnLongLeave(r, leaveDay),
   });

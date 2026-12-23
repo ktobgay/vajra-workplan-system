@@ -3,8 +3,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canManagePeople } from '@/lib/managementAccess';
+import { canManageDriverVehicleMasterData } from '@/lib/org';
 
-const KINDS = new Set(['USER', 'WORKER']);
+const KINDS = new Set(['USER', 'WORKER', 'DRIVER']);
 const MAX_BYTES = 1.5 * 1024 * 1024;
 
 function target(req: Request) {
@@ -14,7 +15,7 @@ function target(req: Request) {
   return KINDS.has(kind) && id ? { kind, id } : null;
 }
 
-// ?kind=USER|WORKER&id=… — the half photo from Master Data.
+// ?kind=USER|WORKER|DRIVER&id=… — the half photo from Master Data.
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -25,14 +26,25 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(photo.image), { headers: { 'Content-Type': photo.mime, 'Cache-Control': 'private, max-age=60' } });
 }
 
+/** Drivers' photos follow Drivers & Vehicles' own rule (it includes the Mechanical unit head). */
+async function mayChange(user: any, kind: string) {
+  if (kind === 'DRIVER') return canManageDriverVehicleMasterData({ id: user.id, systemRole: user.role });
+  return canManagePeople(user);
+}
+
 /** Body: multipart form with `file` (JPG / PNG / WebP, up to 1.5 MB). */
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await canManagePeople(session.user))) return NextResponse.json({ error: 'Only Admin or Director can change photos.' }, { status: 403 });
   const t = target(req);
   if (!t) return NextResponse.json({ error: 'kind and id are required' }, { status: 400 });
-  const exists = t.kind === 'USER' ? await prisma.user.count({ where: { id: t.id } }) : await prisma.worker.count({ where: { id: t.id } });
+  if (!(await mayChange(session.user, t.kind))) return NextResponse.json({ error: 'You can’t change this person’s photo.' }, { status: 403 });
+  const exists =
+    t.kind === 'USER'
+      ? await prisma.user.count({ where: { id: t.id } })
+      : t.kind === 'DRIVER'
+        ? await prisma.driverVehicle.count({ where: { id: t.id } })
+        : await prisma.worker.count({ where: { id: t.id } });
   if (!exists) return NextResponse.json({ error: 'That person no longer exists.' }, { status: 404 });
 
   const form = await req.formData().catch(() => null);
@@ -52,9 +64,9 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!(await canManagePeople(session.user))) return NextResponse.json({ error: 'Only Admin or Director can change photos.' }, { status: 403 });
   const t = target(req);
   if (!t) return NextResponse.json({ error: 'kind and id are required' }, { status: 400 });
+  if (!(await mayChange(session.user, t.kind))) return NextResponse.json({ error: 'You can’t change this person’s photo.' }, { status: 403 });
   await prisma.personPhoto.deleteMany({ where: { kind: t.kind, subjectId: t.id } });
   return NextResponse.json({ ok: true });
 }

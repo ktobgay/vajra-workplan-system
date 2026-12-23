@@ -6,6 +6,9 @@ import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 import { getDriverOwnerNode, canManageDriverVehicleMasterData } from '@/lib/org';
 import { parseAttendanceDate, unavailableForDate } from '@/lib/dailyAttendance';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
+import { PROFILE_KEYS } from '@/lib/personProfileFields';
+import { parseProfile } from '@/lib/personProfile';
+import { photoTimes } from '@/lib/personPhoto';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -21,10 +24,13 @@ export async function GET(req: Request) {
   const where: any = {};
   if (activeOnly) where.active = true;
 
-  // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
+  // Personal details (phone, blood group, address, CID…) are only for Admin/Director; every signed-in user gets this list.
   const role = (session.user as any).role;
-  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role))) ? {} : { phone: null, bloodGroup: null };
-  const rows = (await prisma.driverVehicle.findMany({ where, orderBy: { order: 'asc' } })).map((r) => ({ ...r, ...hide }));
+  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role)))
+    ? {}
+    : Object.fromEntries([...PROFILE_KEYS.filter((k) => k !== 'joiningDate'), 'accountNumber', 'employmentType'].map((k) => [k, null]));
+  const photoAt = await photoTimes('DRIVER');
+  const rows = (await prisma.driverVehicle.findMany({ where, orderBy: { order: 'asc' } })).map((r) => ({ ...r, ...hide, photoAt: photoAt.get(r.id) ?? null }));
   const date = parseAttendanceDate(searchParams.get('date'));
   if (date) {
     const { driverIds } = await unavailableForDate(date);
@@ -37,7 +43,12 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage, eid } = await req.json();
+  const body = await req.json();
+  const { driverName, vehicle, vehicleNumberPlate, rate, dailyWage, eid } = body;
+  const profile = parseProfile(body);
+  if ('error' in profile) return NextResponse.json({ error: profile.error }, { status: 400 });
+  const num = (v: unknown) => (v === '' || v == null ? null : Number(v));
+  const text = (v: unknown, max = 40) => (typeof v === 'string' ? v.trim().slice(0, max) || null : null);
   if (!driverName) return NextResponse.json({ error: 'driverName is required' }, { status: 400 });
 
   if (!(await canManageDriverVehicleMasterData({ id: (session.user as any).id, systemRole: (session.user as any).role }))) {
@@ -57,6 +68,11 @@ export async function POST(req: Request) {
       vehicleNumberPlate: vehicleNumberPlate || null,
       rate: rate === '' || rate == null ? null : Number(rate),
       dailyWage: dailyWage === '' || dailyWage == null ? null : Number(dailyWage),
+      otNormalWage: num(body.otNormalWage),
+      otOddWage: num(body.otOddWage),
+      accountNumber: text(body.accountNumber),
+      employmentType: text(body.employmentType),
+      ...profile.data,
       order: count,
     },
   });

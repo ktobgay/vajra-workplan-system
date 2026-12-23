@@ -155,24 +155,20 @@ export default function UsersPage() {
     id: string,
     data: {
       name: string;
-      eid: string;
       designation: string;
       systemRole: User['systemRole'];
       piuRole: string;
-      salaryPerDay: string;
       password: string;
     }
   ) {
     setError('');
     const body: Record<string, any> = {
       name: data.name,
-      eid: data.eid,
       designation: data.designation,
       systemRole: data.systemRole,
       // '' | built-in enum value | 'custom:<id>' — see piuSelectValue.
       piuRole: data.piuRole.startsWith('custom:') ? null : data.piuRole || null,
       customPiuRoleId: data.piuRole.startsWith('custom:') ? data.piuRole.slice(7) : null,
-      salaryPerDay: data.salaryPerDay === '' ? null : Number(data.salaryPerDay),
     };
     if (data.password.trim()) body.password = data.password.trim();
     const res = await fetch(`/api/users/${id}`, {
@@ -227,10 +223,6 @@ export default function UsersPage() {
               <div className="field" style={{ marginBottom: 0 }}>
                 <label>Name</label>
                 <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-              </div>
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>EID</label>
-                <input value={form.eid} onChange={(e) => setForm({ ...form, eid: e.target.value })} placeholder="Employee ID" style={{ width: 120 }} />
               </div>
             </>
           )}
@@ -297,7 +289,7 @@ export default function UsersPage() {
         <label>Search</label>
         <input
           type="text"
-          placeholder="Search by name, EID or email…"
+          placeholder="Search by name or email…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -309,13 +301,11 @@ export default function UsersPage() {
           <thead>
             <tr>
               <th style={{ width: 64, whiteSpace: 'nowrap' }}>Sl. No.</th>
-              <th>EID</th>
               <th>Name</th>
               <th>Email</th>
               <th>Designation</th>
               <th>Role</th>
               <th>PIU Role</th>
-              <th>Salary/Day</th>
               <th>Status</th>
               <th></th>
             </tr>
@@ -327,7 +317,6 @@ export default function UsersPage() {
               ) : (
                 <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
                   <td>{i + 1}</td>
-                  <td>{u.eid || '—'}</td>
                   <td>
                     {u.name}
                     {u.isManagement && <div className="meta">In Management list</div>}
@@ -344,7 +333,6 @@ export default function UsersPage() {
                       <span className="meta">—</span>
                     )}
                   </td>
-                  <td>{u.salaryPerDay != null ? u.salaryPerDay.toLocaleString() : '—'}</td>
                   <td>{u.active ? 'Active' : 'Deactivated'}</td>
                   <td style={{ display: 'flex', gap: 6 }}>
                     <button className="icon-btn" title="Edit" onClick={() => setEditingId(u.id)}>
@@ -362,7 +350,7 @@ export default function UsersPage() {
             )}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={10} style={{ color: 'var(--text-muted)' }}>
+                <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
                   {users.length === 0 ? 'None yet.' : 'No users match your search.'}
                 </td>
               </tr>
@@ -388,29 +376,22 @@ function EditRow({
   onCancel: () => void;
   onSave: (data: {
     name: string;
-    eid: string;
     designation: string;
     systemRole: User['systemRole'];
     piuRole: string;
-    salaryPerDay: string;
     password: string;
   }) => void;
 }) {
   const iAmAdmin = (useSession().data?.user as any)?.role === 'ADMIN';
   const [name, setName] = useState(user.name);
-  const [eid, setEid] = useState(user.eid || '');
   const [designation, setDesignation] = useState(user.designation || '');
   const [systemRole, setSystemRole] = useState(user.systemRole);
   const [piuRole, setPiuRole] = useState(piuSelectValue(user));
-  const [salaryPerDay, setSalaryPerDay] = useState(user.salaryPerDay != null ? String(user.salaryPerDay) : '');
   const [password, setPassword] = useState('');
 
   return (
     <tr>
       <td>{slNo}</td>
-      <td>
-        <input value={eid} onChange={(e) => setEid(e.target.value)} placeholder="EID" style={{ width: 100 }} />
-      </td>
       <td>
         <input value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
       </td>
@@ -442,16 +423,6 @@ function EditRow({
       </td>
       <td>
         <input
-          type="number"
-          min={0}
-          placeholder="Nu./day"
-          value={salaryPerDay}
-          onChange={(e) => setSalaryPerDay(e.target.value)}
-          style={{ width: 90 }}
-        />
-      </td>
-      <td>
-        <input
           type="text"
           placeholder="Reset password (optional)"
           value={password}
@@ -463,7 +434,7 @@ function EditRow({
         <button
           className="btn btn-primary"
           style={{ padding: '6px 10px' }}
-          onClick={() => onSave({ name, eid, designation, systemRole, piuRole, salaryPerDay, password })}
+          onClick={() => onSave({ name, designation, systemRole, piuRole, password })}
         >
           Save
         </button>

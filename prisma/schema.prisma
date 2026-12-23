@@ -618,6 +618,20 @@ model DriverVehicle {
   documentsUrl       String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
   phone              String?
   joiningDate        DateTime? @db.Date
+  // Personal details (Master Data's details popup).
+  employmentType     String?
+  maritalStatus      String?
+  gender             String?
+  dateOfBirth        DateTime? @db.Date
+  educationLevel     String?
+  personalEmail      String?
+  village            String?
+  gewog              String?
+  dzongkhag          String?
+  houseNumber        String?
+  thramNumber        String?
+  emergencyName      String? // emergencyContact holds the emergency phone number
+  emergencyRelation  String?
   orgNodeId          String?
   orgNode            OrgNode?  @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
   active             Boolean   @default(true)

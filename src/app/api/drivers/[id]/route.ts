@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { cleanEid, duplicateEidError, eidInUse } from '@/lib/eid';
 import { canManageDriverVehicleMasterData } from '@/lib/org';
+import { parseProfile } from '@/lib/personProfile';
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -21,7 +22,12 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   for (const key of ['driverName', 'vehicle', 'vehicleNumberPlate', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
   // Muster Roll payment details
   if (body.eid !== undefined) data.eid = cleanEid(body.eid);
-  for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
+  // CID, TPN and the rest of the personal details go through parseProfile.
+  const profile = parseProfile(body);
+  if ('error' in profile) return NextResponse.json({ error: profile.error }, { status: 400 });
+  Object.assign(data, profile.data);
+  if (body.employmentType !== undefined) data.employmentType = typeof body.employmentType === 'string' ? body.employmentType.trim().slice(0, 40) || null : null;
+  for (const key of ['accountNumber'] as const) {
     if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
   }
   if (body.rate !== undefined) data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
@@ -55,5 +61,6 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   }
 
   await prisma.driverVehicle.delete({ where: { id: params.id } });
+  await prisma.personPhoto.deleteMany({ where: { kind: 'DRIVER', subjectId: params.id } });
   return NextResponse.json({ ok: true });
 }

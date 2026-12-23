@@ -3853,3 +3853,98 @@ table.wk-table td input:not(.wk-num-input) {
 .pm-field .date-field-trigger {
   width: 100%;
 }
+
+/* Master Data people cards (workers, management, drivers) */
+.person-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+.person-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  font-family: inherit;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 42, 20, 0.05);
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease), transform 0.15s var(--ease);
+}
+.person-card:hover {
+  border-color: var(--color-primary-green);
+  box-shadow: 0 6px 18px rgba(15, 42, 20, 0.1);
+  transform: translateY(-1px);
+}
+.person-card:focus-visible {
+  outline: 2px solid var(--color-primary-green);
+  outline-offset: 2px;
+}
+.person-card.is-inactive {
+  opacity: 0.55;
+}
+.person-card-photo {
+  flex: none;
+  width: 80px;
+  height: 92px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e8efe6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-dark-forest);
+}
+.person-card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.person-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.person-card-name {
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+.person-card-line {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.person-card-tag {
+  margin-top: 4px;
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e6ecfb;
+  color: #3651b5;
+}
+.person-card-tag.tone-worker {
+  background: #e4f1e4;
+  color: #2f6b34;
+}
+.person-card-tag.tone-driver {
+  background: #fdf0dc;
+  color: #94600f;
+}
+.person-card-tag.tone-off {
+  background: #eeeeea;
+  color: #67706a;
+}
+.person-card-tag.tone-alert {
+  background: #fbe5e5;
+  color: #b03434;
+}

@@ -100,7 +100,7 @@ export default function PersonModal({
 }: {
   title: string;
   subtitle?: string;
-  kind: 'USER' | 'WORKER';
+  kind: 'USER' | 'WORKER' | 'DRIVER';
   /** null = adding someone new. */
   record: (Record<string, any> & { id: string; photoAt?: number | null }) | null;
   /** Can depend on the values being typed (e.g. OT rates only for some categories). */

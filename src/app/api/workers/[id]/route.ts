@@ -106,5 +106,6 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   }
 
   await prisma.worker.delete({ where: { id: params.id } });
+  await prisma.personPhoto.deleteMany({ where: { kind: 'WORKER', subjectId: params.id } });
   return NextResponse.json({ ok: true });
 }

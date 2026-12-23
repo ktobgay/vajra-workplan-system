@@ -52,15 +52,11 @@ type DriverRow = {
   accountNumber?: string | null;
   cidNumber?: string | null;
   tpn?: string | null;
+  employmentType?: string | null;
+  photoAt?: number | null;
   active: boolean;
+  [key: string]: any;
 };
-
-// Muster Roll payment details — Account #, CID Number, TPN.
-const PAY_FIELDS = [
-  { key: 'accountNumber', label: 'Account #', width: 110 },
-  { key: 'cidNumber', label: 'CID Number', width: 115 },
-  { key: 'tpn', label: 'TPN', width: 90 },
-] as const;
 
 type ToolRow = {
   id: string;
@@ -85,7 +81,6 @@ const TABS = [
   { key: 'projects', label: 'Projects & Topics', adminOnly: false },
   { key: 'sod', label: 'SOD Rotation', adminOnly: true },
   { key: 'sheet', label: 'Employee Sheet', adminOnly: true },
-  { key: 'joining', label: 'Joining Dates', adminOnly: true },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -249,7 +244,6 @@ export default function MasterDataPage() {
           if (t.key === 'tools') return canManageStoreProcurement;
           if (t.key === 'sheet') return (session?.user as any)?.site === SHEET_SITE && has('employeeSync', isAdminOrDirector);
           if (t.key === 'sod') return has('orgEdit', isAdminOrDirector);
-          if (t.key === 'joining') return has('joiningDates', isAdminOrDirector) || has('leaveViewAll', isAdminOrDirector);
           return !t.adminOnly || isAdminOrDirector;
         }).map((t) => (
           <button
@@ -273,11 +267,10 @@ export default function MasterDataPage() {
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
       {tab === 'management' && isAdminOrDirector && <ManagementTab />}
       {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} reload={loadAll} />}
-      {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} />}
+      {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} reload={loadAll} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
-      {tab === 'joining' && <JoiningDatesTab />}
       {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}
     </div>
   );
@@ -924,6 +917,54 @@ function ProjectsTopicsTab({
   );
 }
 
+type PersonCardItem = {
+  id: string;
+  name: string;
+  line2: string | null;
+  idNo: string | null;
+  tag: string;
+  tagTone?: 'mgmt' | 'worker' | 'driver';
+  photoUrl: string | null;
+  inactive?: boolean;
+  alert?: string | null;
+  onOpen: () => void;
+};
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+
+/** Master Data's people as cards: photo, name, designation, CID/WP No. and category. Click opens the details popup. */
+function PersonCards({ items, empty }: { items: PersonCardItem[]; empty: string }) {
+  if (items.length === 0) return <p className="meta">{empty}</p>;
+  return (
+    <div className="person-cards">
+      {items.map((p) => (
+        <button key={p.id} type="button" className={`person-card${p.inactive ? ' is-inactive' : ''}`} onClick={p.onOpen} title={`Open ${p.name}’s details`}>
+          <span className="person-card-photo">{p.photoUrl ? <img src={p.photoUrl} alt="" loading="lazy" /> : <span>{initials(p.name)}</span>}</span>
+          <span className="person-card-text">
+            <span className="person-card-name">{p.name}</span>
+            <span className="person-card-line">{p.line2 || '—'}</span>
+            <span className="person-card-line">{p.idNo || 'No CID / WP No.'}</span>
+            <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className={`person-card-tag tone-${p.tagTone ?? 'worker'}`}>{p.tag}</span>
+              {p.inactive && <span className="person-card-tag tone-off">Inactive</span>}
+              {p.alert && <span className="person-card-tag tone-alert">{p.alert}</span>}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const photoSrc = (kind: 'USER' | 'WORKER' | 'DRIVER', r: { id: string; photoAt?: number | null }) =>
+  r.photoAt ? `/api/person-photo?kind=${kind}&id=${r.id}&v=${r.photoAt}` : null;
+
 const CATEGORY_CHOICES = [
   { value: 'TECHNICIAN', label: 'Technician' },
   { value: 'MSW', label: 'MSW' },
@@ -1031,62 +1072,23 @@ function WorkerTab({
       </div>
       {canAdd && manpowerOptions.length === 0 && <p className="meta">Add a Manpower Type first, to pick a designation.</p>}
       <p className="meta" style={{ marginTop: 0 }}>
-        Click a name to see or edit all of that worker&apos;s details.
+        Click a card to see or edit all of that worker&apos;s details.
       </p>
-      <div className="table-scroll">
-        <table className="plan-table people-table">
-          <thead>
-            <tr>
-              <th>Sl. No.</th>
-              <th>EID</th>
-              <th>Name</th>
-              <th>Designation</th>
-              <th>Category</th>
-              <th>Mobile No.</th>
-              <th>Daily Wage</th>
-              <th>Long Leave</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredRows.map((r, i) => (
-              <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
-                <td>{i + 1}</td>
-                <td>{r.eid || '—'}</td>
-                <td>
-                  <button type="button" className="person-link" onClick={() => setOpen(r)}>
-                    {r.name}
-                  </button>
-                  {r.inWorkPlanAttendees && <div className="meta">Work plan attendee</div>}
-                </td>
-                <td>{r.designation}</td>
-                <td>{categoryLabel(r.category)}</td>
-                <td>{r.phone || '—'}</td>
-                <td>{r.dailyWage ?? '—'}</td>
-                <td>
-                  <LongLeaveCell row={r} api={api} />
-                </td>
-                <td>
-                  {canAdd && (
-                    <span style={{ display: 'flex', gap: 6 }}>
-                      <button className="icon-btn" type="button" title={r.active ? 'Deactivate' : 'Activate'} onClick={() => api(`/api/workers/${r.id}`, 'PATCH', { active: !r.active })}>
-                        {r.active ? '⏸' : '▶'}
-                      </button>
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {filteredRows.length === 0 && (
-              <tr>
-                <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
-                  {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <PersonCards
+        empty={search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
+        items={filteredRows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          line2: r.designation,
+          idNo: r.cidNumber ?? null,
+          tag: categoryLabel(r.category) === '—' ? 'No category' : categoryLabel(r.category),
+          tagTone: 'worker',
+          photoUrl: photoSrc('WORKER', r),
+          inactive: !r.active,
+          alert: r.onLongLeave ? 'On long leave' : null,
+          onOpen: () => setOpen(r),
+        }))}
+      />
 
       {open && (
         <PersonModal
@@ -1110,6 +1112,10 @@ function WorkerTab({
           }
           footer={
             record && canAdd ? (
+              <>
+              <button type="button" className="btn btn-secondary" onClick={() => api(`/api/workers/${record.id}`, 'PATCH', { active: !record.active })}>
+                {record.active ? 'Deactivate' : 'Activate'}
+              </button>
               <button
                 type="button"
                 className="btn btn-danger"
@@ -1120,6 +1126,7 @@ function WorkerTab({
               >
                 Delete worker
               </button>
+              </>
             ) : null
           }
           onSave={async (changed) => {
@@ -1202,61 +1209,22 @@ function ManagementTab() {
           </button>
         )}
       </div>
-      <div className="table-scroll">
-        <table className="plan-table people-table">
-          <thead>
-            <tr>
-              <th>Sl. No.</th>
-              <th>EID</th>
-              <th>Name</th>
-              <th>Designation</th>
-              <th>Employment Type</th>
-              <th>Mobile No.</th>
-              <th>Login</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r, i) => (
-              <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
-                <td>{i + 1}</td>
-                <td>{r.eid || '—'}</td>
-                <td>
-                  <button type="button" className="person-link" onClick={() => setOpen(r)}>
-                    {r.name}
-                  </button>
-                </td>
-                <td>{r.designation || '—'}</td>
-                <td>{r.employmentType || '—'}</td>
-                <td>{r.phone || '—'}</td>
-                <td>{r.hasLogin ? <span className="tag tag-published">Has login</span> : <span className="meta">No login</span>}</td>
-                <td>
-                  {canEdit && (
-                    <button
-                      className="icon-btn"
-                      type="button"
-                      title={r.active ? 'Deactivate' : 'Activate'}
-                      onClick={async () => {
-                        await sendJson(`/api/management/${r.id}`, 'PATCH', { active: !r.active }).catch((e) => alert(e.message));
-                        load();
-                      }}
-                    >
-                      {r.active ? '⏸' : '▶'}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {loaded && shown.length === 0 && (
-              <tr>
-                <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
-                  {q ? 'Nobody matches that search.' : 'No management staff yet.'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {loaded && (
+        <PersonCards
+          empty={q ? 'Nobody matches that search.' : 'No management staff yet.'}
+          items={shown.map((r) => ({
+            id: r.id,
+            name: r.name,
+            line2: r.designation,
+            idNo: r.cidNumber ?? null,
+            tag: 'Management',
+            tagTone: 'mgmt',
+            photoUrl: photoSrc('USER', r),
+            inactive: !r.active,
+            onOpen: () => setOpen(r),
+          }))}
+        />
+      )}
 
       {open && (
         <PersonModal
@@ -1270,6 +1238,17 @@ function ManagementTab() {
           onClose={() => setOpen(null)}
           footer={
             current && canEdit ? (
+              <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={async () => {
+                  await sendJson(`/api/management/${current.id}`, 'PATCH', { active: !current.active }).catch((e) => alert(e.message));
+                  load();
+                }}
+              >
+                {current.active ? 'Deactivate' : 'Activate'}
+              </button>
               <button
                 type="button"
                 className="btn btn-danger"
@@ -1286,6 +1265,7 @@ function ManagementTab() {
               >
                 Remove from Management
               </button>
+              </>
             ) : null
           }
           onSave={async (changed) => {
@@ -1310,17 +1290,15 @@ function DriverTab({
   rows,
   canAdd,
   api,
+  reload,
 }: {
   rows: DriverRow[];
   canAdd: boolean;
   api: (url: string, method: string, body?: any) => Promise<any>;
+  reload: () => Promise<void>;
 }) {
-  const [driverName, setDriverName] = useState('');
-  const [vehicle, setVehicle] = useState('');
-  const [vehicleNumberPlate, setVehicleNumberPlate] = useState('');
-  const [rate, setRate] = useState('');
-  const [dailyWage, setDailyWage] = useState('');
   const [search, setSearch] = useState('');
+  const [open, setOpen] = useState<DriverRow | 'new' | null>(null);
 
   const q = search.trim().toLowerCase();
   const filteredRows = q
@@ -1332,157 +1310,92 @@ function DriverTab({
           (r.vehicleNumberPlate || '').toLowerCase().includes(q)
       )
     : rows;
+  const current = open && open !== 'new' ? rows.find((r) => r.id === open.id) ?? open : null;
+
+  const fields: FieldDef[] = [
+    { key: 'driverName', label: 'Full Name', required: true },
+    { key: 'vehicle', label: 'Vehicle', placeholder: 'e.g. Bolero, Excavator' },
+    { key: 'vehicleNumberPlate', label: 'Number Plate' },
+    { key: 'eid', label: 'EID' },
+    { key: 'employmentType', label: 'Employment Type', options: EMPLOYMENT_TYPES },
+    { key: 'rate', label: 'Vehicle Hire Rate', type: 'number', hint: 'Pre-fills Vehicle Engagement records' },
+    { key: 'dailyWage', label: 'Daily Wage', type: 'number' },
+    { key: 'otNormalWage', label: 'Normal OT / hr', type: 'number', hint: 'OT hours 1 to 5' },
+    { key: 'otOddWage', label: 'Odd OT / hr', type: 'number', hint: 'OT hours after the first 5' },
+    { key: 'accountNumber', label: 'Account #' },
+  ];
 
   return (
     <div className="card">
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-          <input placeholder="Driver name" value={driverName} onChange={(e) => setDriverName(e.target.value)} />
-          <input placeholder="Vehicle (optional)" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
-          <input
-            placeholder="Number plate (optional)"
-            value={vehicleNumberPlate}
-            onChange={(e) => setVehicleNumberPlate(e.target.value)}
-          />
-          <input type="number" min={0} placeholder="Rate (optional)" value={rate} onChange={(e) => setRate(e.target.value)} style={{ width: 100 }} />
-          <input
-            type="number"
-            min={0}
-            placeholder="Daily wage (optional)"
-            value={dailyWage}
-            onChange={(e) => setDailyWage(e.target.value)}
-            style={{ width: 120 }}
-          />
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={async () => {
-              if (!driverName.trim()) return;
-              const r = await api('/api/drivers', 'POST', {
-                driverName: driverName.trim(),
-                vehicle: vehicle.trim(),
-                vehicleNumberPlate: vehicleNumberPlate.trim(),
-                rate: rate === '' ? null : Number(rate),
-                dailyWage: dailyWage === '' ? null : Number(dailyWage),
-              });
-              if (r) {
-                setDriverName('');
-                setVehicle('');
-                setVehicleNumberPlate('');
-                setRate('');
-                setDailyWage('');
-              }
-            }}
-          >
-            Add
-          </button>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 14, alignItems: 'flex-end' }}>
+        <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+          <label>Search</label>
+          <input type="text" placeholder="Search by driver, EID, vehicle or plate…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-      )}
-      <div className="field" style={{ maxWidth: 280, marginBottom: 10 }}>
-        <label>Search</label>
-        <input
-          type="text"
-          placeholder="Search by driver, vehicle, or plate…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        {canAdd && (
+          <button className="btn btn-primary" type="button" style={{ marginLeft: 'auto' }} onClick={() => setOpen('new')}>
+            + Add driver / vehicle
+          </button>
+        )}
       </div>
-      <div className="table-scroll">
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th>Sl. No.</th>
-            <th>EID</th>
-            <th>Driver Name</th>
-            <th>Vehicle</th>
-            <th>Number Plate</th>
-            <th title="Fixed hire rate — pre-fills onto Vehicle Engagement records">Rate</th>
-            <th title="This driver/operator's own salary — always counted in the Daily Work Report's Drivers/Operators PIU row (and in a Work Distribution group's hours/OT when named as labour there)">Daily Wage</th>
-            <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
-            <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
-            {PAY_FIELDS.map((f) => (
-              <th key={f.key}>{f.label}</th>
-            ))}
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {filteredRows.map((r, i) => (
-            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
-              <td>{i + 1}</td>
-              <td>
-                <EditableText
-                  value={r.eid || ''}
-                  placeholder="—"
-                  width={105}
-                  onCommit={(v) => (v.trim() || null) !== (r.eid || null) && api(`/api/drivers/${r.id}`, 'PATCH', { eid: v.trim() || null })}
-                />
-              </td>
-              <td>
-                <EditableText
-                  value={r.driverName}
-                  width={140}
-                  onCommit={(v) => v.trim() && api(`/api/drivers/${r.id}`, 'PATCH', { driverName: v.trim() })}
-                />
-              </td>
-              <td>
-                <EditableText
-                  value={r.vehicle || ''}
-                  placeholder="—"
-                  width={130}
-                  onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { vehicle: v.trim() || null })}
-                />
-              </td>
-              <td>
-                <EditableText
-                  value={r.vehicleNumberPlate || ''}
-                  placeholder="—"
-                  width={110}
-                  onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { vehicleNumberPlate: v.trim() || null })}
-                />
-              </td>
-              <td>
-                <EditableNumber value={r.rate} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { rate: v })} />
-              </td>
-              <td>
-                <EditableNumber value={r.dailyWage} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { dailyWage: v })} />
-              </td>
-              {(['otNormalWage', 'otOddWage'] as const).map((field) => (
-                <td key={field}>
-                  <EditableNumber value={r[field] ?? null} width={80} onCommit={(v) => api(`/api/drivers/${r.id}`, 'PATCH', { [field]: v })} />
-                </td>
-              ))}
-              {PAY_FIELDS.map((f) => (
-                <td key={f.key}>
-                  <EditableText
-                    value={r[f.key] || ''}
-                    placeholder="—"
-                    width={f.width}
-                    onCommit={(v) => (v.trim() || null) !== (r[f.key] || null) && api(`/api/drivers/${r.id}`, 'PATCH', { [f.key]: v.trim() || null })}
-                  />
-                </td>
-              ))}
-              <td>
-                <RowActions
-                  id={r.id}
-                  active={r.active}
-                  onToggle={() => api(`/api/drivers/${r.id}`, 'PATCH', { active: !r.active })}
-                  onDelete={() => api(`/api/drivers/${r.id}`, 'DELETE')}
-                />
-              </td>
-            </EditableRow>
-          ))}
-          {filteredRows.length === 0 && (
-            <tr>
-              <td colSpan={13} style={{ color: 'var(--text-muted)' }}>
-                {rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-      </div>
+      <PersonCards
+        empty={rows.length === 0 ? 'None yet.' : 'No drivers/vehicles match your search.'}
+        items={filteredRows.map((r) => ({
+          id: r.id,
+          name: r.driverName,
+          line2: [r.vehicle, r.vehicleNumberPlate].filter(Boolean).join(' · ') || 'Driver / Operator',
+          idNo: r.cidNumber ?? null,
+          tag: r.employmentType ? `Driver · ${r.employmentType}` : 'Driver',
+          tagTone: 'driver',
+          photoUrl: photoSrc('DRIVER', r),
+          inactive: !r.active,
+          onOpen: () => setOpen(r),
+        }))}
+      />
 
+      {open && (
+        <PersonModal
+          key={open === 'new' ? 'new' : open.id}
+          kind="DRIVER"
+          title={current ? current.driverName : 'Add driver / vehicle'}
+          subtitle={current ? [current.eid, current.vehicle, current.vehicleNumberPlate].filter(Boolean).join(' · ') : undefined}
+          record={current}
+          mainFields={fields}
+          canEdit={canAdd}
+          onClose={() => setOpen(null)}
+          footer={
+            current && canAdd ? (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => api(`/api/drivers/${current.id}`, 'PATCH', { active: !current.active })}>
+                  {current.active ? 'Deactivate' : 'Activate'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={async () => {
+                    if (!confirm(`Delete ${current.driverName} from Master Data? This can't be undone. Deactivate instead if they have any records.`)) return;
+                    if (await api(`/api/drivers/${current.id}`, 'DELETE')) setOpen(null);
+                  }}
+                >
+                  Delete
+                </button>
+              </>
+            ) : null
+          }
+          onSave={async (changed) => {
+            const body: Record<string, unknown> = { ...changed };
+            for (const k of ['rate', 'dailyWage', 'otNormalWage', 'otOddWage']) if (k in body) body[k] = body[k] === null ? null : Number(body[k]);
+            if (!current) {
+              const d = await sendJson('/api/drivers', 'POST', body);
+              await reload();
+              return d.id as string;
+            }
+            await sendJson(`/api/drivers/${current.id}`, 'PATCH', body);
+            await reload();
+            return current.id;
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1933,136 +1846,3 @@ function SodTab() {
 type JoiningRow = { kind: string; id: string; name: string; eid: string | null; detail: string; department: string; joiningDate: string | null; phase: string; phaseLabel: string };
 
 /** Joining dates decide observation / probation and paid leave under the leave policy. */
-function JoiningDatesTab() {
-  const [rows, setRows] = useState<JoiningRow[]>([]);
-  const [canEdit, setCanEdit] = useState(false);
-  const [search, setSearch] = useState('');
-  const [phase, setPhase] = useState('all');
-  const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    const res = await fetch('/api/master-data/joining-dates');
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) return setError(d.error || 'Could not load joining dates.');
-    setRows(d.rows || []);
-    setCanEdit(!!d.canEdit);
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function saveDate(row: JoiningRow, next: string) {
-    const k = `${row.kind}:${row.id}`;
-    setSavingKey(k);
-    setError('');
-    try {
-      const res = await fetch('/api/master-data/joining-dates', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: row.kind, id: row.id, joiningDate: next || null }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setError(`${row.name}: ${d.error || 'could not save.'}`);
-      }
-      await load();
-    } finally {
-      setSavingKey(null);
-    }
-  }
-
-  const q = search.trim().toLowerCase();
-  const visible = rows.filter(
-    (r) => (phase === 'all' || r.phase === phase) && (!q || `${r.name} ${r.eid || ''} ${r.detail} ${r.department}`.toLowerCase().includes(q))
-  );
-  const notSet = rows.filter((r) => !r.joiningDate).length;
-
-  return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 15 }}>Joining Dates ({visible.length})</h3>
-          <div className="meta">
-            Decides each person&apos;s leave: first 3 months observation, next 3 months probation (Leave Without Pay only), then paid leave.
-            {notSet > 0 && ` ${notSet} still without a date; the policy isn't checked for them.`}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <select value={phase} onChange={(e) => setPhase(e.target.value)} style={{ width: 'auto' }}>
-            <option value="all">All</option>
-            <option value="UNKNOWN">Joining date not set</option>
-            <option value="OBSERVATION">Observation (0–3 months)</option>
-            <option value="PROBATION">Probation (3–6 months)</option>
-            <option value="CONFIRMED">Confirmed (6+ months)</option>
-          </select>
-          <input type="text" placeholder="Search name, EID…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 220 }} />
-        </div>
-      </div>
-      {error && <div style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</div>}
-      <div className="table-scroll">
-        <table className="plan-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>EID</th>
-              <th>Department</th>
-              <th>Service stage</th>
-              <th>Joining date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((r) => {
-              const k = `${r.kind}:${r.id}`;
-              return (
-                <tr key={k}>
-                  <td>
-                    <b>{r.name}</b>
-                    <div className="meta">{r.detail}</div>
-                  </td>
-                  <td>{r.eid || '—'}</td>
-                  <td>{r.department}</td>
-                  <td>
-                    <span
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                        whiteSpace: 'nowrap',
-                        background: r.phase === 'CONFIRMED' ? '#dcfce7' : r.phase === 'UNKNOWN' ? '#f3f4f6' : '#fef3c7',
-                        color: r.phase === 'CONFIRMED' ? '#166534' : r.phase === 'UNKNOWN' ? '#4b5563' : '#92400e',
-                      }}
-                    >
-                      {r.phaseLabel}
-                    </span>
-                  </td>
-                  <td>
-                    {canEdit ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <input
-                          type="date"
-                          aria-label={`Joining date for ${r.name}`}
-                          defaultValue={r.joiningDate || ''}
-                          key={`${k}:${r.joiningDate || ''}`}
-                          onBlur={(e) => {
-                            if (e.target.value !== (r.joiningDate || '')) void saveDate(r, e.target.value);
-                          }}
-                          style={{ width: 'auto' }}
-                        />
-                        {savingKey === k && <span className="meta">Saving…</span>}
-                      </div>
-                    ) : (
-                      <b>{r.joiningDate || 'Not set'}</b>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}

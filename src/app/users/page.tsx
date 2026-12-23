@@ -17,6 +17,7 @@ type User = {
   customPiuRole: { id: string; label: string } | null;
   salaryPerDay: number | null;
   active: boolean;
+  isManagement?: boolean;
 };
 type CustomPiuRole = { id: string; label: string; _count: { users: number } };
 
@@ -35,7 +36,10 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ name: '', eid: '', email: '', password: '', designation: '', systemRole: 'STAFF' as User['systemRole'] });
+  const emptyForm = { name: '', eid: '', email: '', password: '', designation: '', systemRole: 'STAFF' as User['systemRole'], managementUserId: '' };
+  const [form, setForm] = useState(emptyForm);
+  // Management staff (Master Data) who don't have a login yet.
+  const [noLogin, setNoLogin] = useState<{ id: string; name: string; eid: string | null; designation: string | null }[]>([]);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [customRoles, setCustomRoles] = useState<CustomPiuRole[]>([]);
@@ -47,8 +51,9 @@ export default function UsersPage() {
   }, []);
 
   const load = useCallback(async () => {
-    const [res] = await Promise.all([fetch('/api/users?all=1'), loadRoles()]);
+    const [res, nl] = await Promise.all([fetch('/api/users?all=1'), fetch('/api/users?noLogin=1'), loadRoles()]);
     if (res.ok) setUsers(await res.json());
+    if (nl.ok) setNoLogin(await nl.json());
   }, [loadRoles]);
 
   async function addRole(e: React.FormEvent) {
@@ -113,7 +118,7 @@ export default function UsersPage() {
     const res = await fetch('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
+      body: JSON.stringify(form.managementUserId ? { managementUserId: form.managementUserId, email: form.email, password: form.password, systemRole: form.systemRole } : form),
     });
     setSaving(false);
     if (!res.ok) {
@@ -121,7 +126,7 @@ export default function UsersPage() {
       setError(d.error || 'Failed to create user.');
       return;
     }
-    setForm({ name: '', eid: '', email: '', password: '', designation: '', systemRole: 'STAFF' });
+    setForm(emptyForm);
     await load();
   }
 
@@ -195,16 +200,40 @@ export default function UsersPage() {
       <h1>Users</h1>
 
       <div className="card">
-        <h3>Add an employee login</h3>
+        <h3>Add a login</h3>
+        <p className="meta" style={{ marginTop: -4 }}>
+          A login only gives access to the system. Staff on the work plan attendees, SOD rotation and daily attendance are kept in Master Data →
+          Management; pick one of them below to give them a login.
+        </p>
         <form onSubmit={createUser} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>Name</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <label>Person</label>
+            <select value={form.managementUserId} onChange={(e) => setForm({ ...form, managementUserId: e.target.value })}>
+              <option value="">New person (login only)</option>
+              {noLogin.length > 0 && (
+                <optgroup label="Management staff without a login">
+                  {noLogin.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.designation ? `, ${p.designation}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>EID</label>
-            <input value={form.eid} onChange={(e) => setForm({ ...form, eid: e.target.value })} placeholder="Employee ID" style={{ width: 120 }} />
-          </div>
+          {!form.managementUserId && (
+            <>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Name</label>
+                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+              </div>
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>EID</label>
+                <input value={form.eid} onChange={(e) => setForm({ ...form, eid: e.target.value })} placeholder="Employee ID" style={{ width: 120 }} />
+              </div>
+            </>
+          )}
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Email (login)</label>
             <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
@@ -219,10 +248,12 @@ export default function UsersPage() {
               required
             />
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>Designation</label>
-            <input value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder='e.g. "CE", "OA(Admin)"' />
-          </div>
+          {!form.managementUserId && (
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label>Designation</label>
+              <input value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} placeholder='e.g. "CE", "OA(Admin)"' />
+            </div>
+          )}
           <div className="field" style={{ marginBottom: 0 }}>
             <label>System Role</label>
             <select value={form.systemRole} onChange={(e) => setForm({ ...form, systemRole: e.target.value as User['systemRole'] })}>
@@ -297,7 +328,10 @@ export default function UsersPage() {
                 <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
                   <td>{i + 1}</td>
                   <td>{u.eid || '—'}</td>
-                  <td>{u.name}</td>
+                  <td>
+                    {u.name}
+                    {u.isManagement && <div className="meta">In Management list</div>}
+                  </td>
                   <td>{u.email}</td>
                   <td>{u.designation || '—'}</td>
                   <td>{u.systemRole}</td>

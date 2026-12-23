@@ -64,7 +64,7 @@ export async function GET() {
 
   const common = { id: true, eid: true, active: true, bloodGroup: true, phone: true } as const;
   const [users, workers, drivers] = await Promise.all([
-    prisma.user.findMany({ orderBy: { name: 'asc' }, select: { ...common, name: true, designation: true } }),
+    prisma.user.findMany({ where: { isManagement: true }, orderBy: { name: 'asc' }, select: { ...common, name: true, designation: true } }),
     prisma.worker.findMany({ orderBy: { name: 'asc' }, select: { ...common, name: true, designation: true, cidNumber: true, tpn: true } }),
     prisma.driverVehicle.findMany({ orderBy: { driverName: 'asc' }, select: { ...common, driverName: true, vehicle: true, cidNumber: true, tpn: true } }),
   ]);

@@ -97,9 +97,10 @@ type Plan = {
 
 type OrgNode = { id: string; name: string; type: string };
 type UserRow = { id: string; name: string; designation: string | null };
+type AttendeeWorkerRow = { id: string; name: string; designation: string; category: string | null };
 type ManpowerTypeRow = { id: string; label: string };
 type AttendeeStatus = CurrentAttendeeStatus;
-type AttendeeRow = { id: string; name: string; designation: string | null; userId: string | null; status: AttendeeStatus; remark: string | null };
+type AttendeeRow = { id: string; name: string; designation: string | null; userId: string | null; workerId?: string | null; status: AttendeeStatus; remark: string | null };
 
 const ATTENDEE_STATUS_LABELS: Record<AttendeeStatus, string> = {
   PRESENT: 'Present',
@@ -453,6 +454,42 @@ function RequisitionPanel({
   const [error, setError] = useState('');
 
   const selected = sections.flatMap((s) => s.options).find((o) => o.id === selectedId);
+  // Inline edit of one requisition.
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editSel, setEditSel] = useState('');
+  const [editQty, setEditQty] = useState('1');
+  const [editPurpose, setEditPurpose] = useState('');
+
+  function startEdit(r: Requisition) {
+    setEditId(r.id);
+    setEditSel(r.manpowerTypeId ? `${r.manpowerTypeId}::${r.targetOrgNode.id}` : '');
+    setEditQty(String(r.quantity));
+    setEditPurpose(r.purpose || '');
+    setError('');
+  }
+
+  async function saveEdit(r: Requisition) {
+    const opt = sections.flatMap((s) => s.options).find((o) => o.id === editSel);
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        purpose: editPurpose.trim(),
+        ...(r.driverVehicleId ? {} : { quantity: countOf(editQty) }),
+        ...(opt && !r.driverVehicleId && r.fulfillments.length === 0 ? { manpowerTypeId: opt.manpowerTypeId, targetOrgNodeId: opt.orgNodeId } : {}),
+      }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Could not save the requisition.');
+      return;
+    }
+    setEditId(null);
+    onChanged();
+  }
 
   async function addRequisition() {
     if (!selected || !purpose.trim()) return;
@@ -499,13 +536,60 @@ function RequisitionPanel({
       <label>Requisition manpower from another unit</label>
       {requisitions.length > 0 && (
         <ul style={{ margin: '2px 0 8px' }}>
-          {requisitions.map((r) => (
+          {requisitions.map((r) =>
+            editId === r.id ? (
+              <li key={r.id} style={{ marginBottom: 6 }}>
+                <div className="bullet-input-row" style={{ flexWrap: 'wrap' }}>
+                  {!r.driverVehicleId && r.fulfillments.length === 0 ? (
+                    <Combobox
+                      sections={sections}
+                      value={editSel}
+                      onSelect={setEditSel}
+                      getLabel={(o) => `${o.label} — ${o.unitName}`}
+                      getSearchText={(o) => `${o.label} ${o.unitName}`}
+                      placeholder="Search a manpower type…"
+                      emptyText="No manpower type matches that search."
+                    />
+                  ) : (
+                    <span>
+                      {r.manpowerLabel} from <strong>{r.targetOrgNode.name}</strong>
+                    </span>
+                  )}
+                  {!r.driverVehicleId && (
+                    <input
+                      type="number"
+                      min={Math.max(1, r.fulfillments.length)}
+                      value={editQty}
+                      onChange={(e) => setEditQty(e.target.value)}
+                      onBlur={() => setEditQty(String(countOf(editQty)))}
+                      style={{ width: 70 }}
+                      aria-label="Quantity"
+                    />
+                  )}
+                  <input
+                    placeholder="What is this for?"
+                    value={editPurpose}
+                    onChange={(e) => setEditPurpose(e.target.value)}
+                    style={{ flex: 1, minWidth: 180 }}
+                  />
+                  <button type="button" className="btn btn-primary" disabled={busy || !editPurpose.trim()} onClick={() => saveEdit(r)}>
+                    Save
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setEditId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </li>
+            ) : (
             <li key={r.id} style={{ marginBottom: 4 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>
                   {r.manpowerLabel} ({r.quantity}) from <strong>{r.targetOrgNode.name}</strong> —{' '}
                   <em>{requisitionStatus(r, groupDriverVehicleIds)}</em>
                 </span>
+                <button type="button" className="icon-btn" title="Edit requisition" disabled={busy} onClick={() => startEdit(r)}>
+                  ✎
+                </button>
                 {r.fulfillments.length === 0 && !isDriverRequisitionAssigned(r, groupDriverVehicleIds) && (
                   <button type="button" className="icon-btn" title="Cancel" disabled={busy} onClick={() => cancelRequisition(r.id)}>
                     ×
@@ -518,7 +602,8 @@ function RequisitionPanel({
                 </div>
               )}
             </li>
-          ))}
+            )
+          )}
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
@@ -634,6 +719,8 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
   const [plan, setPlan] = useState<Plan | null>(null);
   const [myNodes, setMyNodes] = useState<OrgNode[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
+  // Assistants and OJTs who can be added as attendees.
+  const [attendeeWorkers, setAttendeeWorkers] = useState<AttendeeWorkerRow[]>([]);
   const [orgTree, setOrgTree] = useState<any[]>([]);
   const [error, setError] = useState('');
   const colorMap = useMemo(() => buildOrgColorMap(orgTree), [orgTree]);
@@ -671,7 +758,10 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
     load();
     fetch('/api/org/my-nodes').then((r) => r.json()).then((d) => setMyNodes(Array.isArray(d) ? d : []));
     fetch('/api/org/my-nodes?own=1').then((r) => r.json()).then((d) => setOwnNodes(Array.isArray(d) ? d : []));
-    fetch('/api/users').then((r) => r.json()).then((d) => setUsers(Array.isArray(d) ? d : []));
+    fetch('/api/users?management=1').then((r) => r.json()).then((d) => setUsers(Array.isArray(d) ? d : []));
+    fetch('/api/workers?activeOnly=1')
+      .then((r) => r.json())
+      .then((d) => setAttendeeWorkers(Array.isArray(d) ? d.filter((w: AttendeeWorkerRow) => w.category === 'ASSISTANT' || w.category === 'OJT') : []));
     fetch('/api/org').then((r) => r.json()).then((d) => setOrgTree(Array.isArray(d) ? d : []));
     fetch('/api/org/can-open-work-plan').then((r) => r.json()).then((d) => setCanOpenPlan(!!d?.allowed));
   }, [load]);
@@ -1092,6 +1182,7 @@ export default function WorkPlanDetailPage({ params }: { params: { id: string } 
         {!locked && (
           <AttendeeForm
             users={users.filter((u) => !plan.attendees.some((a) => a.userId === u.id))}
+            workers={attendeeWorkers.filter((w) => !plan.attendees.some((a) => a.workerId === w.id))}
             onAdd={(v) => api(`/api/work-plans/${plan.id}/attendees`, 'POST', v)}
           />
         )}
@@ -1559,10 +1650,12 @@ function AttendeeRowView({
 
 function AttendeeForm({
   users,
+  workers,
   onAdd,
 }: {
   users: UserRow[];
-  onAdd: (v: { name: string; designation: string; userId?: string }) => void;
+  workers: AttendeeWorkerRow[];
+  onAdd: (v: { name: string; designation: string; userId?: string; workerId?: string }) => void;
 }) {
   const [selectedId, setSelectedId] = useState('');
   const [manual, setManual] = useState(false);
@@ -1574,21 +1667,37 @@ function AttendeeForm({
       <div className="bullet-input-row" style={{ marginTop: 10 }}>
         <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
           <option value="">— Select an attendee —</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-              {u.designation ? `, ${u.designation}` : ''}
-            </option>
-          ))}
+          <optgroup label="Management">
+            {users.map((u) => (
+              <option key={u.id} value={`u:${u.id}`}>
+                {u.name}
+                {u.designation ? `, ${u.designation}` : ''}
+              </option>
+            ))}
+          </optgroup>
+          {workers.length > 0 && (
+            <optgroup label="Assistants & OJTs">
+              {workers.map((w) => (
+                <option key={w.id} value={`w:${w.id}`}>
+                  {w.name}, {w.designation}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <button
           className="btn btn-primary"
           type="button"
           disabled={!selectedId}
           onClick={() => {
-            const u = users.find((d) => d.id === selectedId);
-            if (!u) return;
-            onAdd({ name: u.name, designation: u.designation || '', userId: u.id });
+            const [kind, id] = [selectedId.slice(0, 1), selectedId.slice(2)];
+            if (kind === 'w') {
+              const w = workers.find((d) => d.id === id);
+              if (w) onAdd({ name: w.name, designation: w.designation, workerId: w.id });
+            } else {
+              const u = users.find((d) => d.id === id);
+              if (u) onAdd({ name: u.name, designation: u.designation || '', userId: u.id });
+            }
             setSelectedId('');
           }}
         >

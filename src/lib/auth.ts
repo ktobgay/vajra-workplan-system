@@ -38,7 +38,7 @@ export const authOptions: NextAuthOptions = {
         const user = await prismaFor(site).user.findUnique({
           where: { email: credentials.email.toLowerCase().trim() },
         });
-        if (!user || !user.active) return null;
+        if (!user || !user.active || !user.passwordHash) return null;
 
         const valid = await bcrypt.compare(credentials.password, user.passwordHash);
         if (!valid) return null;

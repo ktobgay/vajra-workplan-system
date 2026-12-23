@@ -1,7 +1,7 @@
 import { prisma } from './prisma';
 import { plannedDriversByGroup } from './plannedDrivers';
 
-export type VehicleDayStatus = 'DEPLOYED' | 'MAINTENANCE' | 'IDLE';
+export type VehicleDayStatus = 'DEPLOYED' | 'MAINTENANCE' | 'TOUR' | 'IDLE';
 export type VehicleStatusRow = {
   id: string;
   driverName: string;
@@ -83,7 +83,7 @@ export async function vehicleStatusList(workDistributionId: string): Promise<Veh
         driverName: v.driverName,
         vehicle: v.vehicle,
         numberPlate: v.vehicleNumberPlate,
-        status: mark ? 'MAINTENANCE' : deployed ? 'DEPLOYED' : 'IDLE',
+        status: mark ? (mark.status === 'TOUR' ? 'TOUR' : 'MAINTENANCE') : deployed ? 'DEPLOYED' : 'IDLE',
         remarks: mark?.remarks ?? null,
         sites: sitesOf.get(v.id) ?? [],
       };

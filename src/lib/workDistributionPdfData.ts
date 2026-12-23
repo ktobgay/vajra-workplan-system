@@ -157,6 +157,7 @@ export async function getWorkDistributionForPdf(id: string) {
     ...dist,
     groups,
     vehiclesMaintenance: vehicles.filter((v) => v.status === 'MAINTENANCE'),
+    vehiclesTour: vehicles.filter((v) => v.status === 'TOUR'),
     vehiclesIdle: vehicles.filter((v) => v.status === 'IDLE'),
     unassignedWorkers: baseUnassigned.filter((w) => !w.onLongLeave),
     leaveWorkers,

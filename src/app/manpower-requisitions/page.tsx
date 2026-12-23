@@ -409,6 +409,28 @@ function DriverIncomingCard({ r, canAct, onChanged }: { r: Requisition; canAct: 
 function OutgoingCard({ r, canCancel, onChanged }: { r: Requisition; canCancel: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [qty, setQty] = useState(String(r.quantity));
+  const [purpose, setPurpose] = useState(r.purpose || '');
+  const locked = r.sectionEntry.workPlan?.status === 'PUBLISHED';
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    const res = await fetch(`/api/manpower-requisitions/${r.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose: purpose.trim(), ...(r.driverVehicleId ? {} : { quantity: Math.max(1, parseInt(qty, 10) || 1) }) }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setError(d.error || 'Could not save.');
+      return;
+    }
+    setEditing(false);
+    onChanged();
+  }
 
   async function cancel() {
     setBusy(true);
@@ -436,11 +458,41 @@ function OutgoingCard({ r, canCancel, onChanged }: { r: Requisition; canCancel: 
         </ul>
       )}
       {error && <div style={{ color: '#b03434', fontSize: 12.5, marginBottom: 6 }}>{error}</div>}
-      {canCancel && r.fulfillments.length === 0 && !(r.driverVehicleId && r.fulfilledCount > 0) && (
-        <button className="btn btn-secondary" type="button" disabled={busy} onClick={cancel}>
-          Cancel requisition
-        </button>
+      {editing && (
+        <div className="bullet-input-row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
+          {!r.driverVehicleId && (
+            <input type="number" min={Math.max(1, r.fulfillments.length)} value={qty} onChange={(e) => setQty(e.target.value)} style={{ width: 80 }} aria-label="Quantity" />
+          )}
+          <input placeholder="What is this for?" value={purpose} onChange={(e) => setPurpose(e.target.value)} style={{ flex: 1, minWidth: 200 }} />
+          <button className="btn btn-primary" type="button" disabled={busy || !purpose.trim()} onClick={save}>
+            Save
+          </button>
+          <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+        </div>
       )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {canCancel && !locked && !editing && (
+          <button
+            className="btn btn-secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setQty(String(r.quantity));
+              setPurpose(r.purpose || '');
+              setEditing(true);
+            }}
+          >
+            Edit requisition
+          </button>
+        )}
+        {canCancel && r.fulfillments.length === 0 && !(r.driverVehicleId && r.fulfilledCount > 0) && (
+          <button className="btn btn-secondary" type="button" disabled={busy} onClick={cancel}>
+            Cancel requisition
+          </button>
+        )}
+      </div>
     </div>
   );
 }

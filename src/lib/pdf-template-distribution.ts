@@ -46,6 +46,7 @@ type DistributionForPdf = {
   // Mechanical's day: vehicles marked under maintenance, and vehicles neither
   // deployed to a group nor under maintenance (Idle).
   vehiclesMaintenance: VehicleStatusRow[];
+  vehiclesTour?: VehicleStatusRow[];
   vehiclesIdle: VehicleStatusRow[];
 };
 
@@ -340,17 +341,18 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
     `${esc(v.vehicle || '—')}${v.numberPlate ? ` <span style="color:#666">(${esc(v.numberPlate)})</span>` : ''}`;
   const maint = dist.vehiclesMaintenance;
   const idle = dist.vehiclesIdle;
+  const tour = dist.vehiclesTour ?? [];
   const vehiclesHtml =
-    maint.length + idle.length === 0
+    maint.length + tour.length + idle.length === 0
       ? ''
-      : `<h2 class="sub">Vehicles Not Deployed <span>(${maint.length} under maintenance · ${idle.length} idle)</span></h2>
+      : `<h2 class="sub">Vehicles Not Deployed <span>(${maint.length} under maintenance · ${tour.length} on tour · ${idle.length} idle)</span></h2>
   <table class="roster side">
     <thead><tr><th style="width:50px">Sl.No</th><th>Vehicle</th><th>Driver / Operator</th><th style="width:140px">Status</th><th>Remarks</th></tr></thead>
-    <tbody>${[...maint, ...idle]
+    <tbody>${[...maint, ...tour, ...idle]
       .map(
         (v, i) =>
           `<tr><td>${i + 1}</td><td>${vehicleName(v)}</td><td>${esc(v.driverName)}</td><td class="${v.status === 'MAINTENANCE' ? 'red' : ''}">${
-            v.status === 'MAINTENANCE' ? 'Under maintenance' : 'Idle'
+            v.status === 'MAINTENANCE' ? 'Under maintenance' : v.status === 'TOUR' ? 'On tour' : 'Idle'
           }</td><td>${esc(v.remarks)}</td></tr>`
       )
       .join('')}</tbody>

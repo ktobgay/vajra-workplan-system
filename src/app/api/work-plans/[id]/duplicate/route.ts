@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { seedAttendees } from '@/lib/attendeeSeed';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -84,12 +85,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   // everyone starts back at PRESENT rather than carrying over who was marked
   // absent/on leave yesterday, and anyone hired or deactivated since then is
   // picked up correctly. Same seeding as POST /api/work-plans.
-  const activeUsers = await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, designation: true } });
-  if (activeUsers.length > 0) {
-    await prisma.attendee.createMany({
-      data: activeUsers.map((u, i) => ({ workPlanId: newPlan.id, userId: u.id, name: u.name, designation: u.designation, order: i })),
-    });
-  }
+  await seedAttendees(newPlan.id);
 
   // "Filled by" on the copy is the unit's head (whoever originally filled it
   // for an entry with no unit) — not whoever clicked Duplicate.

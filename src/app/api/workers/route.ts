@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { parseProfile } from '@/lib/personProfile';
+import { PROFILE_KEYS } from '@/lib/personProfileFields';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -48,9 +50,11 @@ export async function GET(req: Request) {
   // "until further notice" flag or a long-leave date range covering the day.
   // onLongLeaveSet is the stored flag itself, for editing in Master Data.
   const leaveDay = date ?? new Date();
-  // Phone and blood group are only for Admin/Director; every signed-in user gets this list.
+  // Personal details (phone, blood group, address, CID…) are only for Admin/Director; every signed-in user gets this list.
   const role = (session.user as any).role;
-  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role))) ? {} : { phone: null, bloodGroup: null };
+  const hide = (await can(session.user as any, 'personalDetails', isAdminOrDirectorRole(role)))
+    ? {}
+    : Object.fromEntries([...PROFILE_KEYS.filter((k) => k !== 'joiningDate'), 'accountNumber'].map((k) => [k, null]));
   const withLeave = <T extends { onLongLeave: boolean; longLeaveFrom: Date | null; longLeaveTo: Date | null }>(r: T) => ({
     ...r,
     ...hide,
@@ -93,7 +97,10 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category, eid } = await req.json();
+  const body = await req.json();
+  const { name, nationality, designation, dietPreference, dailyWage, otNormalWage, otOddWage, otRatePer5h, category, eid } = body;
+  const profile = parseProfile(body);
+  if ('error' in profile) return NextResponse.json({ error: profile.error }, { status: 400 });
   const num = (v: unknown) => (v === '' || v === null || v === undefined ? null : Number(v));
   if (!name || !designation) return NextResponse.json({ error: 'name and designation are required' }, { status: 400 });
   if (category !== undefined && category !== null && category !== 'TECHNICIAN' && category !== 'MSW' && category !== 'OJT' && category !== 'FOREIGN' && category !== 'ASSISTANT') {
@@ -122,6 +129,9 @@ export async function POST(req: Request) {
       dailyWage: num(dailyWage),
       otNormalWage: ojt ? ojt.otNormalWage : num(otNormalWage),
       otOddWage: ojt ? ojt.otOddWage : num(otOddWage),
+      accountNumber: typeof body.accountNumber === 'string' ? body.accountNumber.trim().slice(0, 40) || null : null,
+      inWorkPlanAttendees: body.inWorkPlanAttendees === true,
+      ...profile.data,
       order: count,
     },
   });

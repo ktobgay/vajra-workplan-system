@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { seedAttendees } from '@/lib/attendeeSeed';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -54,12 +55,7 @@ export async function POST(req: Request) {
   // attendance register (status defaults to PRESENT; the SOD/Admin/Director
   // marks anyone who isn't). See src/app/api/attendance/route.ts for the
   // Admin-only report built from these.
-  const activeUsers = await prisma.user.findMany({ where: { active: true }, select: { id: true, name: true, designation: true } });
-  if (activeUsers.length > 0) {
-    await prisma.attendee.createMany({
-      data: activeUsers.map((u, i) => ({ workPlanId: plan.id, userId: u.id, name: u.name, designation: u.designation, order: i })),
-    });
-  }
+  await seedAttendees(plan.id);
 
   // Auto-assign SOD(s) from *today's* slot in the weekly rotation, not the
   // slot for meetingDate — a plan is normally filled in today for tomorrow's

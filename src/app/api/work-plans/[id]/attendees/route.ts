@@ -21,12 +21,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({ error: 'Only Admin or Director can edit attendees.' }, { status: 403 });
   }
 
-  const { name, designation, userId: linkedUserId } = await req.json();
+  const { name, designation, userId: linkedUserId, workerId } = await req.json();
   if (!name) return NextResponse.json({ error: 'name is required' }, { status: 400 });
+  if (workerId && !(await prisma.worker.count({ where: { id: String(workerId) } }))) {
+    return NextResponse.json({ error: 'That worker is no longer in Master Data.' }, { status: 404 });
+  }
 
   const count = await prisma.attendee.count({ where: { workPlanId: params.id } });
   const attendee = await prisma.attendee.create({
-    data: { workPlanId: params.id, name, designation, userId: linkedUserId || null, order: count },
+    data: { workPlanId: params.id, name, designation, userId: linkedUserId || null, workerId: linkedUserId ? null : workerId || null, order: count },
   });
   return NextResponse.json(attendee, { status: 201 });
 }

@@ -55,8 +55,15 @@ model User {
   name              String
   eid               String? // employee ID, entered by hand
   designation       String? // e.g. "CE", "ME", "OA(Admin)" — printed on PDF
-  email             String         @unique
-  passwordHash      String
+  // A login. Both are empty for someone listed only in Management master data.
+  email             String?        @unique
+  passwordHash      String?
+  // Listed in Master Data → Management: on the work plan attendees, SOD
+  // rotation and daily attendance. A login made only for system access isn't.
+  isManagement      Boolean        @default(true)
+  employmentType    String? // e.g. Regular, Contract
+  tpn               String?
+  cidNumber         String? // CID No. / Work Permit No.
   systemRole        SystemRole     @default(STAFF)
   piuRole           PiuRole? // tags this person into a Section B PIU Expenditure role
   // Admin-defined extra PIU roles (see CustomPiuRole) — a user has either a
@@ -76,6 +83,19 @@ model User {
   documentsUrl      String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
   phone             String?
   joiningDate       DateTime?      @db.Date // leave policy: observation / probation / confirmed
+  // Personal details (Master Data's details popup).
+  maritalStatus     String?
+  gender            String?
+  dateOfBirth       DateTime?      @db.Date
+  educationLevel    String?
+  personalEmail     String?
+  village           String?
+  gewog             String?
+  dzongkhag         String?
+  houseNumber       String?
+  thramNumber       String?
+  emergencyName     String? // emergencyContact holds the emergency phone number
+  emergencyRelation String?
   createdAt         DateTime       @default(now())
 
   headOf                  OrgNodeHead[]
@@ -280,6 +300,9 @@ model Attendee {
   designation String?
   userId      String?
   user        User?   @relation("AttendeeUser", fields: [userId], references: [id])
+  // Or a worker (an Assistant / OJT who attends the meeting).
+  workerId    String?
+  worker      Worker? @relation("AttendeeWorker", fields: [workerId], references: [id], onDelete: SetNull)
 
   status AttendeeStatus @default(PRESENT)
   // Reason for anything other than PRESENT — e.g. "Sick leave", "Site visit,
@@ -510,47 +533,63 @@ enum DietPreference {
 }
 
 model Worker {
-  id               String            @id @default(cuid())
-  name             String
-  eid              String? // employee ID: typed in for Technicians; generated for MSW / Foreign / Assistant / OJT (see src/lib/eid.ts)
-  nationality      Nationality       @default(NATIONAL)
-  designation      String // picked from this node's Manpower Types in the UI, stored as text
+  id                  String            @id @default(cuid())
+  name                String
+  eid                 String? // employee ID: typed in for Technicians; generated for MSW / Foreign / Assistant / OJT (see src/lib/eid.ts)
+  nationality         Nationality       @default(NATIONAL)
+  designation         String // picked from this node's Manpower Types in the UI, stored as text
   // Regularized (Technician) vs. casual (MSW) — independent of designation/
   // trade, since the same trade can have workers of either status. Optional:
   // most workers predate this tag. Daily Work Report Section B's Technicians
   // row keys off this directly.
-  category         ManpowerCategory?
-  dietPreference   DietPreference?
-  onLongLeave      Boolean           @default(false) // long-term leave "until further notice", set here in Master Data (separate from the per-day onLeave flag on a distribution row)
+  category            ManpowerCategory?
+  dietPreference      DietPreference?
+  onLongLeave         Boolean           @default(false) // long-term leave "until further notice", set here in Master Data (separate from the per-day onLeave flag on a distribution row)
   // Long leave for a set period — on leave from longLeaveFrom to longLeaveTo
   // (inclusive; no To = open-ended). See src/lib/longLeave.ts.
-  longLeaveFrom    DateTime?
-  longLeaveTo      DateTime?
-  dailyWage        Float? // used to compute the HR Expenditure section of the Daily Work Report
+  longLeaveFrom       DateTime?
+  longLeaveTo         DateTime?
+  dailyWage           Float? // used to compute the HR Expenditure section of the Daily Work Report
   // Technicians' own OT rates (see src/lib/otWages.ts): normal = the first 5h
   // block (5–10pm), odd = each further 2h block after 10pm. Blank → falls back
   // to dailyWage.
-  otNormalWage     Float?
-  otOddWage        Float?
+  otNormalWage        Float?
+  otOddWage           Float?
   // Muster Roll payment details
-  accountNumber    String?
-  cidNumber        String?
-  bloodGroup       String?
-  emergencyContact String?
-  documentsUrl     String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
-  phone            String?
-  joiningDate      DateTime?         @db.Date
-  tpn              String?
-  orgNodeId        String?
-  orgNode          OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
-  active           Boolean           @default(true)
-  order            Int               @default(0)
-  createdAt        DateTime          @default(now())
+  accountNumber       String?
+  cidNumber           String?
+  bloodGroup          String?
+  emergencyContact    String?
+  documentsUrl        String? // link opened when the ID-card QR is scanned (e.g. a Drive PDF)
+  phone               String?
+  joiningDate         DateTime?         @db.Date
+  tpn                 String?
+  // Personal details (Master Data's details popup).
+  maritalStatus       String?
+  gender              String?
+  dateOfBirth         DateTime?         @db.Date
+  educationLevel      String?
+  personalEmail       String?
+  village             String?
+  gewog               String?
+  dzongkhag           String?
+  houseNumber         String?
+  thramNumber         String?
+  emergencyName       String? // emergencyContact holds the emergency phone number
+  emergencyRelation   String?
+  // Assistant / OJT workers who sit in the daily work plan meeting.
+  inWorkPlanAttendees Boolean           @default(false)
+  orgNodeId           String?
+  orgNode             OrgNode?          @relation(fields: [orgNodeId], references: [id], onDelete: Cascade)
+  active              Boolean           @default(true)
+  order               Int               @default(0)
+  createdAt           DateTime          @default(now())
 
   distributionRows       WorkDistributionWorker[]
   maintenanceLabourLines MaintenanceLabourLine[]
   dailyAttendance        DailyAttendance[]
   reservations           WorkerReservation[]
+  attendeeOf             Attendee[]               @relation("AttendeeWorker")
 
   @@map("workers")
 }
@@ -1385,4 +1424,18 @@ model UserAccess {
   updatedAt   DateTime @updatedAt
 
   @@unique([userId, feature])
+}
+
+// Half photo from Master Data's details popup, kept in the database (files on
+// the server's disk are wiped on every deploy). kind: USER | WORKER.
+model PersonPhoto {
+  id        String   @id @default(cuid())
+  kind      String
+  subjectId String
+  image     Bytes
+  mime      String
+  updatedAt DateTime @updatedAt
+
+  @@unique([kind, subjectId])
+  @@map("person_photos")
 }

@@ -22,14 +22,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     const user = await prisma.user.findUnique({ where: { id: params.id } });
     if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const currentOk = !!body.currentPassword && (await bcrypt.compare(body.currentPassword, user.passwordHash));
+    const currentOk = !!body.currentPassword && !!user.passwordHash && (await bcrypt.compare(body.currentPassword, user.passwordHash));
     if (!currentOk) {
       return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
     }
     if (String(body.password).length < 6) {
       return NextResponse.json({ error: 'New password must be at least 6 characters.' }, { status: 400 });
     }
-    if (await bcrypt.compare(body.password, user.passwordHash)) {
+    if (user.passwordHash && (await bcrypt.compare(body.password, user.passwordHash))) {
       return NextResponse.json({ error: 'New password must be different from the current password.' }, { status: 400 });
     }
 
@@ -47,6 +47,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     }
     const data: Record<string, any> = {};
     for (const key of ['name', 'designation', 'systemRole', 'active'] as const) if (body[key] !== undefined) data[key] = body[key];
+    if (typeof body.isManagement === 'boolean') data.isManagement = body.isManagement;
     // A user has either a built-in PIU role or an Admin-defined one, never
     // both — setting one always clears the other.
     if (body.piuRole !== undefined) {
@@ -82,6 +83,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
         customPiuRole: { select: { id: true, label: true } },
         salaryPerDay: true,
         active: true,
+        isManagement: true,
       },
     });
     } catch (e) {

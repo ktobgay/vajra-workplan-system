@@ -23,6 +23,7 @@ export async function GET(req: Request) {
 
   if (!userId) {
     const users = await prisma.user.findMany({
+      where: { email: { not: null } }, // logins only
       select: { id: true, name: true, eid: true, email: true, designation: true, systemRole: true, active: true, _count: { select: { accessOverrides: true } } },
       orderBy: { name: 'asc' },
     });

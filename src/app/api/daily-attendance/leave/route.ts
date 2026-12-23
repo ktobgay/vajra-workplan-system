@@ -151,7 +151,7 @@ async function officeFormInfo(me: { id: string; canViewAll: boolean }, userId: s
     leaveSupervisors('USER', userId, person.headIds),
     leaveBalanceFor('USER', userId, person.joiningDate),
     me.canViewAll
-      ? prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, eid: true, designation: true } })
+      ? prisma.user.findMany({ where: { active: true, isManagement: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, eid: true, designation: true } })
       : [],
   ]);
   const { dailyRate, encashmentAmount, ...policy } = balance;

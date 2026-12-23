@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { parseProfile } from '@/lib/personProfile';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -23,13 +24,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   if (body.category !== undefined && body.category !== null && body.category !== 'TECHNICIAN' && body.category !== 'MSW' && body.category !== 'OJT' && body.category !== 'FOREIGN' && body.category !== 'ASSISTANT') {
     return NextResponse.json({ error: 'category must be TECHNICIAN, MSW, OJT, FOREIGN, ASSISTANT, or null' }, { status: 400 });
   }
-  const data: Record<string, any> = {};
+  const profile = parseProfile(body);
+  if ('error' in profile) return NextResponse.json({ error: profile.error }, { status: 400 });
+  const data: Record<string, any> = { ...profile.data };
+  if (typeof body.inWorkPlanAttendees === 'boolean') data.inWorkPlanAttendees = body.inWorkPlanAttendees;
   for (const key of ['name', 'nationality', 'designation', 'dietPreference', 'onLongLeave', 'active'] as const)
     if (body[key] !== undefined) data[key] = body[key];
   if (body.category !== undefined) data.category = body.category || null;
   if (body.eid !== undefined) data.eid = cleanEid(body.eid);
-  // Muster Roll payment details
-  for (const key of ['accountNumber', 'cidNumber', 'tpn'] as const) {
+  // Muster Roll payment details (CID and TPN also come through parseProfile)
+  for (const key of ['accountNumber'] as const) {
     if (body[key] !== undefined) data[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 40) || null : null;
   }
   // Long leave for a period: From required, To optional (open-ended).

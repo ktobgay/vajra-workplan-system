@@ -92,8 +92,9 @@ function groupByDetail(people: RosterPerson[]): RosterPerson[] {
 export async function attendanceRoster(day: Date = new Date()): Promise<RosterSection[]> {
   await ensureWorkerEids();
   const [users, workers, drivers, units] = await Promise.all([
+    // Management master data only — a login made just for system access isn't on the roster.
     prisma.user.findMany({
-      where: { active: true },
+      where: { active: true, isManagement: true },
       orderBy: { name: 'asc' },
       select: {
         id: true,

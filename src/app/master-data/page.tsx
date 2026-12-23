@@ -8,6 +8,8 @@ import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { useAccess } from '@/lib/useAccess';
 import { ojtRatePer5h } from '@/lib/otWages';
+import PersonModal, { type FieldDef } from '@/components/PersonModal';
+import { EMPLOYMENT_TYPES } from '@/lib/personProfileFields';
 
 type ManpowerCategory = 'TECHNICIAN' | 'MSW' | 'OJT' | 'FOREIGN' | 'ASSISTANT';
 type ManpowerRow = { id: string; label: string; orgNodes: { id: string; name: string }[]; active: boolean };
@@ -32,7 +34,10 @@ type WorkerRow = {
   cidNumber?: string | null;
   tpn?: string | null;
   eid?: string | null;
+  phone?: string | null;
+  inWorkPlanAttendees?: boolean;
   active: boolean;
+  [key: string]: any;
 };
 type DriverRow = {
   id: string;
@@ -73,6 +78,7 @@ type ToolRow = {
 
 const TABS = [
   { key: 'manpower', label: 'Manpower Types', adminOnly: false },
+  { key: 'management', label: 'Management', adminOnly: true },
   { key: 'workers', label: 'Workers', adminOnly: false },
   { key: 'drivers', label: 'Drivers & Vehicles', adminOnly: false },
   { key: 'tools', label: 'Store & Procurement', adminOnly: false },
@@ -265,7 +271,8 @@ export default function MasterDataPage() {
 
 
       {tab === 'manpower' && <ManpowerTab rows={manpower} workers={workers} flatNodes={flatNodes} canAdd={canAddAnything} api={api} />}
-      {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} />}
+      {tab === 'management' && isAdminOrDirector && <ManagementTab />}
+      {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} reload={loadAll} />}
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
@@ -917,163 +924,92 @@ function ProjectsTopicsTab({
   );
 }
 
+const CATEGORY_CHOICES = [
+  { value: 'TECHNICIAN', label: 'Technician' },
+  { value: 'MSW', label: 'MSW' },
+  { value: 'OJT', label: 'OJT' },
+  { value: 'FOREIGN', label: 'Foreign Worker' },
+  { value: 'ASSISTANT', label: 'Assistant' },
+];
+const categoryLabel = (c: string | null) => CATEGORY_CHOICES.find((x) => x.value === c)?.label ?? '—';
+
+/** Sends a JSON request; throws the server's error message so the popup can show it. */
+async function sendJson(url: string, method: string, body?: unknown) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || 'Could not save.');
+  return d;
+}
+
 function WorkerTab({
   rows,
   canAdd,
   api,
+  reload,
 }: {
   rows: WorkerRow[];
   canAdd: boolean;
   api: (url: string, method: string, body?: any) => Promise<any>;
+  reload: () => Promise<void>;
 }) {
-  const [name, setName] = useState('');
-  const [nationality, setNationality] = useState<'NATIONAL' | 'FOREIGN_WORKER'>('NATIONAL');
-  const [designation, setDesignation] = useState('');
-  const [category, setCategory] = useState<'' | ManpowerCategory>('');
-  const [dietPreference, setDietPreference] = useState<'' | 'VEG' | 'NON_VEG'>('');
-  const [dailyWage, setDailyWage] = useState('');
-  const [otNormalWage, setOtNormalWage] = useState('');
-  const [otOddWage, setOtOddWage] = useState('');
   const [manpowerOptions, setManpowerOptions] = useState<{ id: string; label: string }[]>([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'' | ManpowerCategory | 'NONE'>('');
+  // The details popup: a worker, 'new', or closed.
+  const [open, setOpen] = useState<WorkerRow | 'new' | null>(null);
 
   useEffect(() => {
     fetch('/api/manpower-types?activeOnly=1')
       .then((r) => r.json())
-      .then((d) => {
-        const list = Array.isArray(d) ? d : [];
-        setManpowerOptions(list);
-        setDesignation((cur) => (list.find((m: any) => m.label === cur) ? cur : list[0]?.label || ''));
-      });
+      .then((d) => setManpowerOptions(Array.isArray(d) ? d : []));
   }, []);
 
   const natLabel = (r: WorkerRow) => (r.nationality === 'FOREIGN_WORKER' ? 'Foreign Worker' : 'National');
   const filteredRows = rows
     .filter((r) => {
       if (categoryFilter === 'NONE' && r.category !== null) return false;
-      if (categoryFilter === 'TECHNICIAN' || categoryFilter === 'MSW' || categoryFilter === 'OJT' || categoryFilter === 'FOREIGN' || categoryFilter === 'ASSISTANT') {
-        if (r.category !== categoryFilter) return false;
-      }
+      if (categoryFilter && categoryFilter !== 'NONE' && r.category !== categoryFilter) return false;
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
       return r.name.toLowerCase().includes(q) || (r.eid || '').toLowerCase().includes(q) || r.designation.toLowerCase().includes(q) || natLabel(r).toLowerCase().includes(q);
     })
-    // Long-leave workers sink to the bottom of the list (stable otherwise) so they stay
-    // visible but out of the way of the active roster.
+    // Long-leave workers sink to the bottom of the list (stable otherwise).
     .sort((a, b) => Number(a.onLongLeave) - Number(b.onLongLeave));
+
+  const fieldsFor = (v: Record<string, string | boolean>): FieldDef[] => {
+    const cat = String(v.category || '');
+    const designations = manpowerOptions.map((m) => ({ value: m.label, label: m.label }));
+    return [
+      { key: 'name', label: 'Full Name', required: true },
+      { key: 'designation', label: 'Designation', required: true, choices: designations },
+      { key: 'category', label: 'Employment Type (category)', choices: CATEGORY_CHOICES },
+      { key: 'eid', label: 'EID', hint: cat && cat !== 'TECHNICIAN' ? 'Left blank, it is generated (e.g. MSW-CAR-001).' : undefined },
+      { key: 'nationality', label: 'Nationality', choices: [{ value: 'NATIONAL', label: 'National' }, { value: 'FOREIGN_WORKER', label: 'Foreign Worker' }] },
+      { key: 'dietPreference', label: 'Diet', choices: [{ value: 'VEG', label: 'Veg' }, { value: 'NON_VEG', label: 'Non-Veg' }] },
+      { key: 'dailyWage', label: 'Daily Wage', type: 'number' },
+      { key: 'otNormalWage', label: 'Normal OT / hr', type: 'number', hidden: cat !== 'TECHNICIAN', hint: 'OT hours 1 to 5' },
+      { key: 'otOddWage', label: 'Odd OT / hr', type: 'number', hidden: cat !== 'TECHNICIAN', hint: 'OT hours after the first 5' },
+      { key: 'otRatePer5h', label: 'OT rate for 5 hrs', type: 'number', hidden: cat !== 'OJT' },
+      { key: 'accountNumber', label: 'Account #' },
+      {
+        key: 'inWorkPlanAttendees',
+        label: 'In work plan attendees',
+        type: 'checkbox',
+        hidden: cat !== 'ASSISTANT' && cat !== 'OJT',
+        hint: 'added to every new daily work plan',
+      },
+    ];
+  };
+
+  const current = open && open !== 'new' ? rows.find((r) => r.id === open.id) ?? open : null;
+  const record = current ? { ...current, otRatePer5h: current.category === 'OJT' ? ojtRatePer5h(current.otNormalWage) : null, nationality: current.nationality } : null;
 
   return (
     <div className="card">
-      {canAdd && (
-        <div className="bullet-input-row" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <select value={nationality} onChange={(e) => setNationality(e.target.value as any)}>
-            <option value="NATIONAL">National</option>
-            <option value="FOREIGN_WORKER">Foreign Worker</option>
-          </select>
-          {manpowerOptions.length > 0 ? (
-            <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
-              {manpowerOptions.map((m) => (
-                <option key={m.id} value={m.label}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className="meta" style={{ padding: '9px 0' }}>
-              Add a Manpower Type first, to pick a designation.
-            </span>
-          )}
-          <select value={category} onChange={(e) => setCategory(e.target.value as any)}>
-            <option value="">Category: —</option>
-            <option value="TECHNICIAN">Technician</option>
-            <option value="MSW">MSW</option>
-            <option value="OJT">OJT</option>
-            <option value="FOREIGN">Foreign Worker</option>
-            <option value="ASSISTANT">Assistant</option>
-          </select>
-          <select value={dietPreference} onChange={(e) => setDietPreference(e.target.value as any)}>
-            <option value="">Diet: not specified</option>
-            <option value="VEG">Veg</option>
-            <option value="NON_VEG">Non-Veg</option>
-          </select>
-          <input
-            type="number"
-            placeholder="Daily wage"
-            value={dailyWage}
-            onChange={(e) => setDailyWage(e.target.value)}
-            style={{ width: 100 }}
-          />
-          {category === 'TECHNICIAN' && (
-            <>
-              <input
-                type="number"
-                placeholder="Normal OT rate / hr"
-                value={otNormalWage}
-                onChange={(e) => setOtNormalWage(e.target.value)}
-                style={{ width: 130 }}
-              />
-              <input
-                type="number"
-                placeholder="Odd OT rate / hr"
-                value={otOddWage}
-                onChange={(e) => setOtOddWage(e.target.value)}
-                style={{ width: 120 }}
-              />
-            </>
-          )}
-          {category === 'OJT' && (
-            <input
-              type="number"
-              placeholder="OT rate for 5 hrs"
-              value={otNormalWage}
-              onChange={(e) => setOtNormalWage(e.target.value)}
-              title="OJT: one OT rate for 5 OT hours (pro-rata for other hours)"
-              style={{ width: 130 }}
-            />
-          )}
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={!designation}
-            onClick={async () => {
-              if (!name.trim() || !designation) return;
-              const isTech = category === 'TECHNICIAN';
-              const r = await api('/api/workers', 'POST', {
-                name: name.trim(),
-                nationality,
-                designation,
-                category: category || null,
-                dietPreference: dietPreference || null,
-                dailyWage: dailyWage === '' ? null : Number(dailyWage),
-                otNormalWage: isTech && otNormalWage !== '' ? Number(otNormalWage) : null,
-                otOddWage: isTech && otOddWage !== '' ? Number(otOddWage) : null,
-                ...(category === 'OJT' ? { otRatePer5h: otNormalWage === '' ? null : Number(otNormalWage) } : {}),
-              });
-              if (r) {
-                setName('');
-                setCategory('');
-                setDietPreference('');
-                setDailyWage('');
-                setOtNormalWage('');
-                setOtOddWage('');
-              }
-            }}
-          >
-            Add
-          </button>
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
         <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
           <label>Search</label>
-          <input
-            type="text"
-            placeholder="Search by name, designation, or national…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <input type="text" placeholder="Search by name, EID or designation…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <div className="field" style={{ maxWidth: 220, marginBottom: 0 }}>
           <label>Category</label>
@@ -1087,139 +1023,285 @@ function WorkerTab({
             <option value="NONE">Uncategorized only</option>
           </select>
         </div>
+        {canAdd && (
+          <button className="btn btn-primary" type="button" style={{ marginLeft: 'auto' }} disabled={manpowerOptions.length === 0} onClick={() => setOpen('new')}>
+            + Add worker
+          </button>
+        )}
       </div>
+      {canAdd && manpowerOptions.length === 0 && <p className="meta">Add a Manpower Type first, to pick a designation.</p>}
+      <p className="meta" style={{ marginTop: 0 }}>
+        Click a name to see or edit all of that worker&apos;s details.
+      </p>
       <div className="table-scroll">
-      <table className="plan-table">
-        <thead>
-          <tr>
-            <th>Sl. No.</th>
-            <th title="Employee ID. Generated for MSW, Foreign Workers, Assistants and OJTs (e.g. MSW-CAR-001); type it in for Technicians.">EID</th>
-            <th>Name</th>
-            <th>National</th>
-            <th>Designation</th>
-            <th>Category</th>
-            <th>Diet</th>
-            <th>Daily Wage</th>
-            <th title="Per hour, for OT hours 1 to 5">Normal OT / hr</th>
-            <th title="Per hour, for OT hours after the first 5">Odd OT / hr</th>
-            <th>Long Leave</th>
-            {PAY_FIELDS.map((f) => (
-              <th key={f.key}>{f.label}</th>
-            ))}
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {filteredRows.map((r, i) => (
-            <EditableRow key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
-              <td>{i + 1}</td>
-              <td>
-                <EditableText
-                  value={r.eid || ''}
-                  placeholder="—"
-                  width={105}
-                  onCommit={(v) => (v.trim() || null) !== (r.eid || null) && api(`/api/workers/${r.id}`, 'PATCH', { eid: v.trim() || null })}
-                />
-              </td>
-              <td>
-                <EditableText value={r.name} width={130} onCommit={(v) => v.trim() && api(`/api/workers/${r.id}`, 'PATCH', { name: v.trim() })} />
-              </td>
-              <td>
-                <select
-                  value={r.nationality}
-                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { nationality: e.target.value })}
-                  style={{ width: 105 }}
-                >
-                  <option value="NATIONAL">National</option>
-                  <option value="FOREIGN_WORKER">Foreign Worker</option>
-                </select>
-              </td>
-              <td>
-                <DesignationCell workerId={r.id} designation={r.designation} api={api} />
-              </td>
-              <td>
-                <select
-                  value={r.category || ''}
-                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { category: e.target.value || null })}
-                  style={{ width: 120 }}
-                >
-                  <option value="">—</option>
-                  <option value="TECHNICIAN">Technician</option>
-                  <option value="MSW">MSW</option>
-                  <option value="OJT">OJT</option>
-                  <option value="FOREIGN">Foreign</option>
-                  <option value="ASSISTANT">Assistant</option>
-                </select>
-              </td>
-              <td>
-                <select
-                  value={r.dietPreference ?? ''}
-                  onChange={(e) => api(`/api/workers/${r.id}`, 'PATCH', { dietPreference: e.target.value || null })}
-                  style={{ width: 105 }}
-                >
-                  <option value="">Not specified</option>
-                  <option value="VEG">Veg</option>
-                  <option value="NON_VEG">Non-Veg</option>
-                </select>
-              </td>
-              <td>
-                <EditableNumber value={r.dailyWage} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { dailyWage: v })} />
-              </td>
-              {r.category === 'OJT' ? (
-                <td colSpan={2} title="OJT: one OT rate for 5 OT hours (pro-rata for other hours)">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <EditableNumber
-                      value={ojtRatePer5h(r.otNormalWage)}
-                      onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { otRatePer5h: v })}
-                    />
-                    <span className="meta">per 5 h</span>
-                  </span>
-                </td>
-              ) : (
-                (['otNormalWage', 'otOddWage'] as const).map((field) => (
-                  <td key={field}>
-                    {r.category === 'TECHNICIAN' ? (
-                      <EditableNumber value={r[field]} onCommit={(v) => api(`/api/workers/${r.id}`, 'PATCH', { [field]: v })} />
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                ))
-              )}
-              <td>
-                <LongLeaveCell row={r} api={api} />
-              </td>
-              {PAY_FIELDS.map((f) => (
-                <td key={f.key}>
-                  <EditableText
-                    value={r[f.key] || ''}
-                    placeholder="—"
-                    width={f.width}
-                    onCommit={(v) => (v.trim() || null) !== (r[f.key] || null) && api(`/api/workers/${r.id}`, 'PATCH', { [f.key]: v.trim() || null })}
-                  />
-                </td>
-              ))}
-              <td>
-                <RowActions
-                  id={r.id}
-                  active={r.active}
-                  onToggle={() => api(`/api/workers/${r.id}`, 'PATCH', { active: !r.active })}
-                  onDelete={() => api(`/api/workers/${r.id}`, 'DELETE')}
-                />
-              </td>
-            </EditableRow>
-          ))}
-          {filteredRows.length === 0 && (
+        <table className="plan-table people-table">
+          <thead>
             <tr>
-              <td colSpan={15} style={{ color: 'var(--text-muted)' }}>
-                {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
-              </td>
+              <th>Sl. No.</th>
+              <th>EID</th>
+              <th>Name</th>
+              <th>Designation</th>
+              <th>Category</th>
+              <th>Mobile No.</th>
+              <th>Daily Wage</th>
+              <th>Long Leave</th>
+              <th></th>
             </tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {filteredRows.map((r, i) => (
+              <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5, color: r.onLongLeave ? '#b03434' : undefined }}>
+                <td>{i + 1}</td>
+                <td>{r.eid || '—'}</td>
+                <td>
+                  <button type="button" className="person-link" onClick={() => setOpen(r)}>
+                    {r.name}
+                  </button>
+                  {r.inWorkPlanAttendees && <div className="meta">Work plan attendee</div>}
+                </td>
+                <td>{r.designation}</td>
+                <td>{categoryLabel(r.category)}</td>
+                <td>{r.phone || '—'}</td>
+                <td>{r.dailyWage ?? '—'}</td>
+                <td>
+                  <LongLeaveCell row={r} api={api} />
+                </td>
+                <td>
+                  {canAdd && (
+                    <span style={{ display: 'flex', gap: 6 }}>
+                      <button className="icon-btn" type="button" title={r.active ? 'Deactivate' : 'Activate'} onClick={() => api(`/api/workers/${r.id}`, 'PATCH', { active: !r.active })}>
+                        {r.active ? '⏸' : '▶'}
+                      </button>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {filteredRows.length === 0 && (
+              <tr>
+                <td colSpan={9} style={{ color: 'var(--text-muted)' }}>
+                  {search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
+      {open && (
+        <PersonModal
+          key={open === 'new' ? 'new' : open.id}
+          kind="WORKER"
+          title={record ? record.name : 'Add worker'}
+          subtitle={record ? [record.eid, record.designation, categoryLabel(record.category)].filter(Boolean).join(' · ') : undefined}
+          record={record}
+          mainFields={fieldsFor}
+          canEdit={canAdd}
+          onClose={() => setOpen(null)}
+          extra={
+            record ? (
+              <div className="field" style={{ maxWidth: 320 }}>
+                <label>Long leave</label>
+                <RowEditContext.Provider value={{ editing: canAdd, toggle: () => {} }}>
+                  <LongLeaveCell row={record} api={api} />
+                </RowEditContext.Provider>
+              </div>
+            ) : null
+          }
+          footer={
+            record && canAdd ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  if (!confirm(`Delete ${record.name} from Master Data? Deactivate instead if they have worked on any roster.`)) return;
+                  if (await api(`/api/workers/${record.id}`, 'DELETE')) setOpen(null);
+                }}
+              >
+                Delete worker
+              </button>
+            ) : null
+          }
+          onSave={async (changed) => {
+            const body: Record<string, unknown> = { ...changed };
+            for (const k of ['dailyWage', 'otNormalWage', 'otOddWage', 'otRatePer5h']) if (k in body) body[k] = body[k] === null ? null : Number(body[k]);
+            if (!record) {
+              if (!body.nationality) body.nationality = 'NATIONAL';
+              const d = await sendJson('/api/workers', 'POST', body);
+              await reload();
+              return d.id as string;
+            }
+            await sendJson(`/api/workers/${record.id}`, 'PATCH', body);
+            await reload();
+            return record.id;
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+type ManagementRow = {
+  id: string;
+  name: string;
+  eid: string | null;
+  designation: string | null;
+  employmentType: string | null;
+  salaryPerDay: number | null;
+  active: boolean;
+  systemRole: string;
+  hasLogin: boolean;
+  photoAt: number | null;
+  phone: string | null;
+  [key: string]: any;
+};
+
+function ManagementTab() {
+  const [rows, setRows] = useState<ManagementRow[]>([]);
+  const [canEdit, setCanEdit] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState<ManagementRow | 'new' | null>(null);
+
+  const load = useCallback(async () => {
+    const d = await fetch('/api/management?all=1').then((r) => r.json());
+    setRows(Array.isArray(d?.rows) ? d.rows : []);
+    setCanEdit(!!d?.canEdit);
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const q = search.trim().toLowerCase();
+  const shown = rows.filter((r) => !q || r.name.toLowerCase().includes(q) || (r.eid || '').toLowerCase().includes(q) || (r.designation || '').toLowerCase().includes(q));
+  const current = open && open !== 'new' ? rows.find((r) => r.id === open.id) ?? open : null;
+
+  const fields: FieldDef[] = [
+    { key: 'name', label: 'Full Name', required: true },
+    { key: 'designation', label: 'Designation', placeholder: 'e.g. CE, OA(Admin)' },
+    { key: 'employmentType', label: 'Employment Type', options: EMPLOYMENT_TYPES },
+    { key: 'eid', label: 'EID' },
+    { key: 'salaryPerDay', label: 'Salary / Day', type: 'number' },
+  ];
+
+  return (
+    <div className="card">
+      <p className="meta" style={{ marginTop: 0 }}>
+        Management staff are listed on the work plan attendees, the SOD rotation and daily attendance. A login made on the Users page is only for
+        getting into the system; give someone here a login from the Users page.
+      </p>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+        <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
+          <label>Search</label>
+          <input type="text" placeholder="Search by name, EID or designation…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {canEdit && (
+          <button className="btn btn-primary" type="button" style={{ marginLeft: 'auto' }} onClick={() => setOpen('new')}>
+            + Add management staff
+          </button>
+        )}
+      </div>
+      <div className="table-scroll">
+        <table className="plan-table people-table">
+          <thead>
+            <tr>
+              <th>Sl. No.</th>
+              <th>EID</th>
+              <th>Name</th>
+              <th>Designation</th>
+              <th>Employment Type</th>
+              <th>Mobile No.</th>
+              <th>Login</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={r.id} style={{ opacity: r.active ? 1 : 0.5 }}>
+                <td>{i + 1}</td>
+                <td>{r.eid || '—'}</td>
+                <td>
+                  <button type="button" className="person-link" onClick={() => setOpen(r)}>
+                    {r.name}
+                  </button>
+                </td>
+                <td>{r.designation || '—'}</td>
+                <td>{r.employmentType || '—'}</td>
+                <td>{r.phone || '—'}</td>
+                <td>{r.hasLogin ? <span className="tag tag-published">Has login</span> : <span className="meta">No login</span>}</td>
+                <td>
+                  {canEdit && (
+                    <button
+                      className="icon-btn"
+                      type="button"
+                      title={r.active ? 'Deactivate' : 'Activate'}
+                      onClick={async () => {
+                        await sendJson(`/api/management/${r.id}`, 'PATCH', { active: !r.active }).catch((e) => alert(e.message));
+                        load();
+                      }}
+                    >
+                      {r.active ? '⏸' : '▶'}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {loaded && shown.length === 0 && (
+              <tr>
+                <td colSpan={8} style={{ color: 'var(--text-muted)' }}>
+                  {q ? 'Nobody matches that search.' : 'No management staff yet.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {open && (
+        <PersonModal
+          key={open === 'new' ? 'new' : open.id}
+          kind="USER"
+          title={current ? current.name : 'Add management staff'}
+          subtitle={current ? [current.eid, current.designation, current.hasLogin ? 'has a login' : 'no login'].filter(Boolean).join(' · ') : undefined}
+          record={current}
+          mainFields={fields}
+          canEdit={canEdit}
+          onClose={() => setOpen(null)}
+          footer={
+            current && canEdit ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  if (!confirm(`Take ${current.name} off the Management list? They leave the attendees, SOD rotation and daily attendance.${current.hasLogin ? ' Their login stays.' : ''}`)) return;
+                  try {
+                    await sendJson(`/api/management/${current.id}`, 'DELETE');
+                    setOpen(null);
+                    load();
+                  } catch (e) {
+                    alert(e instanceof Error ? e.message : 'Could not remove.');
+                  }
+                }}
+              >
+                Remove from Management
+              </button>
+            ) : null
+          }
+          onSave={async (changed) => {
+            const body: Record<string, unknown> = { ...changed };
+            if ('salaryPerDay' in body) body.salaryPerDay = body.salaryPerDay === null ? null : Number(body.salaryPerDay);
+            if (!current) {
+              const d = await sendJson('/api/management', 'POST', body);
+              await load();
+              return d.id as string;
+            }
+            await sendJson(`/api/management/${current.id}`, 'PATCH', body);
+            await load();
+            return current.id;
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1747,7 +1829,7 @@ function SodTab() {
     const [s, g, u] = await Promise.all([
       fetch('/api/sod-settings').then((r) => r.json()),
       fetch('/api/sod-groups').then((r) => r.json()),
-      fetch('/api/users').then((r) => r.json()),
+      fetch('/api/users?management=1').then((r) => r.json()),
     ]);
     setAnchorMonday(s?.anchorMonday ? s.anchorMonday.slice(0, 10) : '');
     setRotateEvery(s?.rotateEvery === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY');

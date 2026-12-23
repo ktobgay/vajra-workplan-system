@@ -1,20 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, Truck, Wrench } from 'lucide-react';
+import { ChevronDown, Truck } from 'lucide-react';
 
 type Row = {
   id: string;
   driverName: string;
   vehicle: string | null;
   numberPlate: string | null;
-  status: 'DEPLOYED' | 'MAINTENANCE' | 'IDLE';
+  status: 'DEPLOYED' | 'MAINTENANCE' | 'TOUR' | 'IDLE';
   remarks: string | null;
   sites: string[];
 };
 
-const LABEL: Record<Row['status'], string> = { DEPLOYED: 'Deployed', MAINTENANCE: 'Under maintenance', IDLE: 'Idle' };
-const ORDER: Row['status'][] = ['MAINTENANCE', 'IDLE', 'DEPLOYED'];
+const LABEL: Record<Row['status'], string> = { DEPLOYED: 'Deployed', MAINTENANCE: 'Under maintenance', TOUR: 'On tour', IDLE: 'Idle' };
+const ORDER: Row['status'][] = ['MAINTENANCE', 'TOUR', 'IDLE', 'DEPLOYED'];
+type Mark = 'MAINTENANCE' | 'TOUR' | null;
 
 /**
  * Mechanical's view of the day's vehicles: tick the ones under maintenance
@@ -41,13 +42,13 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
     load();
   }, [load, refreshKey]);
 
-  async function save(row: Row, maintenance: boolean, remarks: string | null) {
+  async function save(row: Row, status: Mark, remarks: string | null) {
     setBusy(row.id);
     setError('');
     const res = await fetch(`/api/work-distributions/${distId}/vehicles`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ driverVehicleId: row.id, maintenance, remarks }),
+      body: JSON.stringify({ driverVehicleId: row.id, status, remarks }),
     });
     const d = await res.json().catch(() => ({}));
     if (res.ok) setRows(d.vehicles);
@@ -68,6 +69,7 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
         <span className="vs-chips">
           <span className="vs-chip vs-DEPLOYED">{count('DEPLOYED')} deployed</span>
           <span className="vs-chip vs-MAINTENANCE">{count('MAINTENANCE')} under maintenance</span>
+          <span className="vs-chip vs-TOUR">{count('TOUR')} on tour</span>
           <span className="vs-chip vs-IDLE">{count('IDLE')} idle</span>
         </span>
         <ChevronDown size={18} className={`vs-caret${open ? ' open' : ''}`} aria-hidden="true" />
@@ -76,8 +78,8 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
       {open && (
         <div className="vs-body">
           <p className="meta" style={{ margin: '0 0 10px' }}>
-            Tick vehicles that are under maintenance. Vehicles not on any site and not under maintenance are listed as Idle. Both appear in their own
-            table in the Work Distribution export.
+            Mark vehicles that are under maintenance or on tour. Vehicles not on any site and not marked are listed as Idle. They all appear in their
+            own table in the Work Distribution export.
           </p>
           {error && <p style={{ color: '#b03434', margin: '0 0 8px' }}>{error}</p>}
           <div className="table-scroll">
@@ -87,7 +89,7 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
                   <th>Vehicle</th>
                   <th>Driver / Operator</th>
                   <th style={{ width: 150 }}>Status</th>
-                  <th style={{ width: 150 }}>Under maintenance</th>
+                  <th style={{ width: 190 }}>Mark as</th>
                   <th>Remarks</th>
                 </tr>
               </thead>
@@ -104,19 +106,25 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
                       {r.status === 'DEPLOYED' && r.sites.length > 0 && <div className="meta">{r.sites.join(', ')}</div>}
                     </td>
                     <td>
-                      <label className="vs-check">
-                        <input
-                          type="checkbox"
-                          checked={r.status === 'MAINTENANCE'}
-                          disabled={!editable || busy === r.id}
-                          onChange={(e) => save(r, e.target.checked, r.remarks)}
-                        />
-                        <Wrench size={14} aria-hidden="true" />
-                      </label>
+                      <select
+                        value={r.status === 'MAINTENANCE' || r.status === 'TOUR' ? r.status : ''}
+                        disabled={!editable || busy === r.id}
+                        onChange={(e) => save(r, (e.target.value || null) as Mark, r.remarks)}
+                        aria-label="Mark vehicle as"
+                      >
+                        <option value="">— Not marked —</option>
+                        <option value="MAINTENANCE">Under maintenance</option>
+                        <option value="TOUR">On tour</option>
+                      </select>
                     </td>
                     <td>
-                      {r.status === 'MAINTENANCE' ? (
-                        <RemarkBox value={r.remarks ?? ''} disabled={!editable || busy === r.id} onSave={(v) => save(r, true, v)} />
+                      {r.status === 'MAINTENANCE' || r.status === 'TOUR' ? (
+                        <RemarkBox
+                          value={r.remarks ?? ''}
+                          placeholder={r.status === 'TOUR' ? 'e.g. Phuentsholing, back Monday' : 'e.g. engine repair, back Friday'}
+                          disabled={!editable || busy === r.id}
+                          onSave={(v) => save(r, r.status as Mark, v)}
+                        />
                       ) : (
                         <span className="meta">—</span>
                       )}
@@ -132,7 +140,7 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
   );
 }
 
-function RemarkBox({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (v: string) => void }) {
+function RemarkBox({ value, placeholder, disabled, onSave }: { value: string; placeholder: string; disabled: boolean; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
@@ -141,11 +149,11 @@ function RemarkBox({ value, disabled, onSave }: { value: string; disabled: boole
       value={text}
       disabled={disabled}
       maxLength={300}
-      placeholder="e.g. engine repair, back Friday"
+      placeholder={placeholder}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => text.trim() !== value.trim() && onSave(text.trim())}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      aria-label="Maintenance remarks"
+      aria-label="Remarks"
     />
   );
 }

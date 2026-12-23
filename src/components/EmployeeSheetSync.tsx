@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import type { SyncChange, SyncField, SyncMatch, SyncReport } from '@/lib/employeeSheet';
+import { FIELD_LABEL, type SyncChange, type SyncMatch, type SyncReport } from '@/lib/employeeSheet';
 
-const FIELD_LABEL: Record<SyncField, string> = { bloodGroup: 'Blood group', cidNumber: 'CID / WP No.', tpn: 'TPN', phone: 'Mobile' };
 const changeKey = (m: SyncMatch, c: SyncChange) => `${m.person.kind}:${m.person.id}:${c.field}`;
 type Row = { m: SyncMatch; changes: SyncChange[] };
 

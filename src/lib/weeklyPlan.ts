@@ -11,6 +11,18 @@ export async function canManageWeeklyPlans(user: SessionUser): Promise<boolean> 
   return can(user, 'weeklyPlanManage', () => canOpenWorkPlanNormally(user));
 }
 
+/** Sections (not divisions or units) this user heads: the ones they can make their own weekly plans for. */
+export async function headedSectionIds(userId: string): Promise<string[]> {
+  const rows = await prisma.orgNode.findMany({ where: { type: 'SECTION', heads: { some: { userId } } }, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+/** May this user change the whole plan (items, send, delete)? The PC side for PC plans; the section's head for a section's plan. */
+export async function canEditPlan(user: SessionUser, plan: { ownerNodeId: string | null }): Promise<boolean> {
+  if (plan.ownerNodeId) return (await headedSectionIds(user.id)).includes(plan.ownerNodeId);
+  return canManageWeeklyPlans(user);
+}
+
 /** Node ids whose weekly items this user answers for as a section/unit head (Admin/Director too, if they head any). */
 export async function weeklyHeadNodeIds(userId: string): Promise<string[]> {
   return (await getHeadedNodesOnly(userId)).map((n) => n.id);

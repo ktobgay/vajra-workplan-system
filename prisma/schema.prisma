@@ -787,6 +787,8 @@ model WeeklyPlan {
   weekEnd         DateTime
   title           String?
   status          WorkPlanStatus @default(DRAFT) // PUBLISHED = sent to the sections
+  // null = the Project Coordinator's plan; else the section whose head made it.
+  ownerNodeId     String?
   createdByUserId String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
@@ -815,12 +817,13 @@ model WeeklyPlanItem {
   rate        Float?
 
   // The section/unit the PC gives the item to.
-  sectionId String?
-  section   OrgNode?  @relation("WeeklyItemSection", fields: [sectionId], references: [id])
-  startDate DateTime?
-  endDate   DateTime?
-  remarks   String? // PC's remarks
-  status    String    @default("NOT_STARTED") // NOT_STARTED | ONGOING | COMPLETED | CANCELLED
+  sectionId   String?
+  section     OrgNode?  @relation("WeeklyItemSection", fields: [sectionId], references: [id])
+  startDate   DateTime?
+  endDate     DateTime?
+  remarks     String? // PC's remarks
+  status      String    @default("NOT_STARTED") // NOT_STARTED | ONGOING | COMPLETED | CANCELLED
+  statusSetAt DateTime? // when the section first sent a status back; the planner sees the status only after that
 
   // Filled by the section head.
   cellId         String?

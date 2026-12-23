@@ -75,7 +75,14 @@ export async function buildItemData(
     if (data.projectId === undefined || data.projectId === null) data.projectId = t.projectId;
     else if (data.projectId !== t.projectId) return { error: 'That site is not under the chosen project.' };
   }
-  if (data.cellId && sectionIdForCell && !(await isSameOrBelow(data.cellId, sectionIdForCell))) {
+  // Items go to one of the sections; a section's own units are picked as the cell.
+  if (data.sectionId) {
+    const n = await prisma.orgNode.findUnique({ where: { id: data.sectionId }, select: { type: true } });
+    if (!n) return { error: 'That section is gone.' };
+    if (n.type !== 'SECTION') return { error: 'Pick one of the sections.' };
+  }
+  if (data.status !== undefined) data.statusSetAt = new Date();
+  if (data.cellId && sectionIdForCell && (data.cellId === sectionIdForCell || !(await isSameOrBelow(data.cellId, sectionIdForCell)))) {
     return { error: 'The cell must be a unit under the item’s section.' };
   }
   return { data };

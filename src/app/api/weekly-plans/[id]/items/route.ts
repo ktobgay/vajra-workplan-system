@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
-// The PC adds items to any plan. A section head can add their own items
-// (like "Shifting of battens") to a plan that was sent, for their section.
+// Whoever made the plan (the PC, or a section head for their section's plan)
+// adds items. Another section head can add their own items (like "Shifting
+// of battens") to a plan that was sent, for their section.
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -15,7 +16,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const body = await req.json().catch(() => ({}));
-  const manage = await canManageWeeklyPlans(user);
+  const manage = await canEditPlan(user, plan);
   if (!manage) {
     const mine = await weeklyHeadNodeIds(user.id);
     if (plan.status !== 'PUBLISHED' || mine.length === 0) return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can add items.' }, { status: 403 });

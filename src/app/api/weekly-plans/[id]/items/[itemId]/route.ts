@@ -2,14 +2,15 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 async function load(session: any, params: { id: string; itemId: string }) {
   const user = { id: session.user.id as string, systemRole: session.user.role as string };
-  const item = await prisma.weeklyPlanItem.findUnique({ where: { id: params.itemId }, include: { weeklyPlan: { select: { status: true } } } });
+  const item = await prisma.weeklyPlanItem.findUnique({ where: { id: params.itemId }, include: { weeklyPlan: { select: { status: true, ownerNodeId: true } } } });
   if (!item || item.weeklyPlanId !== params.id) return null;
-  const manage = await canManageWeeklyPlans(user);
+  // "manage" here = may change every field: whoever made the plan.
+  const manage = await canEditPlan(user, item.weeklyPlan);
   const mine = await weeklyHeadNodeIds(user.id);
   const headsSection = !!item.sectionId && mine.includes(item.sectionId);
   const headsCell = !!item.cellId && mine.includes(item.cellId);

@@ -13,6 +13,9 @@ type Plan = {
   weekEnd: string;
   title: string | null;
   status: 'DRAFT' | 'PUBLISHED';
+  ownerNodeId: string | null;
+  ownerName: string | null;
+  canEdit: boolean;
   itemCount: number;
   myItemCount: number;
   completed: number;
@@ -36,6 +39,8 @@ export default function WeeklyPlansPage() {
   const router = useRouter();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [canManage, setCanManage] = useState(false);
+  const [mySections, setMySections] = useState<{ id: string; name: string }[]>([]);
+  const [owner, setOwner] = useState(''); // '' = the PC's plan, else a section id
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
   const [weekStart, setWeekStart] = useState(nextMonday());
@@ -51,6 +56,9 @@ export default function WeeklyPlansPage() {
       .then((d) => {
         setPlans(Array.isArray(d?.plans) ? d.plans : []);
         setCanManage(!!d?.canManage);
+        const secs = Array.isArray(d?.mySections) ? d.mySections : [];
+        setMySections(secs);
+        if (!d?.canManage && secs[0]) setOwner(secs[0].id);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -61,7 +69,7 @@ export default function WeeklyPlansPage() {
     const res = await fetch('/api/weekly-plans', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ weekStart, weekEnd, title, carryFromId }),
+      body: JSON.stringify({ weekStart, weekEnd, title, carryFromId, ownerNodeId: owner || null }),
     });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
@@ -78,20 +86,40 @@ export default function WeeklyPlansPage() {
         <div>
           <h1>Weekly Plan</h1>
           <p className="meta" style={{ margin: '4px 0 0' }}>
-            The Project Coordinator plans the week&apos;s work items and sends them to the sections. Each section picks the unit, plans the
-            workers and reports progress back. Daily Work Plans pick their work items from here.
+            The Project Coordinator plans the week&apos;s work items and sends them to the sections. Section heads can also make their own
+            weekly plan, for their units or to send work to another section. Each section picks the unit, plans the workers and reports
+            progress back. Daily Work Plans pick their work items from here.
           </p>
         </div>
-        {canManage && (
+        {(canManage || mySections.length > 0) && (
           <button type="button" className="btn btn-primary" onClick={() => setShowNew((v) => !v)}>
             + New Weekly Plan
           </button>
         )}
       </div>
 
-      {showNew && canManage && (
+      {showNew && (canManage || mySections.length > 0) && (
         <div className="card">
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {(mySections.length > 1 || (canManage && mySections.length > 0)) && (
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Plan for</label>
+                <select
+                  value={owner}
+                  onChange={(e) => {
+                    setOwner(e.target.value);
+                    setCarryFromId('');
+                  }}
+                >
+                  {canManage && <option value="">Project Coordinator (all sections)</option>}
+                  {mySections.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="field" style={{ marginBottom: 0 }}>
               <label>First day</label>
               <DateField
@@ -110,12 +138,12 @@ export default function WeeklyPlansPage() {
               <label>Title (optional)</label>
               <input value={title} placeholder="e.g. Week 1, December" onChange={(e) => setTitle(e.target.value)} />
             </div>
-            {plans.length > 0 && (
+            {plans.some((p) => p.canEdit && (p.ownerNodeId || '') === owner) && (
               <div className="field" style={{ marginBottom: 0, flex: '1 1 260px' }}>
                 <label>Bring over unfinished items from</label>
                 <select value={carryFromId} onChange={(e) => setCarryFromId(e.target.value)}>
                   <option value="">— Start empty —</option>
-                  {plans.map((p) => (
+                  {plans.filter((p) => p.canEdit && (p.ownerNodeId || '') === owner).map((p) => (
                     <option key={p.id} value={p.id}>
                       {formatDay(p.weekStart)} – {formatDay(p.weekEnd)}
                       {p.title ? ` · ${p.title}` : ''}
@@ -134,7 +162,7 @@ export default function WeeklyPlansPage() {
 
       {loading && <p>Loading…</p>}
       {!loading && plans.length === 0 && (
-        <div className="card">{canManage ? 'No weekly plans yet. Click "New Weekly Plan" to plan a week.' : 'No weekly plans have been sent to the sections yet.'}</div>
+        <div className="card">{canManage || mySections.length > 0 ? 'No weekly plans yet. Click "New Weekly Plan" to plan a week.' : 'No weekly plans have been sent to the sections yet.'}</div>
       )}
 
       {plans.map((p) => (
@@ -145,9 +173,12 @@ export default function WeeklyPlansPage() {
                 {formatDay(p.weekStart)} – {formatDay(p.weekEnd)}
               </strong>
               {p.title ? ` · ${p.title}` : ''}
+              <span className="meta" style={{ marginLeft: 8 }}>
+                {p.ownerName ? `by ${p.ownerName}` : 'by the Project Coordinator'}
+              </span>
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
                 {p.itemCount} work item{p.itemCount === 1 ? '' : 's'} · {p.completed} completed
-                {!canManage ? ` · ${p.myItemCount} for your sections` : ''}
+                {!canManage && !p.canEdit ? ` · ${p.myItemCount} for your sections` : ''}
               </div>
             </div>
             <span className={`tag ${p.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{p.status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>

@@ -2,37 +2,51 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, parseDay, weeklyHeadNodeIds } from '@/lib/weeklyPlan';
+import { canManageWeeklyPlans, headedSectionIds, parseDay, weeklyHeadNodeIds } from '@/lib/weeklyPlan';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
 }
 
-// Managers (Project Coordinator side) see every plan, drafts too; everyone
-// else sees the plans that were sent to the sections.
+// Managers (Project Coordinator side) see every plan, the sections' plans
+// too. A section head sees their own section's plans (drafts too) and the
+// sent plans that give work to their sections.
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const user = sessionUser(session);
   const manage = await canManageWeeklyPlans(user);
-  const myNodeIds = manage ? [] : await weeklyHeadNodeIds(user.id);
+  const myNodeIds = await weeklyHeadNodeIds(user.id);
+  const mySections = await headedSectionIds(user.id);
 
   const plans = await prisma.weeklyPlan.findMany({
-    where: manage ? {} : { status: 'PUBLISHED' },
+    where: manage ? {} : { OR: [{ status: 'PUBLISHED' }, { ownerNodeId: { in: mySections } }] },
     orderBy: { weekStart: 'desc' },
     include: { items: { select: { status: true, sectionId: true, cellId: true } } },
   });
-  return NextResponse.json({
-    canManage: manage,
-    plans: plans.map(({ items, ...p }) => {
-      const mine = manage ? items : items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
+  const nodes = await prisma.orgNode.findMany({ where: { type: 'SECTION' }, orderBy: { order: 'asc' }, select: { id: true, name: true } });
+  const nameOf = (id: string | null) => (id ? nodes.find((n) => n.id === id)?.name ?? 'A section' : null);
+
+  const rows = plans
+    .map(({ items, ...p }) => {
+      const mine = items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
+      const own = !!p.ownerNodeId && mySections.includes(p.ownerNodeId);
       return {
         ...p,
+        ownerName: nameOf(p.ownerNodeId),
+        canEdit: own || (!p.ownerNodeId && manage),
         itemCount: items.length,
         myItemCount: mine.length,
         completed: items.filter((i) => i.status === 'COMPLETED').length,
       };
-    }),
+    })
+    // Someone else's section plan only shows for a head it gives work to.
+    .filter((p) => manage || p.canEdit || !p.ownerNodeId || p.myItemCount > 0);
+
+  return NextResponse.json({
+    canManage: manage,
+    mySections: nodes.filter((n) => mySections.includes(n.id)),
+    plans: rows,
   });
 }
 
@@ -40,10 +54,16 @@ export async function POST(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const user = sessionUser(session);
-  if (!(await canManageWeeklyPlans(user))) {
-    return NextResponse.json({ error: 'Only Admin, Director, or the Project Coordinator / Project Engineer heads can make a weekly plan.' }, { status: 403 });
-  }
   const body = await req.json().catch(() => ({}));
+
+  // ownerNodeId = a section the user heads (a section's own plan); none = the PC's plan.
+  const ownerNodeId: string | null = typeof body.ownerNodeId === 'string' && body.ownerNodeId ? body.ownerNodeId : null;
+  if (ownerNodeId) {
+    if (!(await headedSectionIds(user.id)).includes(ownerNodeId)) return NextResponse.json({ error: 'You can only plan for a section you head.' }, { status: 403 });
+  } else if (!(await canManageWeeklyPlans(user))) {
+    return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can make a weekly plan.' }, { status: 403 });
+  }
+
   const weekStart = parseDay(body.weekStart);
   if (!weekStart) return NextResponse.json({ error: 'Pick the first day of the week.' }, { status: 400 });
   const weekEnd = parseDay(body.weekEnd) ?? new Date(weekStart.getTime() + 6 * 86400000);
@@ -53,17 +73,22 @@ export async function POST(req: Request) {
     data: {
       weekStart,
       weekEnd,
+      ownerNodeId,
       title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : null,
       createdByUserId: user.id,
     },
   });
 
-  // Optionally bring over last plan's unfinished items (not completed or cancelled).
+  // Optionally bring over unfinished items (not completed or cancelled) from an earlier plan of the same planner.
   if (typeof body.carryFromId === 'string' && body.carryFromId) {
-    const from = await prisma.weeklyPlanItem.findMany({
-      where: { weeklyPlanId: body.carryFromId, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
-      orderBy: { order: 'asc' },
-    });
+    const source = await prisma.weeklyPlan.findUnique({ where: { id: body.carryFromId }, select: { ownerNodeId: true } });
+    const from =
+      source && source.ownerNodeId === ownerNodeId
+        ? await prisma.weeklyPlanItem.findMany({
+            where: { weeklyPlanId: body.carryFromId, status: { notIn: ['COMPLETED', 'CANCELLED'] } },
+            orderBy: { order: 'asc' },
+          })
+        : [];
     for (const [i, it] of from.entries()) {
       await prisma.weeklyPlanItem.create({
         data: {
@@ -84,6 +109,7 @@ export async function POST(req: Request) {
           endDate: it.endDate,
           remarks: it.remarks,
           status: it.status,
+          statusSetAt: it.statusSetAt,
           sectionRemarks: it.sectionRemarks,
           addedBySection: it.addedBySection,
           createdByUserId: it.createdByUserId,

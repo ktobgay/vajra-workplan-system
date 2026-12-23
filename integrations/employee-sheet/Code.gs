@@ -1,5 +1,5 @@
 /**
- * Lets Vajra BuildFlow read a few columns of the "Employees" sheet.
+ * Lets Vajra BuildFlow read the employee columns of the "Employees" sheet.
  * Read-only: it never changes the sheet. Setup steps are in README.md.
  */
 var SHEET_ID = 'PASTE_SHEET_ID_HERE'; // the long code in the sheet's web address
@@ -17,6 +17,25 @@ var COLUMNS = {
   bloodGroup: 'Blood Group',
   mobile: 'Mobile No.',
 };
+
+// Sent too when the sheet has the column; a missing one is simply left out.
+var OPTIONAL_COLUMNS = {
+  maritalStatus: 'Marital Status',
+  joiningDate: 'Date of Joining',
+  gender: 'Gender',
+  dateOfBirth: 'Date of Birth',
+  educationLevel: 'Education Level',
+  personalEmail: 'Personal Email',
+  village: 'Village',
+  gewog: 'Gewog',
+  dzongkhag: 'Dzongkhag',
+  houseNumber: 'House Number',
+  thramNumber: 'Thram Number',
+  emergencyName: 'Emergency Contact Name',
+  emergencyRelation: 'Relation',
+  emergencyPhone: 'Emergency Phone No.',
+};
+var DATE_KEYS = ['joiningDate', 'dateOfBirth'];
 
 /** Run this once. It makes the secret key and shows it in the Execution log. */
 function setup() {
@@ -44,20 +63,32 @@ function doPost(e) {
 function readEmployees_() {
   var tab = SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB);
   if (!tab) throw new Error('There is no tab called "' + TAB + '"');
-  var rows = tab.getDataRange().getDisplayValues();
+  var range = tab.getDataRange();
+  var rows = range.getDisplayValues();
+  var raw = range.getValues(); // real dates, so day and month can't be mixed up
+  var tz = Session.getScriptTimeZone();
   var headings = rows.shift().map(function (h) { return h.trim().toLowerCase(); });
+  raw.shift();
   var at = {};
   Object.keys(COLUMNS).forEach(function (k) {
     at[k] = headings.indexOf(COLUMNS[k].toLowerCase());
     if (at[k] < 0) throw new Error('There is no column called "' + COLUMNS[k] + '"');
   });
-  return rows
-    .filter(function (r) { return r[at.name].trim(); })
-    .map(function (r) {
-      var out = {};
-      Object.keys(at).forEach(function (k) { out[k] = r[at[k]].trim(); });
-      return out;
+  Object.keys(OPTIONAL_COLUMNS).forEach(function (k) {
+    var i = headings.indexOf(OPTIONAL_COLUMNS[k].toLowerCase());
+    if (i >= 0) at[k] = i;
+  });
+  var out = [];
+  rows.forEach(function (r, n) {
+    if (!r[at.name].trim()) return;
+    var row = {};
+    Object.keys(at).forEach(function (k) {
+      var v = raw[n][at[k]];
+      row[k] = DATE_KEYS.indexOf(k) >= 0 && v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : r[at[k]].trim();
     });
+    out.push(row);
+  });
+  return out;
 }
 
 function json_(data) {

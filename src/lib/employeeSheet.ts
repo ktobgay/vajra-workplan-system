@@ -3,6 +3,8 @@
  * Pure — the sheet is fetched and changes are saved in /api/employee-sync.
  * The sheet is only ever read; nothing is written back to it.
  */
+import { EMPLOYMENT_TYPES, GENDERS, MARITAL_STATUSES } from '@/lib/personProfileFields';
+
 export const SHEET_SITE = 'vcsc2'; // the people in the sheet are this site's
 
 export type SheetEmployee = {
@@ -15,9 +17,44 @@ export type SheetEmployee = {
   tpn: string;
   bloodGroup: string;
   mobile: string;
+  // Personal details; blank when the sheet (or an older Apps Script) doesn't send them.
+  maritalStatus: string;
+  joiningDate: string;
+  gender: string;
+  dateOfBirth: string;
+  educationLevel: string;
+  personalEmail: string;
+  village: string;
+  gewog: string;
+  dzongkhag: string;
+  houseNumber: string;
+  thramNumber: string;
+  emergencyName: string;
+  emergencyRelation: string;
+  emergencyPhone: string;
 };
-export type SyncField = 'bloodGroup' | 'cidNumber' | 'tpn' | 'phone';
+export type SyncField =
+  | 'bloodGroup'
+  | 'cidNumber'
+  | 'tpn'
+  | 'phone'
+  | 'employmentType'
+  | 'maritalStatus'
+  | 'joiningDate'
+  | 'gender'
+  | 'dateOfBirth'
+  | 'educationLevel'
+  | 'personalEmail'
+  | 'village'
+  | 'gewog'
+  | 'dzongkhag'
+  | 'houseNumber'
+  | 'thramNumber'
+  | 'emergencyName'
+  | 'emergencyRelation'
+  | 'emergencyContact';
 export type SyncKind = 'USER' | 'WORKER' | 'DRIVER';
+/** Dates as 'YYYY-MM-DD'. */
 export type SystemPerson = {
   kind: SyncKind;
   id: string;
@@ -25,10 +62,29 @@ export type SystemPerson = {
   eid: string | null;
   detail: string;
   active: boolean;
-  bloodGroup: string | null;
-  cidNumber: string | null;
-  tpn: string | null;
-  phone: string | null;
+} & { [F in SyncField]?: string | null };
+
+export const DATE_FIELDS: SyncField[] = ['joiningDate', 'dateOfBirth'];
+export const FIELD_LABEL: Record<SyncField, string> = {
+  bloodGroup: 'Blood group',
+  cidNumber: 'CID / WP No.',
+  tpn: 'TPN',
+  phone: 'Mobile',
+  employmentType: 'Employment type',
+  maritalStatus: 'Marital status',
+  joiningDate: 'Date of joining',
+  gender: 'Gender',
+  dateOfBirth: 'Date of birth',
+  educationLevel: 'Education',
+  personalEmail: 'Personal email',
+  village: 'Village',
+  gewog: 'Gewog',
+  dzongkhag: 'Dzongkhag',
+  houseNumber: 'House no.',
+  thramNumber: 'Thram no.',
+  emergencyName: 'Emergency contact',
+  emergencyRelation: 'Relation',
+  emergencyContact: 'Emergency phone',
 };
 /** `from` null = blank in the system. `warning` = look twice before accepting. */
 export type SyncChange = { field: SyncField; from: string | null; to: string; warning?: string };
@@ -50,12 +106,59 @@ export type SyncReport = {
   sheetProblems: Brief[];
 };
 
-/** Office users' CID and TPN aren't kept in this system. */
+const PERSONAL: SyncField[] = [
+  'maritalStatus',
+  'joiningDate',
+  'gender',
+  'dateOfBirth',
+  'educationLevel',
+  'personalEmail',
+  'village',
+  'gewog',
+  'dzongkhag',
+  'houseNumber',
+  'thramNumber',
+  'emergencyName',
+  'emergencyRelation',
+  'emergencyContact',
+];
+/** Workers' category is their manpower category, so the sheet's employment type isn't taken for them. */
 export const FIELDS_FOR: Record<SyncKind, SyncField[]> = {
-  USER: ['bloodGroup', 'phone'],
-  WORKER: ['bloodGroup', 'cidNumber', 'tpn', 'phone'],
-  DRIVER: ['bloodGroup', 'cidNumber', 'tpn', 'phone'],
+  USER: ['bloodGroup', 'cidNumber', 'tpn', 'phone', 'employmentType', ...PERSONAL],
+  WORKER: ['bloodGroup', 'cidNumber', 'tpn', 'phone', ...PERSONAL],
+  DRIVER: ['bloodGroup', 'cidNumber', 'tpn', 'phone', 'employmentType', ...PERSONAL],
 };
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const realDate = (y: number, m: number, d: number) => {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return y > 1900 && y < 2100 && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d
+    ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    : '';
+};
+/**
+ * A sheet date as 'YYYY-MM-DD'. Takes 2024-05-12, 12/05/2024 (day first, as
+ * written in Bhutan), 12-May-2024 and May 12, 2024. '' if it isn't a date.
+ */
+export function sheetDate(raw: string): string {
+  const s = raw.trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return realDate(+m[1], +m[2], +m[3]);
+  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    // Day first, unless the first number can only be a month.
+    return b > 12 && a <= 12 ? realDate(+m[3], a, b) : realDate(+m[3], b, a);
+  }
+  m = /^(\d{1,2})[\s/-]+([A-Za-z]{3,})[\s/,-]+(\d{4})$/.exec(s);
+  if (m && MONTHS.includes(m[2].slice(0, 3).toLowerCase())) return realDate(+m[3], MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[1]);
+  m = /^([A-Za-z]{3,})\s+(\d{1,2}),?\s+(\d{4})$/.exec(s);
+  if (m && MONTHS.includes(m[1].slice(0, 3).toLowerCase())) return realDate(+m[3], MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2]);
+  return '';
+}
+/** A value matched to one of the app's own choices (any case); else the value as written. */
+const choice = (s: string, options: string[], aliases: Record<string, string> = {}) =>
+  options.find((o) => o.toLowerCase() === s.toLowerCase()) ?? aliases[s.toLowerCase()] ?? s;
 
 export const tidy = (v: unknown) => {
   const s = String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -73,8 +176,14 @@ export function cleanValue(field: SyncField, raw: unknown): string {
     return /^(A|B|AB|O)[+-]$/.test(b) ? b : '';
   }
   if (field === 'tpn') return s.toUpperCase().replace(/\s/g, '').slice(0, 40);
-  if (field === 'phone') return s.replace(/\D/g, '').length >= 6 ? s.slice(0, 40) : '';
-  return s.slice(0, 40);
+  if (field === 'phone' || field === 'emergencyContact') return s.replace(/\D/g, '').length >= 6 ? s.slice(0, 40) : '';
+  if (field === 'cidNumber') return s.slice(0, 40);
+  if (DATE_FIELDS.includes(field)) return sheetDate(s);
+  if (field === 'personalEmail') return /^\S+@\S+\.\S+$/.test(s) ? s.slice(0, 200) : '';
+  if (field === 'gender') return choice(s, GENDERS, { m: 'Male', f: 'Female' });
+  if (field === 'maritalStatus') return choice(s, MARITAL_STATUSES, { unmarried: 'Single' });
+  if (field === 'employmentType') return choice(s, EMPLOYMENT_TYPES);
+  return s.slice(0, 200);
 }
 
 function editDistance(a: string, b: string): number {
@@ -162,7 +271,27 @@ export function compareSheet(sheet: SheetEmployee[], people: SystemPerson[]): Sy
   const matches: SyncMatch[] = [];
   for (const { e, p, by } of pairs) {
     if (!p.active) continue;
-    const inSheet: Record<SyncField, string> = { bloodGroup: e.bloodGroup, cidNumber: e.cid, tpn: e.tpn, phone: e.mobile };
+    const inSheet: Record<SyncField, string> = {
+      bloodGroup: e.bloodGroup,
+      cidNumber: e.cid,
+      tpn: e.tpn,
+      phone: e.mobile,
+      employmentType: e.type,
+      maritalStatus: e.maritalStatus,
+      joiningDate: e.joiningDate,
+      gender: e.gender,
+      dateOfBirth: e.dateOfBirth,
+      educationLevel: e.educationLevel,
+      personalEmail: e.personalEmail,
+      village: e.village,
+      gewog: e.gewog,
+      dzongkhag: e.dzongkhag,
+      houseNumber: e.houseNumber,
+      thramNumber: e.thramNumber,
+      emergencyName: e.emergencyName,
+      emergencyRelation: e.emergencyRelation,
+      emergencyContact: e.emergencyPhone,
+    };
     const changes: SyncChange[] = [];
     for (const field of FIELDS_FOR[p.kind]) {
       const to = cleanValue(field, inSheet[field]);
@@ -172,6 +301,12 @@ export function compareSheet(sheet: SheetEmployee[], people: SystemPerson[]): Sy
       if (field === 'cidNumber' && /^\d+$/.test(to) && to.length < 11) warning = `only ${to.length} digits`;
       if (field === 'cidNumber' && from && by !== 'cid') warning = 'the CIDs differ, so this may be another person';
       if (field === 'tpn' && (rowsByTpn.get(to)?.length ?? 0) > 1) warning = 'used for more than one person in the sheet';
+      if (field === 'joiningDate' && from) warning = 'changes leave balances';
+      // 03/04/2020 could be 3 April or 4 March; day-first was assumed.
+      if (DATE_FIELDS.includes(field) && /^(\d{1,2})[/.-](\d{1,2})[/.-]\d{4}$/.test(tidy(inSheet[field]))) {
+        const [a, b] = tidy(inSheet[field]).split(/[/.-]/).map(Number);
+        if (a <= 12 && b <= 12 && a !== b) warning = 'check the day and month aren’t swapped';
+      }
       changes.push({ field, from, to, ...(warning ? { warning } : {}) });
     }
     if (changes.length === 0) continue;

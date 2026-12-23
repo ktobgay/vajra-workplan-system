@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { cleanValue, compareSheet, FIELDS_FOR, SHEET_SITE, tidy, type SheetEmployee, type SyncField, type SyncKind, type SystemPerson } from '@/lib/employeeSheet';
+import { cleanValue, compareSheet, DATE_FIELDS, FIELDS_FOR, SHEET_SITE, tidy, type SheetEmployee, type SyncField, type SyncKind, type SystemPerson } from '@/lib/employeeSheet';
 import { currentSite, prisma } from '@/lib/prisma';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
 
@@ -52,7 +52,26 @@ async function readSheet(): Promise<SheetEmployee[] | string> {
     tpn: s(e?.tpn),
     bloodGroup: s(e?.bloodGroup),
     mobile: s(e?.mobile),
+    maritalStatus: s(e?.maritalStatus),
+    joiningDate: s(e?.joiningDate),
+    gender: s(e?.gender),
+    dateOfBirth: s(e?.dateOfBirth),
+    educationLevel: s(e?.educationLevel),
+    personalEmail: s(e?.personalEmail),
+    village: s(e?.village),
+    gewog: s(e?.gewog),
+    dzongkhag: s(e?.dzongkhag),
+    houseNumber: s(e?.houseNumber),
+    thramNumber: s(e?.thramNumber),
+    emergencyName: s(e?.emergencyName),
+    emergencyRelation: s(e?.emergencyRelation),
+    emergencyPhone: s(e?.emergencyPhone),
   }));
+}
+
+/** A stored value as the sheet sync compares it (dates as 'YYYY-MM-DD'). */
+function shown(v: unknown): string {
+  return v instanceof Date ? v.toISOString().slice(0, 10) : tidy(v);
 }
 
 /** What the sheet would change. Saves nothing. */
@@ -62,16 +81,19 @@ export async function GET() {
   const sheet = await readSheet();
   if (typeof sheet === 'string') return fail(sheet, 502);
 
-  const common = { id: true, eid: true, active: true, bloodGroup: true, phone: true } as const;
+  const fieldsOf = (kind: SyncKind) => Object.fromEntries(FIELDS_FOR[kind].map((f) => [f, true])) as Record<string, true>;
+  const base = { id: true, eid: true, active: true } as const;
   const [users, workers, drivers] = await Promise.all([
-    prisma.user.findMany({ where: { isManagement: true }, orderBy: { name: 'asc' }, select: { ...common, name: true, designation: true } }),
-    prisma.worker.findMany({ orderBy: { name: 'asc' }, select: { ...common, name: true, designation: true, cidNumber: true, tpn: true } }),
-    prisma.driverVehicle.findMany({ orderBy: { driverName: 'asc' }, select: { ...common, driverName: true, vehicle: true, cidNumber: true, tpn: true } }),
+    prisma.user.findMany({ where: { isManagement: true }, orderBy: { name: 'asc' }, select: { ...base, ...fieldsOf('USER'), name: true, designation: true } }),
+    prisma.worker.findMany({ orderBy: { name: 'asc' }, select: { ...base, ...fieldsOf('WORKER'), name: true, designation: true } }),
+    prisma.driverVehicle.findMany({ orderBy: { driverName: 'asc' }, select: { ...base, ...fieldsOf('DRIVER'), driverName: true, vehicle: true } }),
   ]);
+  // Every synced field as text, dates as 'YYYY-MM-DD'.
+  const asText = (kind: SyncKind, r: Record<string, unknown>) => Object.fromEntries(FIELDS_FOR[kind].map((f) => [f, shown(r[f]) || null]));
   const people: SystemPerson[] = [
-    ...users.map(({ designation, ...u }) => ({ ...u, kind: 'USER' as const, detail: designation || 'Staff', cidNumber: null, tpn: null })),
-    ...workers.map(({ designation, ...w }) => ({ ...w, kind: 'WORKER' as const, detail: designation })),
-    ...drivers.map(({ driverName, vehicle, ...d }) => ({ ...d, kind: 'DRIVER' as const, name: driverName, detail: vehicle || 'Driver' })),
+    ...users.map((u: any) => ({ kind: 'USER' as const, id: u.id, eid: u.eid, active: u.active, name: u.name, detail: u.designation || 'Staff', ...asText('USER', u) })),
+    ...workers.map((w: any) => ({ kind: 'WORKER' as const, id: w.id, eid: w.eid, active: w.active, name: w.name, detail: w.designation, ...asText('WORKER', w) })),
+    ...drivers.map((d: any) => ({ kind: 'DRIVER' as const, id: d.id, eid: d.eid, active: d.active, name: d.driverName, detail: d.vehicle || 'Driver', ...asText('DRIVER', d) })),
   ];
   return NextResponse.json(compareSheet(sheet, people));
 }
@@ -93,11 +115,11 @@ export async function POST(req: NextRequest) {
     const to = FIELDS_FOR[c?.kind as SyncKind]?.includes(field) ? cleanValue(field, c.to) : '';
     const table = (c?.kind === 'USER' ? prisma.user : c?.kind === 'WORKER' ? prisma.worker : prisma.driverVehicle) as any;
     const now = to && typeof c.id === 'string' ? await table.findUnique({ where: { id: c.id }, select: { [field]: true } }) : null;
-    if (!now || (tidy(now[field]) || null) !== (c.from || null)) {
+    if (!now || (shown(now[field]) || null) !== (c.from || null)) {
       skipped++;
       continue;
     }
-    await table.update({ where: { id: c.id }, data: { [field]: to } });
+    await table.update({ where: { id: c.id }, data: { [field]: DATE_FIELDS.includes(field) ? new Date(`${to}T00:00:00.000Z`) : to } });
     saved++;
   }
   return NextResponse.json({ saved, skipped });

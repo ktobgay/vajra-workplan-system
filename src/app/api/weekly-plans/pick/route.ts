@@ -35,6 +35,7 @@ export async function GET(req: Request) {
       startDate: true,
       endDate: true,
       topicId: true,
+      projectId: true,
       workName: true,
       project: { select: { name: true } },
       topic: { select: { name: true } },

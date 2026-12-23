@@ -24,6 +24,7 @@ type WeeklyPick = {
   unit: string | null;
   plannedWorkers: number | null;
   topicId: string | null;
+  projectId: string | null;
   workName: string | null;
   project: { name: string } | null;
   topic: { name: string } | null;
@@ -292,11 +293,14 @@ function WorkItemsEditor({
   topicId,
   items,
   onChange,
+  onPickSite,
 }: {
   orgNodeId: string;
   topicId?: string;
   items: EntryItemInput[];
   onChange: (items: EntryItemInput[]) => void;
+  /** Called with the weekly item's project / topic, so the entry's Project & Topic fill in. */
+  onPickSite?: (projectId: string | null, topicId: string | null) => void;
 }) {
   const options = useManpowerOptions(orgNodeId);
   const weeklyPicks = useWeeklyPicks(orgNodeId);
@@ -341,7 +345,9 @@ function WorkItemsEditor({
             value=""
             onChange={(e) => {
               const p = weeklyPicks.find((x) => x.id === e.target.value);
-              if (p) onChange([...items, { text: p.description, manpowerLines: [], weeklyItemId: p.id }]);
+              if (!p) return;
+              onChange([...items, { text: p.description, manpowerLines: [], weeklyItemId: p.id }]);
+              if (!topicId && (p.projectId || p.topicId)) onPickSite?.(p.projectId ?? null, p.topicId ?? null);
             }}
           >
             <option value="">+ Pick from Weekly Plan ({freePicks.length})…</option>
@@ -1532,7 +1538,16 @@ function EntryEditForm({
       {isAgenda2 ? (
         <div className="field">
           <label>Discussion (work items)</label>
-          <WorkItemsEditor orgNodeId={orgNodeId || entry.orgNode!.id} topicId={topicId} items={items} onChange={setItems} />
+          <WorkItemsEditor
+            orgNodeId={orgNodeId || entry.orgNode!.id}
+            topicId={topicId}
+            items={items}
+            onChange={setItems}
+            onPickSite={(pid, tid) => {
+              if (pid) setProjectId(pid);
+              if (tid) setTopicId(tid);
+            }}
+          />
         </div>
       ) : (
         <>
@@ -2042,7 +2057,18 @@ function WorkDistributionForm({
       )}
       <div className="field">
         <label>Discussion (work items)</label>
-        {nodeId && <WorkItemsEditor orgNodeId={nodeId} topicId={topicId} items={items} onChange={setItems} />}
+        {nodeId && (
+          <WorkItemsEditor
+            orgNodeId={nodeId}
+            topicId={topicId}
+            items={items}
+            onChange={setItems}
+            onPickSite={(pid, tid) => {
+              if (pid) setProjectId(pid);
+              if (tid) setTopicId(tid);
+            }}
+          />
+        )}
       </div>
       <StagedRequisitionPicker
         excludeOrgNodeId={nodeId}

@@ -99,26 +99,56 @@ function readEmployees_() {
 /** One half photo, as base64. Only files named in the Photo File ID column are sent. */
 function readPhoto_(id) {
   var tab = SpreadsheetApp.openById(SHEET_ID).getSheetByName(TAB);
-  var rows = tab.getDataRange().getDisplayValues();
-  var col = rows[0].map(function (h) { return h.trim().toLowerCase(); }).indexOf(PHOTO_COLUMN.toLowerCase());
-  var listed = col >= 0 && rows.slice(1).some(function (r) { return r[col].trim() === id; });
+  var last = tab.getLastRow();
+  var headings = tab.getRange(1, 1, 1, tab.getLastColumn()).getDisplayValues()[0].map(function (h) { return h.trim().toLowerCase(); });
+  var col = headings.indexOf(PHOTO_COLUMN.toLowerCase());
+  var listed = col >= 0 && last > 1 && tab.getRange(2, col + 1, last - 1, 1).getDisplayValues().some(function (r) { return r[0].trim() === id; });
   if (!listed) return { error: 'that photo is not in the sheet' };
 
+  var MAX = 3 * 1024 * 1024;
+  var auth = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true };
+  var ok = function (blob) {
+    return blob && /^image\/(jpeg|png|webp)$/.test(blob.getContentType()) && blob.getBytes().length > 0 && blob.getBytes().length <= MAX;
+  };
+  var tryFetch = function (url) {
+    try {
+      var res = UrlFetchApp.fetch(url, auth);
+      return res.getResponseCode() === 200 ? res.getBlob() : null;
+    } catch (err) {
+      return null;
+    }
+  };
+  var file;
+  try {
+    file = DriveApp.getFileById(id);
+  } catch (err) {
+    return { error: 'the photo file can’t be opened (deleted, or not shared with the script’s account)' };
+  }
+  // 1. Drive's own preview, shrunk (also turns iPhone HEIC photos into JPG).
   var blob = null;
   try {
-    // Drive's own preview, shrunk; it also turns iPhone HEIC photos into JPG.
-    var auth = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
     var meta = JSON.parse(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=thumbnailLink&supportsAllDrives=true', auth).getContentText());
-    if (meta.thumbnailLink) blob = UrlFetchApp.fetch(meta.thumbnailLink.replace(/=s\d+$/, '=s' + PHOTO_SIZE), auth).getBlob();
+    if (meta.thumbnailLink) blob = tryFetch(meta.thumbnailLink.replace(/=s\d+$/, '=s' + PHOTO_SIZE));
   } catch (err) {
     blob = null;
   }
-  if (!blob) blob = DriveApp.getFileById(id).getBlob();
-  var mime = blob.getContentType();
-  if (!/^image\/(jpeg|png|webp)$/.test(mime)) return { error: 'a photo is not JPG, PNG or WebP' };
-  var bytes = blob.getBytes();
-  if (bytes.length > 3 * 1024 * 1024) return { error: 'a photo is bigger than 3 MB' };
-  return { mime: mime, data: Utilities.base64Encode(bytes) };
+  // 2. Drive's thumbnail page.
+  if (!ok(blob)) blob = tryFetch('https://drive.google.com/thumbnail?sz=w' + PHOTO_SIZE + '&id=' + encodeURIComponent(id));
+  // 3. The file itself, when it's small enough.
+  if (!ok(blob)) {
+    var orig = file.getBlob();
+    if (ok(orig)) blob = orig;
+  }
+  // 4. A small preview, better than nothing.
+  if (!ok(blob)) {
+    try {
+      blob = file.getThumbnail();
+    } catch (err) {
+      blob = null;
+    }
+  }
+  if (!ok(blob)) return { error: 'the photo is not a JPG/PNG picture or is too big, and Drive has no preview of it (' + file.getMimeType() + ')' };
+  return { mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 function json_(data) {

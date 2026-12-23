@@ -11,6 +11,7 @@ export default function EmployeeSheetSync() {
   const [report, setReport] = useState<SyncReport | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'' | 'check' | 'save'>('');
+  const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
@@ -45,22 +46,44 @@ export default function EmployeeSheetSync() {
       const changes = report.matches.flatMap((m) =>
         m.changes.filter((c) => ticked.has(changeKey(m, c))).map((c) => ({ kind: m.person.kind, id: m.person.id, field: c.field, from: c.from, to: c.to }))
       );
-      const res = await fetch('/api/employee-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ changes }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(d.error || 'Could not save.');
-        return;
+      // Details in one go; photos a few at a time (each is a trip to Google Drive),
+      // so a long list never runs into a server time limit.
+      const details = changes.filter((c) => c.field !== 'photo');
+      const photos = changes.filter((c) => c.field === 'photo');
+      const batches = [...(details.length ? [details] : [])];
+      for (let i = 0; i < photos.length; i += 3) batches.push(photos.slice(i, i + 3));
+      let saved = 0;
+      let skipped = 0;
+      let photosDone = 0;
+      const photoErrors: string[] = [];
+      for (const batch of batches) {
+        if (batch[0].field === 'photo') setProgress(`Bringing in photos… ${photosDone} of ${photos.length}`);
+        const res = await fetch('/api/employee-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ changes: batch }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (batch[0].field !== 'photo') {
+            setError(d.error || 'Could not save.');
+            return;
+          }
+          photoErrors.push(`${batch.length} photo(s): ${d.error || `the server answered ${res.status}`}`);
+        } else {
+          saved += d.saved ?? 0;
+          skipped += d.skipped ?? 0;
+          photoErrors.push(...(d.photoErrors ?? []));
+        }
+        if (batch[0].field === 'photo') photosDone += batch.length;
       }
-      setDone(`Saved ${d.saved} change(s).${d.skipped ? ` ${d.skipped} skipped because they were edited here meanwhile.` : ''}`);
-      if (d.photoErrors?.length) setError(`${d.photoErrors.length} photo(s) couldn’t be brought in: ${[...new Set(d.photoErrors)].join(' · ')}`);
+      setDone(`Saved ${saved} change(s).${skipped ? ` ${skipped} skipped because they were edited here meanwhile.` : ''}`);
       await check();
+      if (photoErrors.length) setError(`Some photos couldn’t be brought in. ${photoErrors.join(' · ')}`);
     } catch {
       setError('Could not reach the server. Press “Check again” to see what was saved.');
     } finally {
+      setProgress('');
       setBusy('');
     }
   }
@@ -71,6 +94,12 @@ export default function EmployeeSheetSync() {
       keys.forEach((k) => (on ? next.add(k) : next.delete(k)));
       return next;
     });
+
+  // Photos of people matched by CID or the exact same name; not near-matches,
+  // and not ones that would replace a photo added here.
+  const photoKeys = (report?.matches ?? [])
+    .filter((m) => m.by !== 'similar')
+    .flatMap((m) => m.changes.filter((c) => c.field === 'photo' && !c.from).map((c) => changeKey(m, c)));
 
   const rows = (by: SyncMatch['by'], want: (c: SyncChange) => boolean = () => true): Row[] =>
     (report?.matches ?? [])
@@ -178,9 +207,14 @@ export default function EmployeeSheetSync() {
           >
             {busy === 'check' ? 'Reading the sheet…' : report ? 'Check again' : 'Sync from Employee Sheet'}
           </button>
+          {report && photoKeys.length > 0 && (
+            <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => toggle(photoKeys, !photoKeys.every((k) => ticked.has(k)))}>
+              {photoKeys.every((k) => ticked.has(k)) ? 'Untick photos' : `Tick all photos (${photoKeys.length})`}
+            </button>
+          )}
           {report && (
             <button type="button" className="btn btn-primary" disabled={!!busy || ticked.size === 0} onClick={() => void save()}>
-              {busy === 'save' ? 'Saving…' : `Save ${ticked.size} ticked change(s)`}
+              {busy === 'save' ? progress || 'Saving…' : `Save ${ticked.size} ticked change(s)`}
             </button>
           )}
         </div>

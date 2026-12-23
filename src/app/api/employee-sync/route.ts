@@ -169,11 +169,11 @@ async function savePhoto(c: any): Promise<boolean | string> {
   const to = String(c?.to ?? '');
   if (!['USER', 'WORKER', 'DRIVER'].includes(kind) || typeof c?.id !== 'string' || !isDriveId(to)) return false;
   const table = (kind === 'USER' ? prisma.user : kind === 'WORKER' ? prisma.worker : prisma.driverVehicle) as any;
-  const person = await table.findUnique({ where: { id: c.id }, select: { id: true } });
+  const person = await table.findUnique({ where: { id: c.id }, select: kind === 'DRIVER' ? { driverName: true } : { name: true } });
   const now = await prisma.personPhoto.findUnique({ where: { kind_subjectId: { kind, subjectId: c.id } }, select: { sourceId: true } });
   if (!person || photoState(now ?? undefined) !== (c.from || null)) return false;
   const got = await readPhoto(to);
-  if (typeof got === 'string') return got;
+  if (typeof got === 'string') return `${person.name ?? person.driverName}: ${got}`;
   await prisma.personPhoto.upsert({
     where: { kind_subjectId: { kind, subjectId: c.id } },
     create: { kind, subjectId: c.id, image: got.image, mime: got.mime, sourceId: to },

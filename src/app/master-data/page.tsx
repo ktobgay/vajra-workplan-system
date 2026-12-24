@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { Download } from 'lucide-react';
 import { DateField, MonthField } from '@/components/DateField';
 import EmployeeSheetSync from '@/components/EmployeeSheetSync';
 import { SHEET_SITE } from '@/lib/employeeSheet';
@@ -1460,6 +1461,7 @@ function ToolTab({
           </button>
         ))}
       </div>
+      <StoreExportBar unitId={selectedUnitId} unitName={storeUnits.find((u) => u.id === selectedUnitId)?.name || ''} />
       {selectedUnitId && (
         <StoreUnitToolList
           key={selectedUnitId}
@@ -1470,6 +1472,52 @@ function ToolTab({
           api={api}
         />
       )}
+    </div>
+  );
+}
+
+// Excel / PDF of the store list: the store picked above, or every store.
+function StoreExportBar({ unitId, unitName }: { unitId: string; unitName: string }) {
+  const [scope, setScope] = useState<'one' | 'all'>('one');
+  const [inactive, setInactive] = useState(false);
+  const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
+  const [err, setErr] = useState('');
+  async function download(format: 'xlsx' | 'pdf') {
+    setBusy(format);
+    setErr('');
+    try {
+      const qs = new URLSearchParams({ format, store: scope === 'all' ? 'all' : unitId, ...(inactive ? { inactive: '1' } : {}) });
+      const res = await fetch(`/api/tools-equipment/export?${qs}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || 'Download failed.');
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || `store.${format}`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  }
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
+      <select value={scope} onChange={(e) => setScope(e.target.value as 'one' | 'all')} style={{ width: 'auto' }}>
+        <option value="one">{unitName || 'This store'}</option>
+        <option value="all">All stores</option>
+      </select>
+      <label className="meta" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Include inactive items
+      </label>
+      <button type="button" className="btn btn-secondary" disabled={!!busy || (scope === 'one' && !unitId)} onClick={() => download('xlsx')}>
+        <Download size={15} /> {busy === 'xlsx' ? 'Preparing…' : 'Excel'}
+      </button>
+      <button type="button" className="btn btn-secondary" disabled={!!busy || (scope === 'one' && !unitId)} onClick={() => download('pdf')}>
+        <Download size={15} /> {busy === 'pdf' ? 'Preparing…' : 'PDF'}
+      </button>
+      {err && <span className="meta" style={{ color: 'var(--danger)' }}>{err}</span>}
     </div>
   );
 }

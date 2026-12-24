@@ -363,10 +363,7 @@ export default function DailyAttendancePage() {
     <div>
       <div className="top-actions">
         <div>
-          <h2 style={{ margin: 0 }}>Daily Attendance</h2>
-          <div className="meta">
-            SOD: {data.sods.length ? data.sods.join(', ') : 'not set for this day'} · anyone can mark; every change is recorded
-          </div>
+          <div className="meta">SOD: {data.sods.length ? data.sods.join(', ') : 'not set for this day'}</div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <Link href="/daily-attendance/scan" className="btn btn-secondary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} title="Mark today’s attendance by scanning ID-card QR codes">
@@ -925,7 +922,7 @@ export default function DailyAttendancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: 0 }}>{titleMap[chipFilter] || chipFilter} ({rows.length})</h3>
-                  <div className="meta">Date: {date} · Click any employee name to view their full history</div>
+                  <div className="meta">Date: {date}</div>
                 </div>
                 <button type="button" className="btn btn-secondary" onClick={() => setChipFilter(null)}>Close</button>
               </div>

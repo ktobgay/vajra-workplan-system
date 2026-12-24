@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { SessionProvider, signOut, useSession } from 'next-auth/react';
+import SelectEnhancer from './SelectEnhancer';
 
 const HEARTBEAT_KEY = 'vajra-last-seen';
 const HEARTBEAT_MS = 10_000;
@@ -47,6 +48,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider refetchInterval={60}>
       <SessionGate />
+      <SelectEnhancer />
       {children}
     </SessionProvider>
   );

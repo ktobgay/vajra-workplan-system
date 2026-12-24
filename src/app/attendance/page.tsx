@@ -95,7 +95,6 @@ export default function AttendancePage() {
 
   return (
     <div>
-      <h1>Attendance</h1>
 
       {plans.length === 0 ? (
         <div className="card">
@@ -127,13 +126,12 @@ export default function AttendancePage() {
           {plan && (
             <div className="card">
               <h3 style={{ marginTop: 0, marginBottom: 2 }}>{formatDate(`${effectiveDate}T00:00:00`)}</h3>
-              <div className="meta" style={{ marginBottom: 10 }}>From the Work Plan of {formatDate(plan.meetingDate)}</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 <span className="tag tag-published">Present: {counts.PRESENT || 0}</span>
                 <span className="tag tag-draft">Absent: {counts.ABSENT || 0}</span>
                 <span className="tag tag-draft">Leave: {counts.LEAVE || 0}</span>
                 <span className="tag tag-draft">On Tour: {counts.ON_TOUR || 0}</span>
-                <span className="meta" style={{ padding: '4px 0' }}>· {plan.attendees.length} total</span>
+                <span className="tag tag-total">Total: {plan.attendees.length}</span>
               </div>
               <table className="plan-table">
                 <thead>

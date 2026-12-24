@@ -89,7 +89,6 @@ export default function ExpenseStatementPage() {
     <div>
       <div className="top-actions">
         <div>
-          <h1 style={{ marginBottom: 2 }}>Expense &amp; Income Statement</h1>
           <p className="meta" style={{ margin: 0 }}>{data?.scope.length ? data.scope.join(', ') : 'Whole company'}</p>
         </div>
       </div>

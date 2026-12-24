@@ -1,4 +1,5 @@
 import { BrandSettings } from '@prisma/client';
+import { currentSite } from './prisma';
 import { workerPay } from './otWages';
 import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from './inventoryItems';
 
@@ -208,7 +209,7 @@ export function buildDailyWorkReportHtml(
     <div class="lines">
       <div class="company">${esc(brand.companyName)}</div>
       <div>${esc(brand.dailyReportSiteLabel)}</div>
-      <div>VIPL_${esc(dist.projectName)}_FRM_DailyWorkReport</div>
+      <div>${currentSite() === 'vcsc1' ? 'VBPL' : 'VIPL'}_${esc(dist.projectName)}_FRM_DailyWorkReport</div>
       <div>Date: ${fmtDate(dist.distributionDate)}</div>
     </div>
   </div>

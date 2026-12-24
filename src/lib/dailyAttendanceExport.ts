@@ -403,7 +403,7 @@ export function attendanceHtml(x: AttendanceExport, companyName: string, logoDat
   </style></head><body>
   <header>${logoDataUri ? `<img src="${logoDataUri}" />` : ''}<div><div class="co">${esc(companyName)}</div><div class="ti">${esc(headingOf(x))} — <b>${esc(x.title)}</b></div></div></header>
   <div class="chips">${chips}</div>
-  <div class="legend">${legend}${monthly ? `<span class="lg">Days = Present + LP + ½ Half Day</span>` : ''}</div>
+  <div class="legend">${legend}</div>
   ${sectionsHtml}
   <footer><span>Generated ${fmtTime(new Date())}</span><span>${esc(companyName)}</span></footer>
   </body></html>`;

@@ -716,12 +716,6 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
                 submitLabel="+ Add item"
                 onSubmit={(v) => addItem(toBody(v, topics, owner))}
               />
-              {owner && (
-                <p className="meta" style={{ margin: '8px 0 0' }}>
-                  Give an item to another section to send them work, or to one of your own units. Fill in planned workers and status for your
-                  own items under &quot;Our units&apos; work&quot;.
-                </p>
-              )}
             </div>
           )}
         </div>
@@ -883,9 +877,6 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
                     </tbody>
                   </table>
                 </div>
-                <p className="meta" style={{ margin: '8px 0 0' }}>
-                  Planned workers is the estimate for the whole item: for a work item that runs several days, count the workers needed across those days.
-                </p>
                 {canAddHere &&
                   (addingFor === g.id ? (
                     <div style={{ marginTop: 12 }}>

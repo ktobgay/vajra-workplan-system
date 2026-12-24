@@ -192,9 +192,6 @@ export default function EmployeeSheetSync() {
     <div>
       <div className="card" style={{ marginBottom: 14 }}>
         <h3 style={{ marginTop: 0 }}>Employee Sheet</h3>
-        <p className="meta" style={{ marginTop: 0 }}>
-          Brings in employee details and half photos from the HR Google Sheet. Nothing is saved until you tick it and press Save, and the sheet itself is never changed.
-        </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"

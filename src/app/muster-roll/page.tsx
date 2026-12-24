@@ -135,10 +135,7 @@ export default function MusterRollPage() {
   return (
     <div className="mr-page">
       <div className="top-actions">
-        <div>
-          <h1 style={{ margin: 0 }}>Muster Roll</h1>
-          <div className="meta">Regular wage &amp; OT from day-end entries · LP / Absent fines from Daily Attendance · HC 1%</div>
-        </div>
+        <div />
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <MonthField value={month} onChange={(v) => v && setMonth(v)} />
           <a className="btn btn-secondary" href={`/api/muster-rolls/${month}/${category}/export`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -350,10 +347,6 @@ export default function MusterRollPage() {
               }
             />
           </div>
-          <p className="meta" style={{ marginTop: 10 }}>
-            Rules: 8 regular hours = 1 day (Technicians and Drivers/Operators get every day of the month) · OT: first 5 hours = 1 day, every 2 hours after that = 1 day (own OT rates where set) · the first 2 LP in a month are free,
-            each LP after that and each Absent deducts one day&apos;s wage · HC = 1% of Amount. Upload your signature under Account to have it appear when you sign.
-          </p>
         </>
       )}
     </div>

@@ -25,8 +25,7 @@ export default function WorkPlansListPage() {
 
   return (
     <div>
-      <div className="top-actions">
-        <h1>Work Plan</h1>
+      <div className="top-actions" style={{ justifyContent: 'flex-end' }}>
         <Link href="/work-plans/new" className="btn btn-primary">
           + New Work Plan
         </Link>

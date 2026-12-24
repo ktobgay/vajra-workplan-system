@@ -96,12 +96,7 @@ export default function OrgPage() {
                     }}
                   />
                 )}
-                <strong>{n.name}</strong> <span className="meta">({n.type})</span>
-                {hasChildren && (
-                  <span className="meta" style={{ marginLeft: 8 }}>
-                    {n.children.length} {n.children[0]?.type === 'UNIT' ? 'unit(s)' : 'section(s)'}
-                  </span>
-                )}
+                <strong>{n.name}</strong>
               </div>
             </div>
 
@@ -145,7 +140,6 @@ export default function OrgPage() {
 
   return (
     <div>
-      <h1>Org Chart & Heads</h1>
       {tree.map((n) => renderNode(n, 0))}
     </div>
   );

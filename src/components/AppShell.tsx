@@ -234,7 +234,7 @@ function NavLink({ item, active, collapsed, onNavigate }: { item: NavItem; activ
   );
 }
 
-function UserMenu({ name, role, collapsed }: { name: string; role: string; collapsed: boolean }) {
+function UserMenu({ name, designation, collapsed }: { name: string; designation: string; collapsed: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -260,7 +260,7 @@ function UserMenu({ name, role, collapsed }: { name: string; role: string; colla
         <span className="user-avatar">{initials(name || '?')}</span>
         <span className="side-user-text">
           <span className="side-user-name">{name}</span>
-          <span className="side-user-role">{role.charAt(0) + role.slice(1).toLowerCase()}</span>
+          {designation && <span className="side-user-role">{designation}</span>}
         </span>
         <ChevronDown className="side-user-chev" size={16} aria-hidden="true" />
       </button>
@@ -357,7 +357,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="sidebar-foot">
-          {user && <UserMenu name={user.name || ''} role={String((user as any).role || '')} collapsed={collapsed} />}
+          {user && <UserMenu name={user.name || ''} designation={String((user as any).designation || '')} collapsed={collapsed} />}
           <button type="button" className="collapse-btn" onClick={toggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             <ChevronsLeft size={18} />
             <span className="side-link-label">Collapse</span>

@@ -57,7 +57,6 @@ export default function BrandingPage() {
 
   return (
     <div style={{ maxWidth: 560 }}>
-      <h1>Branding</h1>
       <div className="card">
         <h3>Company Name (shown on PDF header)</h3>
         <input

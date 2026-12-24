@@ -138,7 +138,6 @@ export default function ManpowerRequisitionsPage() {
 
   return (
     <div>
-      <h1>Manpower Requisitions</h1>
 
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
         {availableDates.size > 1 && (

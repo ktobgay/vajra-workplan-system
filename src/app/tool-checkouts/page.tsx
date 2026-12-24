@@ -91,7 +91,6 @@ export default function StoreProcurementPage() {
   if (error) {
     return (
       <div>
-        <h1>Store &amp; Procurement</h1>
         <ErrorCard msg={error} />
       </div>
     );
@@ -108,7 +107,6 @@ export default function StoreProcurementPage() {
 
   return (
     <div>
-      <h1>Store &amp; Procurement</h1>
       <nav className="store-tabs" aria-label="Store sections">
         {tabs.map((t) => (
           <button key={t.key} type="button" className={`store-tab${tab === t.key ? ' store-tab-active' : ''}`} onClick={() => setTab(t.key)}>

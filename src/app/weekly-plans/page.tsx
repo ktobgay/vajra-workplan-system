@@ -83,14 +83,7 @@ export default function WeeklyPlansPage() {
   return (
     <div>
       <div className="top-actions">
-        <div>
-          <h1>Weekly Plan</h1>
-          <p className="meta" style={{ margin: '4px 0 0' }}>
-            The Project Coordinator plans the week&apos;s work items and sends them to the sections. Section heads can also make their own
-            weekly plan, for their units or to send work to another section. Each section picks the unit, plans the workers and reports
-            progress back. Daily Work Plans pick their work items from here.
-          </p>
-        </div>
+        <div />
         {(canManage || mySections.length > 0) && (
           <button type="button" className="btn btn-primary" onClick={() => setShowNew((v) => !v)}>
             + New Weekly Plan

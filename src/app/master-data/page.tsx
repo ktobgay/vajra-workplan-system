@@ -235,7 +235,6 @@ export default function MasterDataPage() {
 
   return (
     <div>
-      <h1>Master Data</h1>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter((t) => {
@@ -624,7 +623,7 @@ function ManpowerTab({
     workers.filter((w) => w.active && w.designation.trim().toLowerCase() === l.trim().toLowerCase()).length;
 
   const q = search.trim().toLowerCase();
-  const filteredRows = q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows;
+  const filteredRows = activeFirst(q ? rows.filter((r) => r.label.toLowerCase().includes(q)) : rows);
 
   return (
     <div className="card">
@@ -780,7 +779,7 @@ function ProjectsTopicsTab({
               </tr>
             </thead>
             <tbody>
-              {projects.map((p) => (
+              {activeFirst(projects).map((p) => (
                 <EditableRow
                   key={p.id}
                   style={{
@@ -867,7 +866,7 @@ function ProjectsTopicsTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {topics.map((t, i) => (
+                  {activeFirst(topics).map((t, i) => (
                     <EditableRow key={t.id} style={{ opacity: t.active ? 1 : 0.5 }}>
                       <td>{i + 1}</td>
                       <td>
@@ -938,9 +937,28 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join('');
 
-/** Master Data's people as cards: photo, name, designation, CID/WP No. and category. Click opens the details popup. */
+/** Active first, deactivated ones at the end (stable, so each keeps its own order). */
+const activeFirst = <T extends { active: boolean }>(rows: T[]) => [...rows].sort((a, b) => Number(!a.active) - Number(!b.active));
+
+/** Master Data's people as cards: photo, name, designation, CID/WP No. and category. Click opens the details popup. Deactivated people are kept in an Archived section at the end. */
 function PersonCards({ items, empty }: { items: PersonCardItem[]; empty: string }) {
   if (items.length === 0) return <p className="meta">{empty}</p>;
+  const current = items.filter((p) => !p.inactive);
+  const archived = items.filter((p) => p.inactive);
+  return (
+    <>
+      {current.length > 0 ? <CardGrid items={current} /> : <p className="meta">{empty}</p>}
+      {archived.length > 0 && (
+        <details className="archive-box">
+          <summary>Archived ({archived.length})</summary>
+          <CardGrid items={archived} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function CardGrid({ items }: { items: PersonCardItem[] }) {
   return (
     <div className="person-cards">
       {items.map((p) => (
@@ -1071,9 +1089,6 @@ function WorkerTab({
         )}
       </div>
       {canAdd && manpowerOptions.length === 0 && <p className="meta">Add a Manpower Type first, to pick a designation.</p>}
-      <p className="meta" style={{ marginTop: 0 }}>
-        Click a card to see or edit all of that worker&apos;s details.
-      </p>
       <PersonCards
         empty={search.trim() || categoryFilter ? 'No worker matches that search/filter.' : 'None yet.'}
         items={filteredRows.map((r) => ({
@@ -1194,10 +1209,6 @@ function ManagementTab() {
 
   return (
     <div className="card">
-      <p className="meta" style={{ marginTop: 0 }}>
-        Management staff are listed on the work plan attendees, the SOD rotation and daily attendance. A login made on the Users page is only for
-        getting into the system; give someone here a login from the Users page.
-      </p>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
         <div className="field" style={{ maxWidth: 320, marginBottom: 0 }}>
           <label>Search</label>
@@ -1493,9 +1504,9 @@ function StoreUnitToolList({
   const total = rows.reduce((n, r) => n + (amount(r) ?? 0), 0);
 
   const q = search.trim().toLowerCase();
-  const filteredRows = q
-    ? rows.filter((r) => `${r.code ?? ''} ${r.name} ${r.specification ?? ''} ${r.remark ?? ''}`.toLowerCase().includes(q))
-    : rows;
+  const filteredRows = activeFirst(
+    q ? rows.filter((r) => `${r.code ?? ''} ${r.name} ${r.specification ?? ''} ${r.remark ?? ''}`.toLowerCase().includes(q)) : rows
+  );
 
   async function importFile(file: File) {
     setImporting(true);

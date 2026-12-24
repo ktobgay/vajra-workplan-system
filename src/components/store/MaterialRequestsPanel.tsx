@@ -357,9 +357,6 @@ function NewRequestForm({ units, onDone }: { units: { id: string; name: string }
   return (
     <form className="card" onSubmit={submit}>
       <h3 style={{ marginTop: 0 }}>Request materials that aren’t in stock</h3>
-      <p className="meta" style={{ marginTop: -6 }}>
-        Fill in where and when once, then add a row for each material. Each row goes to the store as its own request.
-      </p>
 
       <div className="form-grid">
         <label>

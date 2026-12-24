@@ -157,7 +157,6 @@ export default function AttendanceScanPage() {
           <ArrowLeft size={16} /> Daily Attendance
         </Link>
         <h1>Scan attendance</h1>
-        <p className="meta">Scan each person’s ID card, then choose Present or LP. You can still change anyone’s status on Daily Attendance.</p>
       </div>
 
       <div className={`scan-viewport${camera === 'on' ? ' on' : ''}`}>

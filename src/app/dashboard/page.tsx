@@ -173,7 +173,7 @@ export default function DashboardPage() {
     <div>
       <div className="top-actions">
         <div>
-          <h1>Expense Dashboard{scoped ? ` — ${scopeNames}` : ''}</h1>
+          {scoped && <div className="meta">{scopeNames}</div>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div className="seg-toggle" role="tablist">

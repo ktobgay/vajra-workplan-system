@@ -11,6 +11,9 @@ const ACCESS_REFRESH_MS = 30_000;
 async function loadAccess(token: any) {
   try {
     token.access = await accessMapFor(token.id as string, (token.site as string) ?? DEFAULT_SITE);
+    // Shown under the name in the sidebar.
+    const me = await prismaFor((token.site as string) ?? DEFAULT_SITE).user.findUnique({ where: { id: token.id as string }, select: { designation: true } });
+    token.designation = me?.designation ?? null;
     token.accessAt = Date.now();
   } catch {
     // Keep the last known settings if the database can't be reached.
@@ -75,6 +78,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).role = token.role;
         (session.user as any).site = (token.site as string) ?? DEFAULT_SITE;
         (session.user as any).access = (token.access as Record<string, boolean>) ?? {};
+        (session.user as any).designation = (token.designation as string | null) ?? null;
       }
       return session;
     },

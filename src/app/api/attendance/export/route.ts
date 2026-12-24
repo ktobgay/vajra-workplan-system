@@ -72,8 +72,8 @@ export async function GET(req: Request) {
   });
   const all = Array.from(rows.values()).sort((a, b) => a.name.localeCompare(b.name));
   const sections = [
-    { title: 'Staff', detailLabel: 'Designation', people: all.filter((r) => !r.guest).map(toPerson) },
-    { title: 'Guests', detailLabel: 'Designation', people: all.filter((r) => r.guest).map(toPerson) },
+    // Everyone in one table, guests included.
+    { title: 'Staff', detailLabel: 'Designation', people: all.map(toPerson) },
   ].filter((s) => s.people.length > 0);
 
   const label = `${year}-${String(month).padStart(2, '0')}`;

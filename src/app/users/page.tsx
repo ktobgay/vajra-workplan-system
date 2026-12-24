@@ -185,22 +185,20 @@ export default function UsersPage() {
     await load();
   }
 
-  const filteredUsers = users.filter((u) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.eid || '').toLowerCase().includes(q);
-  });
+  const filteredUsers = users
+    .filter((u) => {
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+      return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.eid || '').toLowerCase().includes(q);
+    })
+    // Deactivated logins at the end.
+    .sort((a, b) => Number(!a.active) - Number(!b.active));
 
   return (
     <div className="wide-page">
-      <h1>Users</h1>
 
       <div className="card">
         <h3>Add a login</h3>
-        <p className="meta" style={{ marginTop: -4 }}>
-          A login only gives access to the system. Staff on the work plan attendees, SOD rotation and daily attendance are kept in Master Data →
-          Management; pick one of them below to give them a login.
-        </p>
         <form onSubmit={createUser} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>Person</label>

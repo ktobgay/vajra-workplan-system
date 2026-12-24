@@ -116,11 +116,6 @@ export default function ReservationsPage() {
 
   return (
     <div>
-      <div className="top-actions">
-        <div>
-          <h1>Worker Reservations</h1>
-        </div>
-      </div>
 
       {error && (
         <div className="card" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>

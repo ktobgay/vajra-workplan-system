@@ -134,11 +134,6 @@ export default function AccessControlPage() {
 
   return (
     <div className="wide-page">
-      <h1>Access Control</h1>
-      <p style={{ color: 'var(--text-muted)', marginTop: -6, maxWidth: 820 }}>
-        Everyone starts on <strong>Normal</strong>: the usual rules for their role and the units they head. <strong>Allow</strong> gives a person a page or
-        action anyway; <strong>Block</strong> takes it away. Changes reach the person within about a minute.
-      </p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 280px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <div className="card" style={{ padding: 12 }}>

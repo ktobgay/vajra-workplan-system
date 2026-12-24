@@ -77,10 +77,6 @@ export default function VehicleStatusCard({ distId, locked, refreshKey }: { dist
 
       {open && (
         <div className="vs-body">
-          <p className="meta" style={{ margin: '0 0 10px' }}>
-            Mark vehicles that are under maintenance or on tour. Vehicles not on any site and not marked are listed as Idle. They all appear in their
-            own table in the Work Distribution export.
-          </p>
           {error && <p style={{ color: '#b03434', margin: '0 0 8px' }}>{error}</p>}
           <div className="table-scroll">
             <table className="plan-table vs-table">

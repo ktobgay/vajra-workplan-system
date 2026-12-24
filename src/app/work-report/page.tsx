@@ -27,11 +27,6 @@ export default function WorkReportListPage() {
 
   return (
     <div>
-      <div className="top-actions">
-        <div>
-          <h1>Work Report</h1>
-        </div>
-      </div>
 
       {loading && <p>Loading…</p>}
       {!loading && rows.length === 0 && (

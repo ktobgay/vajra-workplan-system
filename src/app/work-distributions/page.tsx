@@ -25,11 +25,6 @@ export default function WorkDistributionListPage() {
 
   return (
     <div>
-      <div className="top-actions">
-        <div>
-          <h1>Work Distribution</h1>
-        </div>
-      </div>
 
       {loading && <p>Loading…</p>}
       {!loading && rows.length === 0 && (

@@ -247,9 +247,6 @@ function NewReceiptForm({ items, storeUnits, onDone }: { items: StoreItem[]; sto
       </div>
 
       <h4 style={{ margin: '18px 0 6px' }}>Items received</h4>
-      <p className="meta" style={{ marginTop: 0 }}>
-        Pick an item already in Master Data to add to its stock, or switch a line to “new item” to create it. Leave the lines empty to record the bill only.
-      </p>
       <div className="table-scroll">
         <table className="plan-table">
           <thead>
@@ -382,9 +379,6 @@ function EditReceiptForm({ r, onCancel, onDone }: { r: Receipt; onCancel: () => 
   return (
     <form className="card" onSubmit={save}>
       <h3 style={{ marginTop: 0 }}>Edit bill — {r.supplier}</h3>
-      <p className="meta" style={{ marginTop: 0 }}>
-        Item lines can’t be edited here; to change them, delete the bill (its items come back out of stock) and record it again.
-      </p>
       <div className="form-grid">
         <label>
           Received on

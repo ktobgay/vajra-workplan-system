@@ -116,12 +116,7 @@ export default function VehicleEngagementPage() {
   return (
     <div>
       <div className="top-actions">
-        <div>
-          <h1>Vehicle Engagement</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: 13.5, margin: 0 }}>
-            Daily vehicle/machinery records — Mechanical unit only.
-          </p>
-        </div>
+        <div />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button className="icon-btn" type="button" onClick={() => setMonth(addMonths(month, -1))} title="Previous month">
             ‹

@@ -1,5 +1,4 @@
 import { BrandSettings } from '@prisma/client';
-import { StandingAssignmentGroup } from './standingWorkAssignments';
 import { issuedQuantity, type ToolRequisitionQty } from './toolRequisition';
 import type { VehicleStatusRow } from './vehicleStatus';
 
@@ -39,10 +38,6 @@ type DistributionForPdf = {
   // Everyone away today (Leave / Tour per Daily Attendance, long leave, or
   // marked on leave in a group) — printed as their own table.
   leaveWorkers: (DistWorker & { leaveReason: string | null; site: string })[];
-  // Recurring standing-duty workers (see standingWorkAssignments.ts) —
-  // already resolved against Master Data and filtered down to whoever
-  // isn't dispatched to a real group today, by the caller.
-  standingAssignments: { group: StandingAssignmentGroup; workers: DistWorker[] }[];
   // Mechanical's day: vehicles marked under maintenance, and vehicles neither
   // deployed to a group nor under maintenance (Idle).
   vehiclesMaintenance: VehicleStatusRow[];
@@ -265,57 +260,7 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
     })
     .join('');
 
-  // Standing-duty groups (Kitchen, drivers, VCSC-1 transfer, RV-JV project…)
-  // — fixed content, never out of area, so same Diet-absorption rule as any
-  // other non-out-of-area group. Rendered right after the real dispatched
-  // groups and before "Not yet assigned"/long-leave.
-  const standingDesignationColspan = anyOutOfArea ? 2 : 1;
-  const standingRowsHtml = dist.standingAssignments
-    .filter((sa) => sa.workers.length > 0)
-    .map(({ group, workers }) => {
-      const count = workers.length;
-      // Consecutive workers who resolve to the same driver-cell text (their
-      // own plate, or none) get merged into one rowspan run — this alone
-      // reproduces every pattern needed: a fully shared blank/uniform cell,
-      // a fully individual cell per worker, or a mix of both in one group.
-      const driverTextFor = (name: string) => group.driverPlates?.[name] ?? group.uniformDriver ?? '';
-      const driverRuns: { text: string; count: number }[] = [];
-      for (const w of workers) {
-        const text = driverTextFor(w.name);
-        const last = driverRuns[driverRuns.length - 1];
-        if (last && last.text === text) last.count += 1;
-        else driverRuns.push({ text, count: 1 });
-      }
-      const combinedColspan = group.mergeDriverIntoText ? 3 : 2;
-      const combinedCell = `<td rowspan="${count}" colspan="${combinedColspan}">${bulletList(group.combinedLines)}</td>`;
-      const materialsCell = `<td rowspan="${count}">--NA--</td>`;
-
-      let driverRunIdx = 0;
-      let driverRunRemaining = group.mergeDriverIntoText ? 0 : driverRuns[0]?.count ?? 0;
-      const rows = workers.map((w, i) => {
-        slNo += 1;
-        const red = w.onLongLeave;
-        const nameCell = workerCells(w, red, standingDesignationColspan);
-        let driverCell = '';
-        if (!group.mergeDriverIntoText) {
-          if (driverRunRemaining === driverRuns[driverRunIdx].count) {
-            // First row of this run — emit the (possibly rowspan'd) cell.
-            driverCell = `<td rowspan="${driverRuns[driverRunIdx].count}">${esc(driverRuns[driverRunIdx].text)}</td>`;
-          }
-          driverRunRemaining -= 1;
-          if (driverRunRemaining === 0 && driverRunIdx < driverRuns.length - 1) {
-            driverRunIdx += 1;
-            driverRunRemaining = driverRuns[driverRunIdx].count;
-          }
-        }
-        const trailingCells = i === 0 ? `${driverCell}${combinedCell}${materialsCell}` : driverCell;
-        return `<tr><td>${slNo}</td>${nameCell}${trailingCells}</tr>`;
-      });
-      return rows.join('');
-    })
-    .join('');
-
-  const rowsHtml = groupRowsHtml + standingRowsHtml;
+  const rowsHtml = groupRowsHtml;
 
   // Same designation together (designations in the order they first appear).
   function byDesignation<T extends { designation: string }>(list: T[]): T[] {

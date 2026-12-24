@@ -113,8 +113,8 @@ export async function GET(req: Request) {
         .join('');
       return `<h2>${esc(g.store)} <span>${g.items.length} item${g.items.length === 1 ? '' : 's'}</span></h2>
 <table><colgroup><col style="width:4%"><col style="width:8%"><col style="width:20%"><col style="width:17%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:9%"><col style="width:10%"><col style="width:14%"></colgroup><thead><tr><th>Sl.</th><th>Code</th><th>Item Name</th><th>Specification</th><th>Qty</th><th>Unit</th><th>Min.</th><th>Rate</th><th>Amount</th><th>Remark</th></tr></thead>
-<tbody>${rows || '<tr><td colspan="10" class="c">No items</td></tr>'}</tbody>
-<tfoot><tr><td colspan="8" class="r">Total</td><td class="r">${nu(g.total)}</td><td></td></tr></tfoot></table>`;
+<tbody>${rows || '<tr><td colspan="10" class="c">No items</td></tr>'}
+<tr class="total"><td colspan="8" class="r">Total</td><td class="r">${nu(g.total)}</td><td></td></tr></tbody></table>`;
     })
     .join('');
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
@@ -124,7 +124,7 @@ export async function GET(req: Request) {
   h2{font-size:12px;margin:14px 0 4px;color:#1f3a5f} h2 span{font-weight:400;color:#666;font-size:10px}
   table{width:100%;border-collapse:collapse;page-break-inside:auto} tr{page-break-inside:avoid}
   th,td{border:1px solid #bbb;padding:3px 4px;vertical-align:top} th{background:#1f3a5f;color:#fff;font-weight:600}
-  thead{display:table-header-group} tfoot td{font-weight:700;background:#f1f4f8}
+  thead{display:table-header-group} tr.total td{font-weight:700;background:#f1f4f8} tr.total{break-inside:avoid}
   .r{text-align:right;white-space:nowrap} .c{text-align:center} .off td{color:#888}
   .grand{margin-top:10px;text-align:right;font-size:12px;font-weight:700}
   </style></head><body>

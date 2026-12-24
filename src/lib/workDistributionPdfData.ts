@@ -1,5 +1,4 @@
 import { prisma } from './prisma';
-import { STANDING_ASSIGNMENT_GROUPS } from './standingWorkAssignments';
 import { plannedDriversByGroup } from './plannedDrivers';
 import { workDescriptionWithPurposes } from './requisitionPurpose';
 import { AWAY_STATUSES } from './dailyAttendance';
@@ -112,22 +111,8 @@ export async function getWorkDistributionForPdf(id: string) {
     return { ...w, onLongLeave: !!reason, leaveReason: reason };
   });
 
-  // Standing-duty workers (kitchen, drivers, VCSC-1 transfer, RV-JV project…)
-  // get their own fixed block instead of showing up as generic "Not yet
-  // assigned" rows — resolved by name against Master Data, skipped if
-  // they're actually dispatched to a real group today (that takes
-  // precedence over the standing default).
-  const allWorkersByName = new Map(allWorkers.map((w) => [w.name, w]));
-  const standingAssignments = STANDING_ASSIGNMENT_GROUPS.map((group) => ({
-    group,
-    workers: group.workerNames
-      .map((name) => allWorkersByName.get(name))
-      .filter((w): w is (typeof allWorkers)[number] => !!w && !assignedWorkerIds.has(w.id)),
-  }));
-  const standingWorkerIds = new Set(standingAssignments.flatMap((sa) => sa.workers.map((w) => w.id)));
-
-  // Not dispatched anywhere today (and not on a standing duty).
-  const baseUnassigned = allWorkers.filter((w) => !assignedWorkerIds.has(w.id) && !standingWorkerIds.has(w.id));
+  // Not dispatched anywhere today.
+  const baseUnassigned = allWorkers.filter((w) => !assignedWorkerIds.has(w.id));
 
   // On Leave table: unassigned workers who are away, plus anyone a head
   // marked on leave inside a group (with the site they were meant for).
@@ -161,6 +146,5 @@ export async function getWorkDistributionForPdf(id: string) {
     vehiclesIdle: vehicles.filter((v) => v.status === 'IDLE'),
     unassignedWorkers: baseUnassigned.filter((w) => !w.onLongLeave),
     leaveWorkers,
-    standingAssignments,
   };
 }

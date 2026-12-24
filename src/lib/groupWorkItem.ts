@@ -26,3 +26,9 @@ export async function resolveGroupWork(
   }
   return { error: "That work item isn't part of this group's work." };
 }
+
+/** Ids of the work items of a group's own Agenda 2 entry (none for a group with no entry). */
+export async function groupWorkItemIds(groupId: string): Promise<string[]> {
+  const items = await prisma.sectionEntryItem.findMany({ where: { entry: { workDistributionGroup: { id: groupId } } }, select: { id: true } });
+  return items.map((i) => i.id);
+}

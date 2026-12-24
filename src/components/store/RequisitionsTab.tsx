@@ -8,6 +8,8 @@ import { Chips, DeleteButton, ErrorCard, deleteRequisitionLines, fmtLongDate, qt
 export type RequisitionRow = ToolRequisitionQty & {
   id: string;
   tool: { id: string; code: string | null; name: string; specification?: string | null; quantity: number | null; unit: string | null };
+  // The work item it was requested for, if the requester picked one.
+  entryItem?: { text: string } | null;
   group: {
     id: string;
     siteLocation: string;
@@ -236,6 +238,7 @@ function RowView({
       <td>
         {row.tool.name}
         {row.tool.specification && <div className="meta">{row.tool.specification}</div>}
+        {row.entryItem && <div className="meta">For: {row.entryItem.text}</div>}
       </td>
       <td>
         <span className={STATUS_TAG[status].cls}>{STATUS_TAG[status].label}</span>

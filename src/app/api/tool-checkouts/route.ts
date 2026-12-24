@@ -99,6 +99,7 @@ export async function GET(req: Request) {
   const rows = await prisma.workDistributionGroupTool.findMany({
     include: {
       tool: true,
+      entryItem: { select: { text: true } },
       group: {
         select: {
           id: true,
@@ -197,7 +198,8 @@ export async function POST(req: Request) {
   if (!group) return NextResponse.json({ error: 'Group not found.' }, { status: 404 });
   if (!tool) return NextResponse.json({ error: 'Tool/equipment not found.' }, { status: 404 });
 
-  const existing = await prisma.workDistributionGroupTool.findUnique({ where: { groupId_toolId: { groupId, toolId } } });
+  // A line not yet issued is topped up; one per work item may exist, so prefer an unissued one.
+  const existing = await prisma.workDistributionGroupTool.findFirst({ where: { groupId, toolId }, orderBy: { issued: 'asc' } });
   if (existing?.issued) {
     return NextResponse.json(
       { error: 'This tool/equipment is already issued to that group — adjust it from the table below.' },

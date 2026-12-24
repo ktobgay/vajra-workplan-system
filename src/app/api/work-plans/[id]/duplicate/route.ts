@@ -204,11 +204,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       }
       // Carried-over tools become fresh requisitions for the new day — the
       // Store & Procurement head issues them again, nothing is pre-issued.
-      if (g.tools.length > 0) {
+      // A line for a work item that was left out stays behind.
+      const tools = g.tools.filter((t) => !t.entryItemId || itemIdMap.has(t.entryItemId));
+      if (tools.length > 0) {
         await prisma.workDistributionGroupTool.createMany({
-          data: g.tools.map((t) => ({
+          data: tools.map((t) => ({
             groupId: newGroup.id,
             toolId: t.toolId,
+            entryItemId: t.entryItemId ? itemIdMap.get(t.entryItemId) ?? null : null,
             order: t.order,
             quantityRequested: t.quantityRequested,
             rate: t.rate,

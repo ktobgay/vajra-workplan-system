@@ -380,6 +380,8 @@ model SectionEntryItem {
 
   // Roster workers put on this work item (WorkDistributionWorker.entryItemId).
   workers WorkDistributionWorker[]
+  // Materials requested for this work item (WorkDistributionGroupTool.entryItemId).
+  tools   WorkDistributionGroupTool[]
 
   // The Weekly Plan work item this daily item was picked from, if any.
   weeklyItemId String?
@@ -1078,7 +1080,13 @@ model WorkDistributionGroupTool {
   // vary day to day). Amount = used quantity * rate, computed on read.
   rate Float?
 
-  @@unique([groupId, toolId])
+  // The work item (of the group's Work Plan entry) this material is for, so
+  // each work item's materials can be tracked. The same material may be
+  // requested once per work item in a group.
+  entryItemId String?
+  entryItem   SectionEntryItem? @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
+
+  @@index([groupId])
   @@map("work_distribution_group_tools")
 }
 

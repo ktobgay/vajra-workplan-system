@@ -70,7 +70,7 @@ type GroupWorker = {
   sentTo: { label: string; share: number; status: 'PENDING' | 'ACCEPTED' | null }[];
 };
 type WorkItem = { id: string; text: string; manpowerLines: string[] };
-type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; tool: ToolOption };
+type GroupTool = ToolRequisitionQty & { id: string; rate: number | null; entryItemId: string | null; tool: ToolOption };
 type Group = {
   id: string;
   orgNode: OrgNode;
@@ -551,9 +551,10 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
             onUpdateDriverDay={(driverVehicleId, data) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/drivers/${driverVehicleId}/day`, 'PATCH', data)
             }
-            onAddTool={(toolId, quantityRequested) =>
-              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityRequested })
+            onAddTool={(toolId, quantityRequested, entryItemId) =>
+              api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools`, 'POST', { toolId, quantityRequested, entryItemId })
             }
+            onUpdateToolItem={(rowId, entryItemId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { entryItemId })}
             onRemoveTool={(rowId) => api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'DELETE')}
             onUpdateToolQuantity={(rowId, quantityRequested) =>
               api(`/api/work-distributions/${dist.id}/groups/${group.id}/tools/${rowId}`, 'PATCH', { quantityRequested })
@@ -662,6 +663,7 @@ function GroupCard({
   onRemoveTool,
   onUpdateToolQuantity,
   onUpdateToolRate,
+  onUpdateToolItem,
 }: {
   group: Group;
   startSlNo: number;
@@ -691,7 +693,8 @@ function GroupCard({
   onRemoveWorker: (rowId: string) => void;
   onUpdateWorkerExpense: (rowId: string, data: Partial<OtParts> & { hours?: string }) => void;
   onUpdateDriverDay: (driverVehicleId: string, data: Partial<OtParts> & { hours?: string }) => void;
-  onAddTool: (toolId: string, quantityRequested: number) => void;
+  onAddTool: (toolId: string, quantityRequested: number, entryItemId: string | null) => void;
+  onUpdateToolItem: (rowId: string, entryItemId: string | null) => void;
   onRemoveTool: (rowId: string) => void;
   onUpdateToolQuantity: (rowId: string, quantityRequested: number) => void;
   onUpdateToolRate: (rowId: string, rate: string) => void;
@@ -709,6 +712,10 @@ function GroupCard({
   const showWorkItem = workOptions.length > 0;
   const workLabel = new Map(workOptions.map((o) => [o.key, o.label]));
   const workKeyOf = (w: GroupWorker) => workerWorkKey(w, workOptions, reqToKey);
+  // Materials are requested per work item of the entry (so each item's materials can be tracked).
+  const entryItems = group.dispatchedOnly ? [] : group.sourceEntry?.items ?? [];
+  const itemOrder = new Map(entryItems.map((it, i) => [it.id, i]));
+  const sortedTools = [...group.tools].sort((a, b) => (itemOrder.get(a.entryItemId ?? '') ?? 999) - (itemOrder.get(b.entryItemId ?? '') ?? 999));
 
   return (
     <div className="node-block" style={color ? { borderLeftColor: color } : undefined}>
@@ -1030,6 +1037,7 @@ function GroupCard({
               <thead>
                 <tr>
                   <th style={{ width: 36 }}>Sl</th>
+                  {entryItems.length > 0 && <th>Work item</th>}
                   <th style={{ width: 90 }}>Code</th>
                   <th>Item</th>
                   <th>Specification</th>
@@ -1048,7 +1056,7 @@ function GroupCard({
                 </tr>
               </thead>
               <tbody>
-                {group.tools.map((t, i) => {
+                {sortedTools.map((t, i) => {
                   const amount = toolCost(t);
                   const status = requisitionStatus(t);
                   const issued = issuedQuantity(t);
@@ -1056,6 +1064,27 @@ function GroupCard({
                   return (
                     <tr key={t.id} style={{ opacity: dayEnd && status === 'RETURNED' ? 0.75 : 1 }}>
                       <td>{i + 1}</td>
+                      {entryItems.length > 0 && (
+                        <td style={{ minWidth: 160 }}>
+                          {!locked && canEdit ? (
+                            <select
+                              value={t.entryItemId ?? ''}
+                              onChange={(e) => onUpdateToolItem(t.id, e.target.value || null)}
+                              title="The work item this material is for"
+                              style={{ width: '100%', borderColor: t.entryItemId ? undefined : 'var(--danger)' }}
+                            >
+                              <option value="">— Pick work item —</option>
+                              {entryItems.map((it) => (
+                                <option key={it.id} value={it.id}>
+                                  {it.text}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            entryItems.find((it) => it.id === t.entryItemId)?.text ?? <span className="meta">—</span>
+                          )}
+                        </td>
+                      )}
                       <td className="meta">{t.tool.code || '—'}</td>
                       <td>{t.tool.name}</td>
                       <td className="meta">{t.tool.specification || '—'}</td>
@@ -1133,7 +1162,7 @@ function GroupCard({
         )}
         {!locked && canEdit && (
           <>
-            <AddToolForm options={toolOptions} existingIds={group.tools.map((t) => t.tool.id)} onAdd={onAddTool} />
+            <AddToolForm options={toolOptions} existing={group.tools.map((t) => ({ toolId: t.tool.id, entryItemId: t.entryItemId }))} items={entryItems} onAdd={onAddTool} />
             <div className="meta" style={{ marginTop: 6, fontSize: 12.5 }}>
               Need something that isn’t in stock?{' '}
               <a href="/material-requests" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary-green)', fontWeight: 600 }}>
@@ -1266,13 +1295,20 @@ function DriverRemarksInput({ value, onSave }: { value: string; onSave: (v: stri
 
 function AddToolForm({
   options,
-  existingIds,
+  existing,
+  items,
   onAdd,
 }: {
   options: ToolOption[];
-  existingIds: string[];
-  onAdd: (toolId: string, quantityRequested: number) => void;
+  existing: { toolId: string; entryItemId: string | null }[];
+  items: WorkItem[];
+  onAdd: (toolId: string, quantityRequested: number, entryItemId: string | null) => void;
 }) {
+  // Pick the work item first when the entry has some; a material can be requested once per work item.
+  const [itemId, setItemId] = useState(items.length === 1 ? items[0].id : '');
+  const pickedItem = items.some((i) => i.id === itemId) ? itemId : items.length === 1 ? items[0].id : '';
+  const needsItem = items.length > 0 && !pickedItem;
+  const existingIds = existing.filter((e) => (e.entryItemId ?? '') === (items.length ? pickedItem : '')).map((e) => e.toolId);
   const [storeId, setStoreId] = useState('');
   const [toolId, setToolId] = useState('');
   const [qty, setQty] = useState('1');
@@ -1294,6 +1330,16 @@ function AddToolForm({
 
   return (
     <div className="bullet-input-row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+      {items.length > 1 && (
+        <select value={pickedItem} onChange={(e) => setItemId(e.target.value)} style={{ width: 220 }} aria-label="Work item">
+          <option value="">— For which work item… —</option>
+          {items.map((it) => (
+            <option key={it.id} value={it.id}>
+              {it.text}
+            </option>
+          ))}
+        </select>
+      )}
       <select
         value={storeId}
         onChange={(e) => {
@@ -1338,9 +1384,10 @@ function AddToolForm({
       <button
         className="btn btn-secondary"
         type="button"
-        disabled={!toolId || !qty || Number(qty) < 1 || (maxQty != null && Number(qty) > maxQty)}
+        disabled={needsItem || !toolId || !qty || Number(qty) < 1 || (maxQty != null && Number(qty) > maxQty)}
+        title={needsItem ? 'Pick the work item first' : undefined}
         onClick={() => {
-          onAdd(toolId, Number(qty) || 1);
+          onAdd(toolId, Number(qty) || 1, pickedItem || null);
           setToolId('');
           setQty('1');
         }}

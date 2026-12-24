@@ -21,7 +21,7 @@ type DistributionForPdf = {
     contact: string | null;
     drivers: { remarks: string | null; driverVehicle: { driverName: string; vehicle: string | null } }[];
     remarks: string[];
-    tools: (ToolRequisitionQty & { tool: { name: string; specification?: string | null } })[];
+    tools: (ToolRequisitionQty & { entryItemId?: string | null; tool: { name: string; specification?: string | null } })[];
     // The work choices (work items, then requisition work); a worker on one
     // (workKey) prints beside it.
     workOptions?: { key: string; label: string }[];
@@ -162,17 +162,24 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // no worker on any item this is one block — the roster as before.
       const choices = cluster.flatMap((g) => g.workOptions ?? []);
       const choiceKeys = new Set(choices.map((c) => c.key));
-      const blocks: { desc: string[]; workers: Listed[] }[] = [];
+      const blocks: { key: string; desc: string[]; workers: Listed[] }[] = [];
       const usedTexts = new Set<string>();
       for (const c of choices) {
         const on = listed.filter((w) => w.workKey === c.key);
         if (on.length === 0) continue;
-        blocks.push({ desc: [c.label], workers: byDesig(on) });
+        blocks.push({ key: c.key, desc: [c.label], workers: byDesig(on) });
+        usedTexts.add(c.label);
+      }
+      // A work item with materials but no workers still gets its own row, so its materials print beside it.
+      const toolItemKeys = new Set(cluster.flatMap((g) => g.tools).filter((t) => t.entryItemId && issuedQuantity(t) !== 0).map((t) => `item:${t.entryItemId}`));
+      for (const c of choices) {
+        if (!toolItemKeys.has(c.key) || blocks.some((b) => b.key === c.key)) continue;
+        blocks.push({ key: c.key, desc: [c.label], workers: [] });
         usedTexts.add(c.label);
       }
       const rest = byDesig(listed.filter((w) => !w.workKey || !choiceKeys.has(w.workKey)));
       const restDesc = cluster.flatMap((g) => g.remarks).filter((r) => !usedTexts.has(r));
-      if (blocks.length === 0 || rest.length > 0 || restDesc.length > 0) blocks.push({ desc: restDesc, workers: rest });
+      if (blocks.length === 0 || rest.length > 0 || restDesc.length > 0) blocks.push({ key: '', desc: restDesc, workers: rest });
       const allWorkers = blocks.flatMap((b) => b.workers);
       // A block with no workers still prints one row so its work shows.
       const blockRows = (b: (typeof blocks)[number]) => Math.max(b.workers.length, 1);
@@ -204,10 +211,19 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
       // Issued quantity once Store & Procurement has issued it, the requested
       // one until then; a line issued as 0 isn't going out at all.
       const combinedTools = cluster.flatMap((g) => g.tools).filter((t) => issuedQuantity(t) !== 0);
-      const toolsLabel =
-        combinedTools.length > 0
-          ? bulletList(combinedTools.map((t) => `${t.tool.name}${t.tool.specification ? ' — ' + t.tool.specification : ''} (${issuedQuantity(t) ?? t.quantityRequested})`))
-          : '--NA--';
+      const toolText = (t: (typeof combinedTools)[number]) => `${t.tool.name}${t.tool.specification ? ' — ' + t.tool.specification : ''} (${issuedQuantity(t) ?? t.quantityRequested})`;
+      const toolsLabel = combinedTools.length > 0 ? bulletList(combinedTools.map(toolText)) : '--NA--';
+      // Once materials name their work item, each work item's block shows its own materials;
+      // the last (general) block takes materials with no work item.
+      const perItemTools = combinedTools.some((t) => t.entryItemId);
+      const blockKeys = new Set(blocks.map((b) => b.key));
+      const blockTools = (key: string) => {
+        const list = combinedTools.filter((t) => {
+          const k = t.entryItemId ? `item:${t.entryItemId}` : '';
+          return key ? k === key : !k || !blockKeys.has(k);
+        });
+        return list.length ? bulletList(list.map(toolText)) : '--NA--';
+      };
       const siteLocation = cluster[0].siteLocation;
 
       let rowIndex = 0;
@@ -235,7 +251,13 @@ export function buildWorkDistributionHtml(dist: DistributionForPdf, brand: Brand
                <td rowspan="${workerCount}">${esc(siteLocation)}${contactHtml}</td>`
               : '';
           const descCell = j === 0 ? `<td rowspan="${blockRows(block)}">${bulletList(block.desc)}</td>` : '';
-          const toolsCell = i === 0 ? `<td rowspan="${workerCount}">${toolsLabel}</td>` : '';
+          const toolsCell = perItemTools
+            ? j === 0
+              ? `<td rowspan="${blockRows(block)}">${blockTools(block.key)}</td>`
+              : ''
+            : i === 0
+              ? `<td rowspan="${workerCount}">${toolsLabel}</td>`
+              : '';
           return `<tr><td>${slNo}</td>${nameCell}${dietTd}${leadCells}${descCell}${toolsCell}</tr>`;
         });
       });

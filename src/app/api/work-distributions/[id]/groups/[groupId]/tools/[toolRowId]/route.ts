@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { canUserFillNode, isStoreProcurementHead, isStoreProcurementHeadStrict, getGroupOrgNodeId } from '@/lib/org';
 import { issuedQuantity, usedQuantity } from '@/lib/toolRequisition';
 import { getClaimedQuantities } from '@/lib/toolStock';
+import { groupWorkItemIds } from '@/lib/groupWorkItem';
 
 function parseCount(v: unknown): number | null {
   const n = Number(v);
@@ -60,14 +61,14 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   const body = await req.json();
   const data: Record<string, any> = {};
 
-  const wantsHeadEdit = body.quantityRequested !== undefined || body.rate !== undefined;
+  const wantsHeadEdit = body.quantityRequested !== undefined || body.rate !== undefined || body.entryItemId !== undefined;
   const wantsStoreEdit = body.quantityIssued !== undefined || body.quantityReturned !== undefined;
 
   if (wantsHeadEdit) {
     const isUsingHead = await canUserFillNode(user, groupOrgNodeId);
     // Rate has always also been editable by Store & Procurement.
     const mayEditRate = isUsingHead || (await isStoreProcurementHead(user));
-    if (body.quantityRequested !== undefined && !isUsingHead) {
+    if ((body.quantityRequested !== undefined || body.entryItemId !== undefined) && !isUsingHead) {
       return NextResponse.json({ error: 'Only the requesting unit’s head can change the requested quantity.' }, { status: 403 });
     }
     if (body.rate !== undefined && !mayEditRate) {
@@ -78,6 +79,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
     }
 
     if (body.rate !== undefined) data.rate = body.rate === '' || body.rate == null ? null : Number(body.rate);
+
+    // Move the line to another work item of the group (allowed after issue too — it only says what it was for).
+    if (body.entryItemId !== undefined) {
+      const entryItemId = typeof body.entryItemId === 'string' && body.entryItemId ? body.entryItemId : null;
+      const itemIds = await groupWorkItemIds(params.groupId);
+      if (entryItemId && !itemIds.includes(entryItemId)) return NextResponse.json({ error: 'That work item is not in this group.' }, { status: 400 });
+      const clash = await prisma.workDistributionGroupTool.findFirst({ where: { groupId: params.groupId, toolId: row.toolId, entryItemId, id: { not: row.id } } });
+      if (clash) return NextResponse.json({ error: 'This material is already requested for that work item.' }, { status: 409 });
+      data.entryItemId = entryItemId;
+    }
 
     if (body.quantityRequested !== undefined) {
       if (row.issued) {

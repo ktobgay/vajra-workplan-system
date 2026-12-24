@@ -15,6 +15,7 @@ import {
   Gauge,
   Wallet,
   ScrollText,
+  Award,
   KeyRound,
   LogOut,
   Menu,
@@ -75,6 +76,7 @@ const ALL_NAV: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: Gauge },
   { href: '/expense-statement', label: 'Expense & Income', icon: Wallet },
   { href: '/muster-roll', label: 'Muster Roll', icon: ScrollText },
+  { href: '/pms', label: 'PMS', icon: Award },
   { href: '/account', label: 'Account', icon: KeyRound },
   ...ADMIN_NAV,
   ACCESS_NAV,
@@ -105,6 +107,16 @@ function useNavAccess() {
     fetch('/api/muster-rolls?access=1')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setCanMusterRoll(!!d?.access?.canView))
+      .catch(() => {});
+  }, [session?.user]);
+  // PMS: Admin, Director, HR & Admin head and named assessors. The badge is an
+  // assessor's people still to mark, once they have been reminded.
+  const [pms, setPms] = useState<{ canView: boolean; pending: number }>({ canView: false, pending: 0 });
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch('/api/pms?access=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setPms({ canView: !!d?.access?.canView, pending: d?.pendingForMe ?? 0 }))
       .catch(() => {});
   }, [session?.user]);
   // Any division/section/unit head gets their own Expense Dashboard.
@@ -206,6 +218,7 @@ function useNavAccess() {
     operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
   if (canMusterRoll) operations.push({ href: '/muster-roll', label: 'Muster Roll', icon: ScrollText });
+  if (pms.canView) operations.push({ href: '/pms', label: 'PMS', icon: Award, badge: pms.pending || undefined, badgeTitle: pms.pending ? `${pms.pending} still to assess` : undefined });
   if (!isAdmin && decide(access, 'masterData', isRealStoreHead || isRealMechanicalHead))
     operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 

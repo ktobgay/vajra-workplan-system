@@ -1459,3 +1459,95 @@ model PersonPhoto {
   @@unique([kind, subjectId])
   @@map("person_photos")
 }
+
+// ---- PMS (performance assessments) ----
+// One row holds the whole PMS setup: rating scale, criteria and each unit's
+// assessors (JSON, see src/lib/pms.ts PmsConfig).
+model PmsSetting {
+  id        String   @id @default("main")
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("pms_settings")
+}
+
+// One assessor's marks for one person in one month.
+model PmsAssessment {
+  id               String   @id @default(cuid())
+  period           String // YYYY-MM
+  subjectKind      String // USER | WORKER | DRIVER
+  subjectId        String
+  subjectName      String
+  designation      String   @default("")
+  unitId           String   @default("")
+  unitName         String   @default("")
+  tier             String // BELOW_SUPERVISOR | ABOVE_SUPERVISOR
+  maxRating        Int
+  scores           Json // criterion id -> rating
+  criterionRemarks Json? // criterion id -> remark (required for a rating of 1 or less)
+  criteria         Json // the criteria as they were when marked
+  totalScore       Float
+  percentage       Float
+  grade            String
+  wordRating       String
+  recommendation   String
+  matrixCategory   String
+  lackingAreas     Json
+  trainingPlan     Json
+  remarks          String   @default("")
+  assessorId       String
+  assessorName     String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([period, subjectKind, subjectId, assessorId])
+  @@index([period])
+  @@map("pms_assessments")
+}
+
+// A person sent to HR for training / counselling after an assessment month.
+model PmsHrFollowup {
+  id               String    @id @default(cuid())
+  period           String
+  subjectKind      String
+  subjectId        String
+  subjectName      String
+  designation      String    @default("")
+  unitName         String    @default("")
+  avgPercentage    Float
+  matrixCategory   String
+  lackingAreas     Json
+  trainingPlan     Json
+  actionNext       String    @default("")
+  instruction      String    @default("")
+  sentBy           String
+  sentAt           DateTime  @default(now())
+  status           String    @default("PENDING_HR") // PENDING_HR | IN_PROGRESS | TRAINING_SCHEDULED | COUNSELLED | COMPLETED
+  decision         String?
+  owner            String?
+  targetDate       String?
+  actionTaken      String    @default("")
+  updatedBy        String?
+  updatedAt        DateTime? @updatedAt
+  weeklyUpdates    Json      @default("[]") // [{ weekLabel, progress, note, by, at }]
+  logs             Json      @default("[]") // [{ by, note, status, at }]
+
+  @@unique([period, subjectKind, subjectId])
+  @@map("pms_hr_followups")
+}
+
+// "Please finish your assessments by ..." shown to an assessor on the PMS page.
+model PmsReminder {
+  id           String   @id @default(cuid())
+  period       String
+  assessorId   String
+  pendingCount Int
+  dueDate      String // YYYY-MM-DD
+  message      String
+  sentBy       String
+  sentAt       DateTime @default(now())
+
+  @@unique([period, assessorId])
+  @@map("pms_reminders")
+}

@@ -53,7 +53,10 @@ export async function PUT(req: NextRequest) {
     aboveCriteria: normalizeCriteriaList(raw.aboveCriteria, DEFAULT_PMS_CONFIG.aboveCriteria),
     deptAssessors,
     designatedAssessors: Array.isArray(raw.designatedAssessors)
-      ? raw.designatedAssessors.filter((x) => !!x && userIds.has(x.userId) && unitIds.has(x.departmentId))
+      ? raw.designatedAssessors
+          .filter((x) => !!x && userIds.has(x.userId))
+          // No department is picked any more; one left from before is kept only if it still exists.
+          .map((x) => ({ userId: x.userId, departmentId: typeof x.departmentId === 'string' && unitIds.has(x.departmentId) ? x.departmentId : '' }))
       : [],
     assessorSubjects,
     hrViewerIds: ids(raw.hrViewerIds).filter((u) => userIds.has(u)),

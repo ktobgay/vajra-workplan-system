@@ -141,6 +141,7 @@ async function loadSubjects(actor: PmsActor) {
         subjectId: w.id,
         name: w.name,
         designation: w.designation,
+        category: w.category,
         departmentId: deptId,
         departmentName: w.orgNode?.name || 'Site Operations',
         defaultTier: inferDefaultTier('WORKER', w.designation),

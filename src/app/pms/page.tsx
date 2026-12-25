@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import ExcelJS from 'exceljs';
-import { Award, CheckCircle2, Download, Search, Star } from 'lucide-react';
+import { CheckCircle2, Download, Search, Star } from 'lucide-react';
 import type { PmsAssessmentRecord, PmsAssessorReminder, PmsConfig, PmsHrFollowupRecord, PmsTier } from '@/lib/pms';
 import PmsAdminPanel from '@/components/pms/PmsAdminPanel';
 import { localMonth, computePmsGrade, computeWeightedPmsMetrics, formatTierLabel, getDefaultAssessmentPeriod, getDefaultDueDateForPeriod } from '@/lib/pms';
@@ -439,14 +439,6 @@ export default function PmsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Award size={24} color="#2e7d32" /> PMS — Performance Management System
-          </h1>
-          <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
-            Department-wise assessment · Rating Scale: <b>Out of {maxRating}</b> · Set up under PMS Config &amp; Matrix
-          </div>
-        </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {availablePeriods.length > 0 && (
             <select

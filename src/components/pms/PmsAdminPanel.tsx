@@ -10,9 +10,9 @@ import { formatDateTime12h } from '@/lib/format';
 import { DEFAULT_PMS_CONFIG, computePmsMatrixAnalysis, computeWeightedPmsMetrics, formatTierLabel, getDefaultAssessmentPeriod, getDefaultDueDateForPeriod, normalizeCriteriaList, type PmsConfig } from '@/lib/pms';
 
 const darkInp: React.CSSProperties = {
-  background: 'var(--adm-inp-bg, #0f172a)',
-  color: 'var(--adm-text, #f8fafc)',
-  border: '1px solid var(--adm-border, #334155)',
+  background: 'var(--bg-card)',
+  color: 'var(--text-main)',
+  border: '1px solid var(--border-strong)',
   borderRadius: 8,
   padding: '8px 11px',
   fontSize: 13,
@@ -21,11 +21,11 @@ const darkInp: React.CSSProperties = {
 };
 
 const glassCard: React.CSSProperties = {
-  background: 'var(--adm-card, rgba(15, 23, 42, 0.85))',
-  border: '1px solid var(--adm-border, rgba(51, 65, 85, 0.85))',
+  background: 'var(--bg-card)',
+  border: '1px solid var(--border)',
   borderRadius: 14,
   padding: 16,
-  boxShadow: 'var(--adm-shadow, 0 10px 30px rgba(0, 0, 0, 0.35))',
+  boxShadow: 'var(--shadow)',
 };
 
 export default function PmsAdminPanel() {
@@ -36,7 +36,6 @@ export default function PmsAdminPanel() {
   const [newCritTitle, setNewCritTitle] = useState('');
   const [newCritDesc, setNewCritDesc] = useState('');
   const [newCritWeight, setNewCritWeight] = useState('10');
-  const [pmsDeptId] = useState('');
   const [pmsCfg, setPmsCfg] = useState<PmsConfig>(DEFAULT_PMS_CONFIG);
   const [pmsSubjects, setPmsSubjects] = useState<any[]>([]);
   const [pmsNewEmpName, setPmsNewEmpName] = useState('');
@@ -64,9 +63,6 @@ export default function PmsAdminPanel() {
   const [pmsSelectedAssessorId, setPmsSelectedAssessorId] = useState('');
   const [pmsAssessorEmpSearch, setPmsAssessorEmpSearch] = useState('');
   const [pmsNewAssessorUserId, setPmsNewAssessorUserId] = useState('');
-  const [pmsNewAssessorDeptId, setPmsNewAssessorDeptId] = useState('');
-  const [pmsNewAssessorDeptSearch, setPmsNewAssessorDeptSearch] = useState('');
-  const [pmsDeptDropdownOpen, setPmsDeptDropdownOpen] = useState(false);
   const [pmsAssessorUserSearch, setPmsAssessorUserSearch] = useState('');
   const [pmsAssessorDropdownOpen, setPmsAssessorDropdownOpen] = useState(false);
   const [pmsActiveFollowup, setPmsActiveFollowup] = useState<any | null>(null);
@@ -165,13 +161,13 @@ export default function PmsAdminPanel() {
               <div style={{ ...glassCard, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 16 }}>PMS — Performance Management Configuration</h3>
-                  <div style={{ fontSize: 12, color: '#94a3b8' }}>Rating scale is Out of 4 (1 to 4, decimals allowed). Manage Professional, Technical &amp; Operational and Supervisor &amp; Management criteria, and Department-wise Assessors.</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Rating scale is Out of 4 (1 to 4, decimals allowed). Manage Professional, Technical &amp; Operational and Supervisor &amp; Management criteria, and Department-wise Assessors.</div>
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={() => setPmsRulesOpen(true)}
-                    style={{ background: '#1e293b', color: '#fbbf24', border: '1px solid #334155', padding: '7px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                    style={{ background: 'var(--bg-subtle)', color: 'var(--warning)', border: '1px solid var(--border)', padding: '7px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                   >
                     Marking Rules (1–4)
                   </button>
@@ -179,7 +175,7 @@ export default function PmsAdminPanel() {
                     type="button"
                     disabled={saving === 'pms_config'}
                     onClick={() => void saveSetting('pms_config', pmsCfg, 'PMS Configuration')}
-                    style={{ background: '#10b981', color: '#050811', border: 0, padding: '8px 16px', borderRadius: 8, fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}
+                    style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, padding: '8px 16px', borderRadius: 8, fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}
                   >
                     {saving === 'pms_config' ? 'Saving…' : 'Save PMS Config'}
                   </button>
@@ -187,7 +183,7 @@ export default function PmsAdminPanel() {
               </div>
 
               {/* PMS Sub-Sections Bar */}
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', background: '#0b1222', border: '1px solid #1e293b', borderRadius: 10, padding: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 10, padding: 8 }}>
                 {[
                   { id: 'CRITERIA' as const, label: '1. Rating Scale & Criteria' },
                   { id: 'ASSESSORS' as const, label: `2. Assessors & Employees (${pmsSubjects.length})` },
@@ -199,9 +195,9 @@ export default function PmsAdminPanel() {
                     type="button"
                     onClick={() => setPmsSubTab(st.id)}
                     style={{
-                      background: pmsSubTab === st.id ? 'linear-gradient(135deg, #10b981, #059669)' : '#0f172a',
-                      color: pmsSubTab === st.id ? '#050811' : '#cbd5e1',
-                      border: pmsSubTab === st.id ? '1px solid #10b981' : '1px solid #1e293b',
+                      background: pmsSubTab === st.id ? 'linear-gradient(135deg, var(--color-primary-green), var(--color-dark-forest))' : 'var(--bg-card)',
+                      color: pmsSubTab === st.id ? '#fff' : 'var(--text-main)',
+                      border: pmsSubTab === st.id ? '1px solid var(--color-primary-green)' : '1px solid var(--border)',
                       borderRadius: 8,
                       padding: '8px 14px',
                       fontWeight: 800,
@@ -220,12 +216,12 @@ export default function PmsAdminPanel() {
               <div style={{ ...glassCard, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                 <div>
                   <b style={{ fontSize: 14 }}>Rating Scale (Max Marks per Criterion)</b>
-                  <div style={{ fontSize: 12, color: '#94a3b8' }}>All criteria must be rated out of 4 (1 to 4, decimal points allowed).</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>All criteria must be rated out of 4 (1 to 4, decimal points allowed).</div>
                 </div>
                 <span style={{
-                  background: 'rgba(16, 185, 129, 0.16)',
-                  color: '#34d399',
-                  border: '1px solid rgba(16, 185, 129, 0.45)',
+                  background: 'var(--green-50)',
+                  color: 'var(--color-primary-green)',
+                  border: '1px solid var(--green-100)',
                   borderRadius: 8,
                   padding: '7px 14px',
                   fontWeight: 800,
@@ -261,7 +257,7 @@ export default function PmsAdminPanel() {
                 <input type="text" placeholder="Criterion Title *" required value={newCritTitle} onChange={(e) => setNewCritTitle(e.target.value)} style={darkInp} />
                 <input type="text" placeholder="Description (optional)" value={newCritDesc} onChange={(e) => setNewCritDesc(e.target.value)} style={darkInp} />
                 <input type="number" min={0} max={100} step={0.5} placeholder="Weightage %" value={newCritWeight} onChange={(e) => setNewCritWeight(e.target.value)} style={darkInp} title="Weightage (%)" />
-                <button type="submit" style={{ background: '#38bdf8', color: '#050811', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}>
+                <button type="submit" style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}>
                   + Add Criterion
                 </button>
               </form>
@@ -269,8 +265,8 @@ export default function PmsAdminPanel() {
               {/* Criteria Lists */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
                 {[
-                  { key: 'belowCriteria' as const, label: 'Professional, Technical & Operational', accent: '#38bdf8' },
-                  { key: 'aboveCriteria' as const, label: 'Supervisor & Management', accent: '#a78bfa' },
+                  { key: 'belowCriteria' as const, label: 'Professional, Technical & Operational', accent: 'var(--color-dark-forest)' },
+                  { key: 'aboveCriteria' as const, label: 'Supervisor & Management', accent: 'var(--color-soft-clay)' },
                 ].map((grp) => {
                   const totalWeight = pmsCfg[grp.key].reduce((s, x) => s + (Number(x.weightage) || 0), 0);
                   return (
@@ -282,17 +278,17 @@ export default function PmsAdminPanel() {
                           fontWeight: 800,
                           padding: '3px 8px',
                           borderRadius: 99,
-                          background: Math.abs(totalWeight - 100) < 0.01 ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.18)',
-                          color: Math.abs(totalWeight - 100) < 0.01 ? '#34d399' : '#fbbf24',
+                          background: Math.abs(totalWeight - 100) < 0.01 ? 'var(--green-50)' : 'var(--gold-50)',
+                          color: Math.abs(totalWeight - 100) < 0.01 ? 'var(--color-primary-green)' : 'var(--warning)',
                         }}>
                           Total Weight: {Number(totalWeight.toFixed(1))}%
                         </span>
                       </div>
                       {pmsCfg[grp.key].map((c, idx) => (
-                        <div key={c.id} style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div key={c.id} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 9, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <div style={{ flex: 1 }}>
                             <b>{idx + 1}. {c.title}</b>
-                            {c.description && <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{c.description}</div>}
+                            {c.description && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{c.description}</div>}
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <input
@@ -311,11 +307,11 @@ export default function PmsAdminPanel() {
                               style={{ ...darkInp, width: 64, padding: '4px 6px', fontSize: 12, textAlign: 'right' }}
                               title="Weightage %"
                             />
-                            <span style={{ fontSize: 11, color: '#94a3b8' }}>%</span>
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>%</span>
                             <button
                               type="button"
                               onClick={() => setPmsCfg({ ...pmsCfg, [grp.key]: pmsCfg[grp.key].filter((x) => x.id !== c.id) })}
-                              style={{ background: 'rgba(239,68,68,0.16)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, padding: '4px 8px', fontSize: 11, cursor: 'pointer' }}
+                              style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid #ecc3c3', borderRadius: 6, padding: '4px 8px', fontSize: 11, cursor: 'pointer' }}
                             >
                               Remove
                             </button>
@@ -339,7 +335,7 @@ export default function PmsAdminPanel() {
                   ...designatedList,
                   ...Object.keys(assessorMap)
                     .filter((uid) => !designatedIds.has(uid) && (assessorMap[uid] || []).length > 0)
-                    .map((uid) => ({ userId: uid, departmentId: pmsDeptId || data.orgNodesList?.[0]?.id || '' })),
+                    .map((uid) => ({ userId: uid, departmentId: '' })),
                 ];
 
                 const configuredAssessors = allDesignated.map((d) => {
@@ -352,7 +348,7 @@ export default function PmsAdminPanel() {
                     name: sub?.name || u?.name || d.userId,
                     designation: sub?.designation || u?.designation || '',
                     departmentId: d.departmentId,
-                    departmentName: dept?.name || sub?.departmentName || 'All Depts',
+                    departmentName: dept?.name || sub?.departmentName || 'Management',
                     count,
                   };
                 });
@@ -362,7 +358,10 @@ export default function PmsAdminPanel() {
                   : configuredAssessors[0]?.id || '';
                 const assignedKeys = new Set<string>(activeAssessorId ? assessorMap[activeAssessorId] || [] : []);
                 const q = pmsAssessorEmpSearch.trim().toLowerCase();
+                // Who can be put under an assessor: users (management / staff),
+                // technicians and drivers.
                 const filteredSubjects = pmsSubjects.filter((s) => {
+                  if (!(s.subjectKind === 'USER' || s.subjectKind === 'DRIVER' || (s.subjectKind === 'WORKER' && s.category === 'TECHNICIAN'))) return false;
                   if (s.subjectKind === 'USER' && s.subjectId === activeAssessorId) return false;
                   if (!q) return true;
                   return `${s.name} ${s.designation} ${s.departmentName} ${s.subjectKind}`.toLowerCase().includes(q);
@@ -384,27 +383,29 @@ export default function PmsAdminPanel() {
                         type="button"
                         disabled={saving === 'pms_config'}
                         onClick={() => void saveSetting('pms_config', pmsCfg, 'Assessor Setup')}
-                        style={{ background: '#10b981', color: '#050811', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}
+                        style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12.5, cursor: 'pointer' }}
                       >
                         {saving === 'pms_config' ? 'Saving…' : 'Save Assessors & Teams'}
                       </button>
                     </div>
 
                     {/* Step 1: Designate an Employee as an Assessor */}
-                    <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <b style={{ fontSize: 13.5, color: '#38bdf8' }}>1. Search &amp; Make an Employee an Assessor</b>
+                    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <b style={{ fontSize: 13.5, color: 'var(--color-dark-forest)' }}>1. Search &amp; Make a User an Assessor</b>
                       {(() => {
                         const aq = pmsAssessorUserSearch.trim().toLowerCase();
-                        const matchingEmployees = pmsSubjects.filter((s) =>
+                        // Only users (management / staff) can be assessors.
+                        const userSubjects = pmsSubjects.filter((s) => s.subjectKind === 'USER');
+                        const matchingEmployees = userSubjects.filter((s) =>
                           !aq ? true : `${s.name} ${s.designation || ''} ${s.departmentName || ''}`.toLowerCase().includes(aq)
                         );
                         return (
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                             <div style={{ flex: '1 1 260px', position: 'relative' }}>
-                              <label style={{ display: 'block', fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>Search &amp; Select Employee ({pmsSubjects.length})</label>
+                              <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Search &amp; Select User ({userSubjects.length})</label>
                               <input
                                 type="text"
-                                placeholder="Type employee name…"
+                                placeholder="Type a user's name…"
                                 value={pmsAssessorUserSearch}
                                 onFocus={() => setPmsAssessorDropdownOpen(true)}
                                 onBlur={() => setTimeout(() => setPmsAssessorDropdownOpen(false), 150)}
@@ -416,9 +417,9 @@ export default function PmsAdminPanel() {
                                 style={darkInp}
                               />
                               {pmsAssessorDropdownOpen && (
-                                <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, zIndex: 30, background: '#020617', border: '1px solid #334155', borderRadius: 8, maxHeight: 220, overflowY: 'auto', boxShadow: '0 10px 25px rgba(0,0,0,0.45)' }}>
+                                <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, zIndex: 30, background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 8, maxHeight: 220, overflowY: 'auto', boxShadow: 'var(--shadow)' }}>
                                   {matchingEmployees.length === 0 ? (
-                                    <div style={{ padding: '8px 10px', fontSize: 12, color: '#94a3b8' }}>No matching employee</div>
+                                    <div style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-muted)' }}>No matching employee</div>
                                   ) : (
                                     matchingEmployees.map((s) => (
                                       <button
@@ -435,94 +436,44 @@ export default function PmsAdminPanel() {
                                           width: '100%',
                                           textAlign: 'left',
                                           padding: '7px 10px',
-                                          background: s.subjectId === pmsNewAssessorUserId ? 'rgba(56,189,248,0.18)' : 'transparent',
+                                          background: s.subjectId === pmsNewAssessorUserId ? 'var(--green-50)' : 'transparent',
                                           border: 0,
-                                          borderBottom: '1px solid rgba(255,255,255,0.06)',
-                                          color: '#e2e8f0',
+                                          borderBottom: '1px solid var(--border)',
+                                          color: 'var(--text-main)',
                                           fontSize: 12,
                                           cursor: 'pointer',
                                         }}
                                       >
-                                        <b>{s.name}</b> <span style={{ color: '#94a3b8' }}>({s.designation} · {s.departmentName})</span>
+                                        <b>{s.name}</b> <span style={{ color: 'var(--text-muted)' }}>({s.designation} · {s.departmentName})</span>
                                       </button>
                                     ))
                                   )}
                                 </div>
                               )}
                             </div>
-                            <div style={{ flex: '1 1 220px', position: 'relative' }}>
-                              <label style={{ display: 'block', fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>Select Department</label>
-                              <input
-                                type="text"
-                                placeholder="Search or pick department…"
-                                value={pmsNewAssessorDeptSearch}
-                                onFocus={() => setPmsDeptDropdownOpen(true)}
-                                onBlur={() => setTimeout(() => setPmsDeptDropdownOpen(false), 150)}
-                                onChange={(e) => {
-                                  setPmsNewAssessorDeptSearch(e.target.value);
-                                  setPmsNewAssessorDeptId('');
-                                  setPmsDeptDropdownOpen(true);
-                                }}
-                                style={darkInp}
-                              />
-                              {pmsDeptDropdownOpen && (
-                                <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 4, zIndex: 30, background: '#020617', border: '1px solid #334155', borderRadius: 8, maxHeight: 200, overflowY: 'auto', boxShadow: '0 10px 25px rgba(0,0,0,0.45)' }}>
-                                  {(data.orgNodesList || [])
-                                    .filter((n: any) => !pmsNewAssessorDeptSearch.trim() || n.name.toLowerCase().includes(pmsNewAssessorDeptSearch.trim().toLowerCase()))
-                                    .map((n: any) => (
-                                      <button
-                                        key={n.id}
-                                        type="button"
-                                        onMouseDown={(e) => {
-                                          e.preventDefault();
-                                          setPmsNewAssessorDeptId(n.id);
-                                          setPmsNewAssessorDeptSearch(n.name);
-                                          setPmsDeptDropdownOpen(false);
-                                        }}
-                                        style={{
-                                          display: 'block',
-                                          width: '100%',
-                                          textAlign: 'left',
-                                          padding: '7px 10px',
-                                          background: n.id === pmsNewAssessorDeptId ? 'rgba(56,189,248,0.18)' : 'transparent',
-                                          border: 0,
-                                          borderBottom: '1px solid rgba(255,255,255,0.06)',
-                                          color: '#e2e8f0',
-                                          fontSize: 12,
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        {n.name}
-                                      </button>
-                                    ))}
-                                </div>
-                              )}
-                            </div>
                             <button
                               type="button"
-                              disabled={!pmsNewAssessorUserId || !pmsNewAssessorDeptId}
+                              disabled={!pmsNewAssessorUserId}
                               onClick={() => {
-                                if (!pmsNewAssessorUserId || !pmsNewAssessorDeptId) return;
+                                if (!pmsNewAssessorUserId) return;
                                 const nextList = [
                                   ...allDesignated.filter((d) => d.userId !== pmsNewAssessorUserId),
-                                  { userId: pmsNewAssessorUserId, departmentId: pmsNewAssessorDeptId },
+                                  { userId: pmsNewAssessorUserId, departmentId: '' },
                                 ];
                                 setPmsCfg({ ...pmsCfg, designatedAssessors: nextList });
                                 setPmsSelectedAssessorId(pmsNewAssessorUserId);
                                 setPmsNewAssessorUserId('');
-                                setPmsNewAssessorDeptId('');
-                                setPmsNewAssessorDeptSearch('');
                                 setPmsAssessorUserSearch('');
                               }}
                               style={{
-                                background: pmsNewAssessorUserId && pmsNewAssessorDeptId ? '#38bdf8' : '#1e293b',
-                                color: pmsNewAssessorUserId && pmsNewAssessorDeptId ? '#050811' : '#64748b',
+                                background: pmsNewAssessorUserId ? 'var(--color-primary-green)' : 'var(--bg-subtle)',
+                                color: pmsNewAssessorUserId ? '#fff' : 'var(--text-muted)',
                                 border: 0,
                                 borderRadius: 8,
                                 padding: '8px 14px',
                                 fontWeight: 800,
                                 fontSize: 12,
-                                cursor: pmsNewAssessorUserId && pmsNewAssessorDeptId ? 'pointer' : 'not-allowed',
+                                cursor: pmsNewAssessorUserId ? 'pointer' : 'not-allowed',
                               }}
                             >
                               + Make Assessor
@@ -543,9 +494,9 @@ export default function PmsAdminPanel() {
                                 padding: '5px 10px',
                                 borderRadius: 99,
                                 fontSize: 11.5,
-                                background: ca.id === activeAssessorId ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.05)',
-                                border: ca.id === activeAssessorId ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.12)',
-                                color: ca.id === activeAssessorId ? '#38bdf8' : '#cbd5e1',
+                                background: ca.id === activeAssessorId ? 'var(--green-50)' : 'var(--bg-subtle)',
+                                border: ca.id === activeAssessorId ? '1px solid var(--color-primary-green)' : '1px solid var(--border)',
+                                color: ca.id === activeAssessorId ? 'var(--color-dark-forest)' : 'var(--text-main)',
                               }}
                             >
                               <button
@@ -565,7 +516,7 @@ export default function PmsAdminPanel() {
                                   setPmsCfg({ ...pmsCfg, designatedAssessors: nextDesignated, assessorSubjects: nextSubjects });
                                   if (activeAssessorId === ca.id) setPmsSelectedAssessorId('');
                                 }}
-                                style={{ background: 'none', border: 0, color: '#f87171', fontWeight: 800, cursor: 'pointer', padding: '0 2px', fontSize: 13 }}
+                                style={{ background: 'none', border: 0, color: 'var(--danger)', fontWeight: 800, cursor: 'pointer', padding: '0 2px', fontSize: 13 }}
                               >
                                 ×
                               </button>
@@ -577,9 +528,9 @@ export default function PmsAdminPanel() {
 
                     {/* Step 2: Search & Multi-Select Employees for the selected Assessor */}
                     {activeAssessorId ? (
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                          <b style={{ fontSize: 13.5, color: '#38bdf8' }}>
+                          <b style={{ fontSize: 13.5, color: 'var(--color-dark-forest)' }}>
                             2. Assign Employees under {activeAssessorObj?.name} ({activeAssessorObj?.departmentName}) — {assignedKeys.size} selected
                           </b>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -596,7 +547,7 @@ export default function PmsAdminPanel() {
                                 const next = Array.from(new Set([...assignedKeys, ...filteredSubjects.map((s) => `${s.subjectKind}:${s.subjectId}`)]));
                                 setPmsCfg({ ...pmsCfg, assessorSubjects: { ...(pmsCfg.assessorSubjects || {}), [activeAssessorId]: next } });
                               }}
-                              style={{ background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', borderRadius: 6, padding: '6px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                              style={{ background: 'var(--bg-subtle)', color: 'var(--text-main)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
                             >
                               Select All Filtered ({filteredSubjects.length})
                             </button>
@@ -605,7 +556,7 @@ export default function PmsAdminPanel() {
                               onClick={() => {
                                 setPmsCfg({ ...pmsCfg, assessorSubjects: { ...(pmsCfg.assessorSubjects || {}), [activeAssessorId]: [] } });
                               }}
-                              style={{ background: '#1e293b', color: '#94a3b8', border: '1px solid #334155', borderRadius: 6, padding: '6px 10px', fontSize: 11.5, cursor: 'pointer' }}
+                              style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 10px', fontSize: 11.5, cursor: 'pointer' }}
                             >
                               Clear All
                             </button>
@@ -627,8 +578,8 @@ export default function PmsAdminPanel() {
                                   borderRadius: 8,
                                   cursor: 'pointer',
                                   fontSize: 12,
-                                  background: checked ? 'rgba(16,185,129,0.16)' : 'rgba(255,255,255,0.03)',
-                                  border: checked ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.08)',
+                                  background: checked ? 'var(--green-50)' : 'var(--bg-subtle)',
+                                  border: checked ? '1px solid var(--color-primary-green)' : '1px solid var(--border)',
                                 }}
                               >
                                 <input
@@ -645,10 +596,10 @@ export default function PmsAdminPanel() {
                                   }}
                                 />
                                 <div style={{ minWidth: 0 }}>
-                                  <div style={{ fontWeight: 700, color: checked ? '#6ee7b7' : '#e2e8f0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  <div style={{ fontWeight: 700, color: checked ? 'var(--color-primary-green)' : 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {s.name}
                                   </div>
-                                  <div style={{ fontSize: 10.5, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {s.designation} · {s.departmentName}
                                   </div>
                                 </div>
@@ -750,8 +701,8 @@ export default function PmsAdminPanel() {
                   <div style={{ ...glassCard, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                       <div>
-                        <h4 style={{ margin: 0, fontSize: 15.5, color: '#34d399' }}>PMS Assessment Tracking &amp; Audit Log (Admin Only)</h4>
-                        <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                        <h4 style={{ margin: 0, fontSize: 15.5, color: 'var(--color-primary-green)' }}>PMS Assessment Tracking &amp; Audit Log (Admin Only)</h4>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           Complete audit of marks awarded by each assessor, timestamps, completed reviews, and pending assessments.
                         </div>
                       </div>
@@ -771,7 +722,7 @@ export default function PmsAdminPanel() {
                         <button
                           type="button"
                           onClick={() => setShowPmsMatrixLogic((v) => !v)}
-                          style={{ background: showPmsMatrixLogic ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.35)', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                          style={{ background: showPmsMatrixLogic ? 'var(--green-50)' : 'var(--bg-subtle)', color: 'var(--color-dark-forest)', border: '1px solid var(--green-100)', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
                         >
                           {showPmsMatrixLogic ? 'Hide Matrix Logic' : 'Matrix Logic & Rules (256+)'}
                         </button>
@@ -785,9 +736,9 @@ export default function PmsAdminPanel() {
                           type="button"
                           onClick={() => setPmsAuditView('COMPLETION')}
                           style={{
-                            background: pmsAuditView === 'COMPLETION' ? '#10b981' : '#1e293b',
-                            color: pmsAuditView === 'COMPLETION' ? '#050811' : '#e2e8f0',
-                            border: '1px solid #334155',
+                            background: pmsAuditView === 'COMPLETION' ? 'var(--color-primary-green)' : 'var(--bg-subtle)',
+                            color: pmsAuditView === 'COMPLETION' ? '#fff' : 'var(--text-main)',
+                            border: '1px solid var(--border)',
                             borderRadius: 8,
                             padding: '7px 12px',
                             fontWeight: 700,
@@ -801,9 +752,9 @@ export default function PmsAdminPanel() {
                           type="button"
                           onClick={() => setPmsAuditView('AUDIT')}
                           style={{
-                            background: pmsAuditView === 'AUDIT' ? '#38bdf8' : '#1e293b',
-                            color: pmsAuditView === 'AUDIT' ? '#050811' : '#e2e8f0',
-                            border: '1px solid #334155',
+                            background: pmsAuditView === 'AUDIT' ? 'var(--color-primary-green)' : 'var(--bg-subtle)',
+                            color: pmsAuditView === 'AUDIT' ? '#fff' : 'var(--text-main)',
+                            border: '1px solid var(--border)',
                             borderRadius: 8,
                             padding: '7px 12px',
                             fontWeight: 700,
@@ -817,8 +768,8 @@ export default function PmsAdminPanel() {
                           type="button"
                           onClick={() => setPmsExportOpen(true)}
                           style={{
-                            background: 'linear-gradient(135deg, #10b981, #059669)',
-                            color: '#050811',
+                            background: 'linear-gradient(135deg, var(--color-primary-green), var(--color-dark-forest))',
+                            color: '#fff',
                             border: 0,
                             borderRadius: 8,
                             padding: '7px 12px',
@@ -869,11 +820,11 @@ export default function PmsAdminPanel() {
                       };
 
                       return (
-                        <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                             <div>
-                              <b style={{ fontSize: 13, color: '#fbbf24' }}>Pending Assessors — Notify on PMS Tab ({pendingAssessors.length})</b>
-                              <div style={{ fontSize: 11.5, color: '#94a3b8' }}>Assessment window: 1st–10th of next month. Notify individual assessors or bulk-notify all pending assessors.</div>
+                              <b style={{ fontSize: 13, color: 'var(--warning)' }}>Pending Assessors — Notify on PMS Tab ({pendingAssessors.length})</b>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Assessment window: 1st–10th of next month. Notify individual assessors or bulk-notify all pending assessors.</div>
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                               <input
@@ -894,7 +845,7 @@ export default function PmsAdminPanel() {
                                 type="button"
                                 disabled={pendingAssessors.length === 0}
                                 onClick={() => void sendNotify(pendingAssessors.map((p) => ({ assessorId: p.assessorId, assessorName: p.assessorName, pendingCount: p.pendingCount })))}
-                                style={{ background: pendingAssessors.length ? '#f59e0b' : '#1e293b', color: pendingAssessors.length ? '#050811' : '#64748b', border: 0, borderRadius: 8, padding: '7px 12px', fontWeight: 800, fontSize: 12, cursor: pendingAssessors.length ? 'pointer' : 'not-allowed' }}
+                                style={{ background: pendingAssessors.length ? 'var(--color-warm-gold)' : 'var(--bg-subtle)', color: pendingAssessors.length ? '#fff' : 'var(--text-muted)', border: 0, borderRadius: 8, padding: '7px 12px', fontWeight: 800, fontSize: 12, cursor: pendingAssessors.length ? 'pointer' : 'not-allowed' }}
                               >
                                 Bulk Notify All ({pendingAssessors.length})
                               </button>
@@ -905,18 +856,18 @@ export default function PmsAdminPanel() {
                               {pendingAssessors.map((pa) => {
                                 const rem = reminderByAssessor.get(pa.assessorId);
                                 return (
-                                  <div key={pa.assessorId} style={{ background: '#0b1222', border: '1px solid #1e293b', borderRadius: 8, padding: '7px 10px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+                                  <div key={pa.assessorId} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 10px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
                                     <div>
-                                      <b>{pa.assessorName}</b> <span style={{ color: '#fbbf24' }}>({pa.pendingCount} pending)</span>
-                                      <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                                      <b>{pa.assessorName}</b> <span style={{ color: 'var(--warning)' }}>({pa.pendingCount} pending)</span>
+                                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                                         {Array.from(pa.depts).join(', ')}
-                                        {rem && <span style={{ color: '#34d399' }}> · Notified (Due {rem.dueDate})</span>}
+                                        {rem && <span style={{ color: 'var(--color-primary-green)' }}> · Notified (Due {rem.dueDate})</span>}
                                       </div>
                                     </div>
                                     <button
                                       type="button"
                                       onClick={() => void sendNotify([{ assessorId: pa.assessorId, assessorName: pa.assessorName, pendingCount: pa.pendingCount }])}
-                                      style={{ background: '#1e293b', color: '#fbbf24', border: '1px solid #475569', borderRadius: 6, padding: '4px 9px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
+                                      style={{ background: 'var(--bg-subtle)', color: 'var(--warning)', border: '1px solid var(--border-strong)', borderRadius: 6, padding: '4px 9px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
                                     >
                                       {rem ? 'Re-Notify' : 'Notify'}
                                     </button>
@@ -930,13 +881,13 @@ export default function PmsAdminPanel() {
                     })()}
 
                     {pmsExportOpen && (
-                      <div style={{ background: '#0f172a', border: '1px solid #10b981', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--color-primary-green)', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                           <div>
-                            <b style={{ color: '#34d399', fontSize: 13.5 }}>Admin-Only Anonymous Report Export ({pmsAdminPeriod})</b>
-                            <div style={{ fontSize: 11.5, color: '#94a3b8' }}>Exports {filteredCompletion.length} filtered employee(s). Assessor names are strictly omitted.</div>
+                            <b style={{ color: 'var(--color-primary-green)', fontSize: 13.5 }}>Admin-Only Anonymous Report Export ({pmsAdminPeriod})</b>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Exports {filteredCompletion.length} filtered employee(s). Assessor names are strictly omitted.</div>
                           </div>
-                          <button type="button" onClick={() => setPmsExportOpen(false)} style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 6, padding: '4px 10px', fontSize: 11.5, cursor: 'pointer' }}>Close</button>
+                          <button type="button" onClick={() => setPmsExportOpen(false)} style={{ background: 'var(--bg-subtle)', color: 'var(--text-main)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', fontSize: 11.5, cursor: 'pointer' }}>Close</button>
                         </div>
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                           <select value={pmsExpFormat} onChange={(e) => setPmsExpFormat(e.target.value as 'excel' | 'pdf')} style={{ ...darkInp, width: 170 }}>
@@ -1061,7 +1012,7 @@ export default function PmsAdminPanel() {
                               }
                               setPmsExportOpen(false);
                             }}
-                            style={{ background: '#10b981', color: '#050811', border: 0, borderRadius: 8, padding: '8px 16px', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}
+                            style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, borderRadius: 8, padding: '8px 16px', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}
                           >
                             Download {pmsExpFormat.toUpperCase()}
                           </button>
@@ -1071,30 +1022,30 @@ export default function PmsAdminPanel() {
 
                     {/* KPI Summary */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 10 }}>
-                        <div style={{ fontSize: 11, color: '#94a3b8' }}>Total Staff</div>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total Staff</div>
                         <div style={{ fontSize: 20, fontWeight: 800 }}>{completionRows.length}</div>
                       </div>
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 10 }}>
-                        <div style={{ fontSize: 11, color: '#34d399' }}>Completed (All Done)</div>
-                        <div style={{ fontSize: 20, fontWeight: 800, color: '#34d399' }}>{completedCount}</div>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-primary-green)' }}>Completed (All Done)</div>
+                        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-primary-green)' }}>{completedCount}</div>
                       </div>
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 10 }}>
-                        <div style={{ fontSize: 11, color: '#fbbf24' }}>Partial (In Progress)</div>
-                        <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24' }}>{partialCount}</div>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--warning)' }}>Partial (In Progress)</div>
+                        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--warning)' }}>{partialCount}</div>
                       </div>
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 10 }}>
-                        <div style={{ fontSize: 11, color: '#f87171' }}>Pending (0 Done)</div>
-                        <div style={{ fontSize: 20, fontWeight: 800, color: '#f87171' }}>{pendingCount}</div>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--danger)' }}>Pending (0 Done)</div>
+                        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--danger)' }}>{pendingCount}</div>
                       </div>
-                      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 8, padding: 10 }}>
-                        <div style={{ fontSize: 11, color: '#38bdf8' }}>Marks Entries</div>
-                        <div style={{ fontSize: 20, fontWeight: 800, color: '#38bdf8' }}>{pmsAssessments.length}</div>
+                      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-dark-forest)' }}>Marks Entries</div>
+                        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-dark-forest)' }}>{pmsAssessments.length}</div>
                       </div>
                     </div>
 
                     {/* Advance Filters */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 8, background: '#0f172a', padding: 10, borderRadius: 8, border: '1px solid #1e293b' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 8, background: 'var(--bg-card)', padding: 10, borderRadius: 8, border: '1px solid var(--border)' }}>
                       <input
                         type="text"
                         placeholder="Search employee or assessor…"
@@ -1135,7 +1086,7 @@ export default function PmsAdminPanel() {
                       <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                           <thead>
-                            <tr style={{ borderBottom: '1px solid #334155', textAlign: 'left', color: '#94a3b8' }}>
+                            <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)' }}>
                               <th style={{ padding: 8 }}>Employee</th>
                               <th style={{ padding: 8 }}>Department</th>
                               <th style={{ padding: 8 }}>Status</th>
@@ -1157,10 +1108,10 @@ export default function PmsAdminPanel() {
                               }
                               const mx = row.doneList.length > 0 ? computePmsMatrixAnalysis(avgScores, critList, pmsCfg.maxRating || 4) : null;
                               return (
-                              <tr key={`${row.s.subjectKind}:${row.s.subjectId}`} style={{ borderBottom: '1px solid #1e293b' }}>
+                              <tr key={`${row.s.subjectKind}:${row.s.subjectId}`} style={{ borderBottom: '1px solid var(--border)' }}>
                                 <td style={{ padding: 8 }}>
                                   <b>{row.s.name}</b>
-                                  <div style={{ fontSize: 11, color: '#94a3b8' }}>{row.s.designation}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{row.s.designation}</div>
                                 </td>
                                 <td style={{ padding: 8 }}>{row.s.departmentName}</td>
                                 <td style={{ padding: 8 }}>
@@ -1169,31 +1120,31 @@ export default function PmsAdminPanel() {
                                     fontWeight: 700,
                                     padding: '2px 8px',
                                     borderRadius: 99,
-                                    background: row.status === 'COMPLETED' ? 'rgba(16,185,129,0.18)' : row.status === 'PARTIAL' ? 'rgba(245,158,11,0.18)' : 'rgba(239,68,68,0.18)',
-                                    color: row.status === 'COMPLETED' ? '#34d399' : row.status === 'PARTIAL' ? '#fbbf24' : '#f87171',
+                                    background: row.status === 'COMPLETED' ? 'var(--green-50)' : row.status === 'PARTIAL' ? 'var(--gold-50)' : 'var(--danger-bg)',
+                                    color: row.status === 'COMPLETED' ? 'var(--color-primary-green)' : row.status === 'PARTIAL' ? 'var(--warning)' : 'var(--danger)',
                                   }}>
                                     {row.status}
                                   </span>
                                 </td>
                                 <td style={{ padding: 8 }}>
                                   {row.doneList.length === 0 ? (
-                                    <span style={{ color: '#64748b' }}>None yet</span>
+                                    <span style={{ color: 'var(--text-muted)' }}>None yet</span>
                                   ) : (
                                     row.doneList.map((a) => (
-                                      <div key={a.id} style={{ fontSize: 11.5, color: '#34d399' }}>
-                                        ✓ <b>{a.assessorName}</b>: {a.totalScore}/{a.maxPossible} ({a.percentage}%) · <span style={{ color: '#94a3b8' }}>{formatDateTime12h(a.updatedAt)}</span>
+                                      <div key={a.id} style={{ fontSize: 11.5, color: 'var(--color-primary-green)' }}>
+                                        ✓ <b>{a.assessorName}</b>: {a.totalScore}/{a.maxPossible} ({a.percentage}%) · <span style={{ color: 'var(--text-muted)' }}>{formatDateTime12h(a.updatedAt)}</span>
                                       </div>
                                     ))
                                   )}
                                 </td>
                                 <td style={{ padding: 8 }}>
                                   {row.assigned.length === 0 ? (
-                                    <span style={{ color: '#fbbf24', fontSize: 11 }}>No Assessor Assigned</span>
+                                    <span style={{ color: 'var(--warning)', fontSize: 11 }}>No Assessor Assigned</span>
                                   ) : row.pendingAssessors.length === 0 ? (
-                                    <span style={{ color: '#34d399', fontSize: 11 }}>All Done</span>
+                                    <span style={{ color: 'var(--color-primary-green)', fontSize: 11 }}>All Done</span>
                                   ) : (
                                     row.pendingAssessors.map((p) => (
-                                      <div key={p.id} style={{ fontSize: 11.5, color: '#fbbf24' }}>â³ {p.name}</div>
+                                      <div key={p.id} style={{ fontSize: 11.5, color: 'var(--warning)' }}>â³ {p.name}</div>
                                     ))
                                   )}
                                 </td>
@@ -1203,30 +1154,30 @@ export default function PmsAdminPanel() {
                                 <td style={{ padding: 8, maxWidth: 260 }}>
                                   {mx ? (
                                     <details>
-                                      <summary style={{ cursor: 'pointer', fontSize: 11.5, fontWeight: 700, color: mx.badgeColor === 'green' ? '#34d399' : mx.badgeColor === 'red' ? '#f87171' : '#fbbf24' }}>
+                                      <summary style={{ cursor: 'pointer', fontSize: 11.5, fontWeight: 700, color: mx.badgeColor === 'green' ? 'var(--color-primary-green)' : mx.badgeColor === 'red' ? 'var(--danger)' : 'var(--warning)' }}>
                                         {mx.category}
                                       </summary>
                                       <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>
                                         {mx.lackingAreas.length > 0 && (
-                                          <div style={{ fontSize: 10.5, color: '#fca5a5' }}>Lacking: {mx.lackingAreas.join(', ')}</div>
+                                          <div style={{ fontSize: 10.5, color: 'var(--danger)' }}>Lacking: {mx.lackingAreas.join(', ')}</div>
                                         )}
                                         {mx.trainingPlan.length > 0 && (
-                                          <div style={{ fontSize: 10.5, color: '#94a3b8' }}>Training: {mx.trainingPlan[0]}</div>
+                                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Training: {mx.trainingPlan[0]}</div>
                                         )}
                                         {mx.lackingAreas.length === 0 && mx.trainingPlan.length === 0 && (
-                                          <div style={{ fontSize: 10.5, color: '#94a3b8' }}>{mx.actionNext}</div>
+                                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{mx.actionNext}</div>
                                         )}
                                       </div>
                                     </details>
                                   ) : (
-                                    <span style={{ color: '#64748b', fontSize: 11 }}>Pending</span>
+                                    <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Pending</span>
                                   )}
                                 </td>
                               </tr>
                               );
                             })}
                             {filteredCompletion.length === 0 && (
-                              <tr><td colSpan={7} style={{ padding: 12, color: '#94a3b8' }}>No records match the selected filters.</td></tr>
+                              <tr><td colSpan={7} style={{ padding: 12, color: 'var(--text-muted)' }}>No records match the selected filters.</td></tr>
                             )}
                           </tbody>
                         </table>
@@ -1235,7 +1186,7 @@ export default function PmsAdminPanel() {
                       <div style={{ overflowX: 'auto' }}>
                         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                           <thead>
-                            <tr style={{ borderBottom: '1px solid #334155', textAlign: 'left', color: '#94a3b8' }}>
+                            <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)' }}>
                               <th style={{ padding: 8 }}>Assessor (Marked by)</th>
                               <th style={{ padding: 8 }}>Employee (Kisko Diya)</th>
                               <th style={{ padding: 8 }}>Department</th>
@@ -1248,24 +1199,24 @@ export default function PmsAdminPanel() {
                           </thead>
                           <tbody>
                             {filteredAudit.map((a) => (
-                              <tr key={a.id} style={{ borderBottom: '1px solid #1e293b' }}>
-                                <td style={{ padding: 8 }}><b style={{ color: '#38bdf8' }}>{a.assessorName}</b></td>
+                              <tr key={a.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                                <td style={{ padding: 8 }}><b style={{ color: 'var(--color-dark-forest)' }}>{a.assessorName}</b></td>
                                 <td style={{ padding: 8 }}>
                                   <b>{a.subjectName}</b>
-                                  <div style={{ fontSize: 11, color: '#94a3b8' }}>{a.designation}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{a.designation}</div>
                                 </td>
                                 <td style={{ padding: 8 }}>{a.departmentName}</td>
                                 <td style={{ padding: 8, fontWeight: 700 }}>{a.totalScore} / {a.maxPossible} ({a.percentage}%)</td>
                                 <td style={{ padding: 8 }}>
                                   <b>{a.grade}</b>
-                                  {a.wordRating && <div style={{ fontSize: 11, color: '#94a3b8' }}>{a.wordRating} · {a.recommendation}</div>}
-                                  {a.matrixCategory && <div style={{ fontSize: 10.5, color: '#38bdf8', marginTop: 2 }}>{a.matrixCategory}</div>}
+                                  {a.wordRating && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{a.wordRating} · {a.recommendation}</div>}
+                                  {a.matrixCategory && <div style={{ fontSize: 10.5, color: 'var(--color-dark-forest)', marginTop: 2 }}>{a.matrixCategory}</div>}
                                 </td>
-                                <td style={{ padding: 8, fontSize: 11.5, color: '#cbd5e1' }}>{formatDateTime12h(a.updatedAt)}</td>
-                                <td style={{ padding: 8, fontSize: 11.5, color: '#94a3b8', maxWidth: 230 }}>
+                                <td style={{ padding: 8, fontSize: 11.5, color: 'var(--text-main)' }}>{formatDateTime12h(a.updatedAt)}</td>
+                                <td style={{ padding: 8, fontSize: 11.5, color: 'var(--text-muted)', maxWidth: 230 }}>
                                   <div>{a.remarks || '—'}</div>
                                   {a.criterionRemarks && Object.keys(a.criterionRemarks).length > 0 && (
-                                    <div style={{ fontSize: 10.5, color: '#fbbf24', marginTop: 3 }}>
+                                    <div style={{ fontSize: 10.5, color: 'var(--warning)', marginTop: 3 }}>
                                       {Object.entries(a.criterionRemarks).map(([cid, txt]) => `${cid}: ${String(txt)}`).join(' | ')}
                                     </div>
                                   )}
@@ -1280,7 +1231,7 @@ export default function PmsAdminPanel() {
                                         await loadPmsSubjects();
                                       }
                                     }}
-                                    style={{ background: 'rgba(239,68,68,0.16)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, padding: '4px 8px', fontSize: 11, cursor: 'pointer' }}
+                                    style={{ background: 'var(--danger-bg)', color: 'var(--danger)', border: '1px solid #ecc3c3', borderRadius: 6, padding: '4px 8px', fontSize: 11, cursor: 'pointer' }}
                                   >
                                     Delete
                                   </button>
@@ -1288,7 +1239,7 @@ export default function PmsAdminPanel() {
                               </tr>
                             ))}
                             {filteredAudit.length === 0 && (
-                              <tr><td colSpan={8} style={{ padding: 12, color: '#94a3b8' }}>No submitted marks match the selected filters.</td></tr>
+                              <tr><td colSpan={8} style={{ padding: 12, color: 'var(--text-muted)' }}>No submitted marks match the selected filters.</td></tr>
                             )}
                           </tbody>
                         </table>
@@ -1337,8 +1288,8 @@ export default function PmsAdminPanel() {
                   <div style={{ ...glassCard, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                       <div>
-                        <h4 style={{ margin: 0, fontSize: 15.5, color: '#38bdf8' }}>Performance Matrix &amp; HR Action Tracker</h4>
-                        <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                        <h4 style={{ margin: 0, fontSize: 15.5, color: 'var(--color-dark-forest)' }}>Performance Matrix &amp; HR Action Tracker</h4>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           Review competency categories, assign action plans to HR, and track weekly HR follow-up updates.
                         </div>
                       </div>
@@ -1346,7 +1297,7 @@ export default function PmsAdminPanel() {
                         <button
                           type="button"
                           onClick={() => setShowPmsMatrixLogic((v) => !v)}
-                          style={{ background: showPmsMatrixLogic ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.35)', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                          style={{ background: showPmsMatrixLogic ? 'var(--green-50)' : 'var(--bg-subtle)', color: 'var(--color-dark-forest)', border: '1px solid var(--green-100)', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
                         >
                           {showPmsMatrixLogic ? 'Hide Matrix Logic' : 'Matrix Logic & Rules (256+)'}
                         </button>
@@ -1391,7 +1342,7 @@ export default function PmsAdminPanel() {
                             a.click();
                             URL.revokeObjectURL(url);
                           }}
-                          style={{ background: 'linear-gradient(135deg, #10b981, #059669)', color: '#050811', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          style={{ background: 'linear-gradient(135deg, var(--color-primary-green), var(--color-dark-forest))', color: '#fff', border: 0, borderRadius: 8, padding: '8px 14px', fontWeight: 800, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                         >
                           <Download size={13} /> Export Matrix &amp; HR Report ({filteredMatrix.length})
                         </button>
@@ -1399,11 +1350,11 @@ export default function PmsAdminPanel() {
                     </div>
 
                     {/* Assigned Users for HR Action & Weekly Follow-Up on Website (/pms) */}
-                    <div style={{ padding: 12, borderRadius: 10, background: 'rgba(15,23,42,0.55)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ padding: 12, borderRadius: 10, background: 'rgba(16, 32, 20, 0.45)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                         <div>
-                          <strong style={{ color: '#e2e8f0', fontSize: 13 }}>Who Can View &quot;HR Action &amp; Weekly Follow-Up&quot; on Website</strong>
-                          <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                          <strong style={{ color: 'var(--text-main)', fontSize: 13 }}>Who Can View &quot;HR Action &amp; Weekly Follow-Up&quot; on Website</strong>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                             Only users selected below will see the HR Action &amp; Weekly Follow-Up tab on /pms.
                           </div>
                         </div>
@@ -1411,7 +1362,7 @@ export default function PmsAdminPanel() {
                           type="button"
                           disabled={saving === 'pms_config'}
                           onClick={() => void saveSetting('pms_config', pmsCfg, 'PMS HR Access')}
-                          style={{ background: '#10b981', color: '#050811', border: 0, borderRadius: 8, padding: '6px 12px', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}
+                          style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, borderRadius: 8, padding: '6px 12px', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}
                         >
                           {saving === 'pms_config' ? 'Saving…' : `Save Access (${(pmsCfg.hrViewerIds || []).length})`}
                         </button>
@@ -1430,9 +1381,9 @@ export default function PmsAdminPanel() {
                                 borderRadius: 99,
                                 fontSize: 11.5,
                                 cursor: 'pointer',
-                                background: assigned ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.05)',
-                                border: assigned ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.12)',
-                                color: assigned ? '#6ee7b7' : '#cbd5e1',
+                                background: assigned ? 'var(--green-50)' : 'var(--bg-subtle)',
+                                border: assigned ? '1px solid var(--color-primary-green)' : '1px solid var(--border)',
+                                color: assigned ? 'var(--color-primary-green)' : 'var(--text-main)',
                               }}
                             >
                               <input
@@ -1455,38 +1406,38 @@ export default function PmsAdminPanel() {
 
                     {/* Category Filter Pills */}
                     {showPmsMatrixLogic && (
-                      <div style={{ padding: 14, borderRadius: 10, background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(56,189,248,0.35)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div style={{ padding: 14, borderRadius: 10, background: 'rgba(16, 32, 20, 0.45)', border: '1px solid var(--green-100)', display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                          <strong style={{ color: '#38bdf8', fontSize: 13.5 }}>
+                          <strong style={{ color: 'var(--color-dark-forest)', fontSize: 13.5 }}>
                             PMS Cross-Criteria Matrix Engine (4â´ = 256 Combinations on 4 Criteria · 4â· = 16,384 on 7 Criteria)
                           </strong>
-                          <span style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                             Scale 1–4: 3–4 = Strong · 2 = Needs Improvement · 1 = Critical
                           </span>
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, fontSize: 11.5, color: '#cbd5e1' }}>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)' }}>
-                            <b style={{ color: '#fca5a5' }}>Critical Intervention (PIP)</b>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, fontSize: 11.5, color: 'var(--text-main)' }}>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--danger-bg)', border: '1px solid #ecc3c3' }}>
+                            <b style={{ color: 'var(--danger)' }}>Critical Intervention (PIP)</b>
                             <div>Overall Avg &lt; 2.25 OR 2+ criteria rated 1. Mandatory PIP + HR weekly follow-up.</div>
                           </div>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(249,115,22,0.12)', border: '1px solid rgba(249,115,22,0.3)' }}>
-                            <b style={{ color: '#fdba74' }}>Disciplined · Punctuality Risk</b>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--gold-50)', border: '1px solid #ecd9b3' }}>
+                            <b style={{ color: 'var(--warning)' }}>Disciplined · Punctuality Risk</b>
                             <div>Discipline &ge; 3 &amp; Skill Strong, but Punctuality &le; 2. Time/arrival coaching only.</div>
                           </div>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(249,115,22,0.12)', border: '1px solid rgba(249,115,22,0.3)' }}>
-                            <b style={{ color: '#fdba74' }}>Punctual · Conduct Risk</b>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--gold-50)', border: '1px solid #ecd9b3' }}>
+                            <b style={{ color: 'var(--warning)' }}>Punctual · Conduct Risk</b>
                             <div>Punctuality &ge; 3, but Discipline &le; 2. Behavioral &amp; conduct counselling.</div>
                           </div>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                            <b style={{ color: '#fcd34d' }}>Disciplined · Needs Upskilling</b>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--gold-50)', border: '1px solid #ecd9b3' }}>
+                            <b style={{ color: 'var(--warning)' }}>Disciplined · Needs Upskilling</b>
                             <div>Conduct &ge; 3, but Job Knowledge / Quality / Planning &le; 2. Technical training.</div>
                           </div>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)' }}>
-                            <b style={{ color: '#fcd34d' }}>Mixed Profile · Targeted Coaching</b>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--gold-50)', border: '1px solid #ecd9b3' }}>
+                            <b style={{ color: 'var(--warning)' }}>Mixed Profile · Targeted Coaching</b>
                             <div>Mixed gaps across criteria (e.g. [1, 3, 2, 4]). Per-criterion training mapped.</div>
                           </div>
-                          <div style={{ padding: 8, borderRadius: 8, background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)' }}>
-                            <b style={{ color: '#6ee7b7' }}>Star Performer / High Potential</b>
+                          <div style={{ padding: 8, borderRadius: 8, background: 'var(--green-50)', border: '1px solid var(--green-100)' }}>
+                            <b style={{ color: 'var(--color-primary-green)' }}>Star Performer / High Potential</b>
                             <div>All criteria &ge; 3 (Avg &ge; 3.5 Star / &ge; 3.0 High Potential). Recognition &amp; mentoring.</div>
                           </div>
                         </div>
@@ -1497,9 +1448,9 @@ export default function PmsAdminPanel() {
                         type="button"
                         onClick={() => setPmsMatrixCatFilter('ALL')}
                         style={{
-                          background: pmsMatrixCatFilter === 'ALL' ? '#38bdf8' : '#0f172a',
-                          color: pmsMatrixCatFilter === 'ALL' ? '#050811' : '#cbd5e1',
-                          border: '1px solid #334155',
+                          background: pmsMatrixCatFilter === 'ALL' ? 'var(--color-primary-green)' : 'var(--bg-card)',
+                          color: pmsMatrixCatFilter === 'ALL' ? '#fff' : 'var(--text-main)',
+                          border: '1px solid var(--border)',
                           borderRadius: 99,
                           padding: '5px 11px',
                           fontSize: 11.5,
@@ -1517,9 +1468,9 @@ export default function PmsAdminPanel() {
                             type="button"
                             onClick={() => setPmsMatrixCatFilter(cat)}
                             style={{
-                              background: pmsMatrixCatFilter === cat ? '#38bdf8' : '#0f172a',
-                              color: pmsMatrixCatFilter === cat ? '#050811' : '#cbd5e1',
-                              border: '1px solid #334155',
+                              background: pmsMatrixCatFilter === cat ? 'var(--color-primary-green)' : 'var(--bg-card)',
+                              color: pmsMatrixCatFilter === cat ? '#fff' : 'var(--text-main)',
+                              border: '1px solid var(--border)',
                               borderRadius: 99,
                               padding: '5px 11px',
                               fontSize: 11.5,
@@ -1536,7 +1487,7 @@ export default function PmsAdminPanel() {
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                         <thead>
-                          <tr style={{ borderBottom: '1px solid #334155', textAlign: 'left', color: '#94a3b8' }}>
+                          <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-muted)' }}>
                             <th style={{ padding: 8 }}>Employee</th>
                             <th style={{ padding: 8 }}>Score</th>
                             <th style={{ padding: 8 }}>Matrix Category</th>
@@ -1547,27 +1498,27 @@ export default function PmsAdminPanel() {
                         </thead>
                         <tbody>
                           {filteredMatrix.map((row) => {
-                            const catColor = row.mx.badgeColor === 'green' ? '#34d399' : row.mx.badgeColor === 'red' ? '#f87171' : '#fbbf24';
+                            const catColor = row.mx.badgeColor === 'green' ? 'var(--color-primary-green)' : row.mx.badgeColor === 'red' ? 'var(--danger)' : 'var(--warning)';
                             return (
-                              <tr key={row.key} style={{ borderBottom: '1px solid #1e293b' }}>
+                              <tr key={row.key} style={{ borderBottom: '1px solid var(--border)' }}>
                                 <td style={{ padding: 8 }}>
                                   <b>{row.s.name}</b>
-                                  <div style={{ fontSize: 11, color: '#94a3b8' }}>{row.s.designation} · {row.s.departmentName}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{row.s.designation} · {row.s.departmentName}</div>
                                 </td>
                                 <td style={{ padding: 8, fontWeight: 700 }}>
                                   {row.metrics.totalScore}/{row.metrics.maxPossible} ({row.metrics.percentage}%)
                                 </td>
                                 <td style={{ padding: 8 }}>
                                   <b style={{ color: catColor }}>{row.mx.category}</b>
-                                  <div style={{ fontSize: 10.5, color: '#94a3b8', maxWidth: 210 }}>{row.mx.summary}</div>
+                                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', maxWidth: 210 }}>{row.mx.summary}</div>
                                 </td>
                                 <td style={{ padding: 8, maxWidth: 260 }}>
                                   {row.mx.lackingAreas.length > 0 ? (
-                                    <div style={{ fontSize: 11, color: '#fca5a5' }}><b>Lack:</b> {row.mx.lackingAreas.join(', ')}</div>
+                                    <div style={{ fontSize: 11, color: 'var(--danger)' }}><b>Lack:</b> {row.mx.lackingAreas.join(', ')}</div>
                                   ) : (
-                                    <div style={{ fontSize: 11, color: '#34d399' }}>No weak areas</div>
+                                    <div style={{ fontSize: 11, color: 'var(--color-primary-green)' }}>No weak areas</div>
                                   )}
-                                  <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 2 }}>
+                                  <div style={{ fontSize: 11, color: 'var(--text-main)', marginTop: 2 }}>
                                     <b>Plan:</b> {row.mx.trainingPlan[0] || row.mx.actionNext}
                                   </div>
                                 </td>
@@ -1579,20 +1530,20 @@ export default function PmsAdminPanel() {
                                         fontWeight: 800,
                                         padding: '2px 7px',
                                         borderRadius: 99,
-                                        background: row.hr.hrStatus === 'COMPLETED' ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
-                                        color: row.hr.hrStatus === 'COMPLETED' ? '#34d399' : '#fbbf24',
+                                        background: row.hr.hrStatus === 'COMPLETED' ? 'var(--green-50)' : 'var(--gold-50)',
+                                        color: row.hr.hrStatus === 'COMPLETED' ? 'var(--color-primary-green)' : 'var(--warning)',
                                       }}>
                                         {row.hr.hrStatus}
                                       </span>
                                       {row.hr.hrActionTaken && (
-                                        <div style={{ fontSize: 11, color: '#e2e8f0', marginTop: 3 }}>{row.hr.hrActionTaken}</div>
+                                        <div style={{ fontSize: 11, color: 'var(--text-main)', marginTop: 3 }}>{row.hr.hrActionTaken}</div>
                                       )}
-                                      <div style={{ fontSize: 10, color: '#64748b', marginTop: 2 }}>
+                                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
                                         Logs: {(row.hr.followUpLogs || []).length}
                                       </div>
                                     </div>
                                   ) : (
-                                    <span style={{ color: '#64748b', fontSize: 11 }}>Not transferred to HR</span>
+                                    <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>Not transferred to HR</span>
                                   )}
                                 </td>
                                 <td style={{ padding: 8 }}>
@@ -1623,7 +1574,7 @@ export default function PmsAdminPanel() {
                                           await loadPmsSubjects();
                                         }
                                       }}
-                                      style={{ background: '#38bdf8', color: '#050811', border: 0, borderRadius: 6, padding: '6px 10px', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}
+                                      style={{ background: 'var(--color-primary-green)', color: '#fff', border: 0, borderRadius: 6, padding: '6px 10px', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}
                                     >
                                       Transfer to HR →
                                     </button>
@@ -1642,7 +1593,7 @@ export default function PmsAdminPanel() {
                                         setPmsHrWeekProgressInput('On Track');
                                         setPmsHrWeekNoteInput('');
                                       }}
-                                      style={{ background: '#1e293b', color: '#38bdf8', border: '1px solid #334155', borderRadius: 6, padding: '6px 10px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
+                                      style={{ background: 'var(--bg-subtle)', color: 'var(--color-dark-forest)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 10px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
                                     >
                                       Follow-Up / Weekly ({(row.hr.weeklyUpdates || []).length})
                                     </button>
@@ -1652,7 +1603,7 @@ export default function PmsAdminPanel() {
                             );
                           })}
                           {filteredMatrix.length === 0 && (
-                            <tr><td colSpan={6} style={{ padding: 14, color: '#94a3b8' }}>No evaluated employees for {pmsAdminPeriod} yet.</td></tr>
+                            <tr><td colSpan={6} style={{ padding: 14, color: 'var(--text-muted)' }}>No evaluated employees for {pmsAdminPeriod} yet.</td></tr>
                           )}
                         </tbody>
                       </table>

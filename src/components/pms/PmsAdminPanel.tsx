@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import ExcelJS from 'exceljs';
 import { Download } from 'lucide-react';
 import { formatDateTime12h } from '@/lib/format';
+import { DateField, MonthField } from '@/components/DateField';
 import { DEFAULT_PMS_CONFIG, computePmsMatrixAnalysis, computeWeightedPmsMetrics, formatTierLabel, getDefaultAssessmentPeriod, getDefaultDueDateForPeriod, normalizeCriteriaList, type PmsConfig } from '@/lib/pms';
 
 const darkInp: React.CSSProperties = {
@@ -726,12 +727,7 @@ export default function PmsAdminPanel() {
                         >
                           {showPmsMatrixLogic ? 'Hide Matrix Logic' : 'Matrix Logic & Rules (256+)'}
                         </button>
-                        <input
-                          type="month"
-                          value={pmsAdminPeriod}
-                          onChange={(e) => setPmsAdminPeriod(e.target.value)}
-                          style={{ ...darkInp, width: 150 }}
-                        />
+                        <MonthField value={pmsAdminPeriod} onChange={(v) => v && setPmsAdminPeriod(v)} />
                         <button
                           type="button"
                           onClick={() => setPmsAuditView('COMPLETION')}
@@ -827,13 +823,7 @@ export default function PmsAdminPanel() {
                               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Assessment window: 1st–10th of next month. Notify individual assessors or bulk-notify all pending assessors.</div>
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                              <input
-                                type="date"
-                                value={pmsNotifyDueDate}
-                                onChange={(e) => setPmsNotifyDueDate(e.target.value)}
-                                style={{ ...darkInp, width: 145 }}
-                                title="Complete before date"
-                              />
+                              <DateField value={pmsNotifyDueDate} onChange={(v) => v && setPmsNotifyDueDate(v)} title="Complete before date" />
                               <input
                                 type="text"
                                 placeholder="Optional custom reminder message…"
@@ -1301,12 +1291,7 @@ export default function PmsAdminPanel() {
                         >
                           {showPmsMatrixLogic ? 'Hide Matrix Logic' : 'Matrix Logic & Rules (256+)'}
                         </button>
-                        <input
-                          type="month"
-                          value={pmsAdminPeriod}
-                          onChange={(e) => setPmsAdminPeriod(e.target.value)}
-                          style={{ ...darkInp, width: 150 }}
-                        />
+                        <MonthField value={pmsAdminPeriod} onChange={(v) => v && setPmsAdminPeriod(v)} />
                         <button
                           type="button"
                           onClick={async () => {

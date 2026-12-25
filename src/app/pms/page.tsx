@@ -5,10 +5,12 @@ import ExcelJS from 'exceljs';
 import { CheckCircle2, Download, Search, Star } from 'lucide-react';
 import type { PmsAssessmentRecord, PmsAssessorReminder, PmsConfig, PmsHrFollowupRecord, PmsTier } from '@/lib/pms';
 import PmsAdminPanel from '@/components/pms/PmsAdminPanel';
+import { DateField, MonthField } from '@/components/DateField';
 import { localMonth, computePmsGrade, computeWeightedPmsMetrics, formatTierLabel, getDefaultAssessmentPeriod, getDefaultDueDateForPeriod } from '@/lib/pms';
 
 type PmsSubject = {
   subjectKind: 'USER' | 'WORKER' | 'DRIVER';
+  assessorNames?: string[];
   subjectId: string;
   name: string;
   designation: string;
@@ -29,13 +31,11 @@ export default function PmsPage() {
   const [config, setConfig] = useState<PmsConfig | null>(null);
   const [subjects, setSubjects] = useState<PmsSubject[]>([]);
   const [assessments, setAssessments] = useState<PmsAssessmentRecord[]>([]);
-  const [deptAssessors, setDeptAssessors] = useState<Array<{ orgNodeId: string; orgNodeName: string; assessorName: string }>>([]);
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('ALL');
   const [tierFilter, setTierFilter] = useState<'ALL' | PmsTier>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ASSESSED' | 'PENDING'>('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
-  const [sortBy, setSortBy] = useState<'NAME_ASC' | 'SCORE_DESC' | 'SCORE_ASC' | 'DEPT_ASC'>('NAME_ASC');
+  const [sortBy, setSortBy] = useState<'NAME_ASC' | 'SCORE_DESC' | 'SCORE_ASC'>('NAME_ASC');
   const [toast, setToast] = useState('');
 
   // Active assessment modal
@@ -88,7 +88,6 @@ export default function PmsPage() {
         setConfig(d.config);
         setSubjects(d.subjects || []);
         setAssessments(d.assessments || []);
-        setDeptAssessors(d.deptAssessorsDisplay || []);
         setHrFollowups(Array.isArray(d.hrFollowups) ? d.hrFollowups : []);
         setMyReminder(d.myReminder || null);
         if (typeof d.periodOpenForAssessor === 'boolean') setPeriodOpenForAssessor(d.periodOpenForAssessor);
@@ -143,7 +142,6 @@ export default function PmsPage() {
     .filter((s) => {
       const existing = assessMap.get(`${s.subjectKind}:${s.subjectId}`);
       const effTier = existing?.tier || s.defaultTier;
-      if (deptFilter !== 'ALL' && s.departmentName !== deptFilter) return false;
       if (tierFilter !== 'ALL' && effTier !== tierFilter) return false;
       if (statusFilter === 'ASSESSED' && !existing) return false;
       if (statusFilter === 'PENDING' && existing) return false;
@@ -157,7 +155,6 @@ export default function PmsPage() {
       return true;
     })
     .sort((a, b) => {
-      if (sortBy === 'DEPT_ASC') return a.departmentName.localeCompare(b.departmentName) || a.name.localeCompare(b.name);
       if (sortBy === 'SCORE_DESC' || sortBy === 'SCORE_ASC') {
         const sa = assessMap.get(`${a.subjectKind}:${a.subjectId}`)?.percentage ?? -1;
         const sb = assessMap.get(`${b.subjectKind}:${b.subjectId}`)?.percentage ?? -1;
@@ -452,12 +449,7 @@ export default function PmsPage() {
               ))}
             </select>
           )}
-          <input
-            type="month"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
-          />
+          <MonthField value={period} onChange={(v) => v && setPeriod(v)} />
           {!periodOpenForAssessor && !actorInfo?.isAdminOrDirector && (
             <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 8px', borderRadius: 99, background: '#fef3c7', color: '#92400e' }}>
               Archived (Read-Only)
@@ -657,10 +649,6 @@ export default function PmsPage() {
             style={{ width: '100%', padding: '8px 10px 8px 32px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}
           />
         </div>
-        <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}>
-          <option value="ALL">All Departments</option>
-          {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
         <select value={tierFilter} onChange={(e) => setTierFilter(e.target.value as any)} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13 }}>
           <option value="ALL">All Employee Groups</option>
           <option value="BELOW_SUPERVISOR">Professional, Technical &amp; Operational</option>
@@ -683,16 +671,14 @@ export default function PmsPage() {
           <option value="NAME_ASC">Sort: Name (A–Z)</option>
           <option value="SCORE_DESC">Sort: Score (High → Low)</option>
           <option value="SCORE_ASC">Sort: Score (Low → High)</option>
-          <option value="DEPT_ASC">Sort: Department</option>
         </select>
-        {(search || deptFilter !== 'ALL' || tierFilter !== 'ALL' || statusFilter !== 'ALL' || gradeFilter !== 'ALL' || sortBy !== 'NAME_ASC') && (
+        {(search || tierFilter !== 'ALL' || statusFilter !== 'ALL' || gradeFilter !== 'ALL' || sortBy !== 'NAME_ASC') && (
           <button
             type="button"
             className="btn"
             style={{ fontSize: 12, padding: '7px 10px' }}
             onClick={() => {
               setSearch('');
-              setDeptFilter('ALL');
               setTierFilter('ALL');
               setStatusFilter('ALL');
               setGradeFilter('ALL');
@@ -775,7 +761,9 @@ export default function PmsPage() {
                     </td>
                     <td style={{ padding: 10, fontSize: 12, color: 'var(--text-muted)' }}>
                       {actorInfo?.isAdminOrDirector
-                        ? (subList.length ? subList.map((x) => `${x.assessorName} (${x.percentage}%)`).join(', ') : (deptAssessors.find((d) => d.orgNodeId === s.departmentId)?.assessorName || 'Not Assigned'))
+                        ? (subList.length
+                            ? subList.map((x) => `${x.assessorName} (${x.percentage}%)`).join(', ')
+                            : (s.assessorNames?.length ? s.assessorNames.join(', ') : 'Not Assigned'))
                         : (a ? a.assessorName : 'Your Assessment Pending')}
                     </td>
                     <td style={{ padding: 10 }}>
@@ -1025,9 +1013,9 @@ export default function PmsPage() {
                           { lvl: 'Rating 3', color: 'var(--color-primary-green)', bg: 'var(--green-50)', border: 'var(--green-100)', text: c.rubric.r3 },
                           { lvl: 'Rating 4', color: 'var(--color-dark-forest)', bg: 'var(--green-100)', border: 'rgba(46, 125, 50, 0.35)', text: c.rubric.r4 },
                         ].map((r) => (
-                          <div key={r.lvl} style={{ background: r.bg, border: `1px solid ${r.border}`, borderRadius: 8, padding: 9 }}>
+                          <div key={r.lvl} style={{ background: r.bg, border: `1px solid ${r.border}`, borderRadius: 8, padding: 9, minWidth: 0 }}>
                             <div style={{ fontWeight: 800, fontSize: 11.5, color: r.color, marginBottom: 4 }}>{r.lvl}</div>
-                            <div style={{ fontSize: 11.5, lineHeight: 1.45, color: 'var(--text-main)' }}>{r.text}</div>
+                            <div style={{ fontSize: 11.5, lineHeight: 1.45, color: 'var(--text-main)', overflowWrap: 'anywhere' }}>{r.text}</div>
                           </div>
                         ))}
                       </div>
@@ -1269,7 +1257,7 @@ export default function PmsPage() {
 
               <label style={{ fontSize: 12, fontWeight: 700 }}>
                 Target Completion Date
-                <input type="date" value={hrTargetDate} onChange={(e) => setHrTargetDate(e.target.value)} style={{ width: '100%', marginTop: 4, padding: 8, borderRadius: 8, border: '1px solid var(--border-strong)' }} />
+                <div style={{ marginTop: 4 }}><DateField value={hrTargetDate} onChange={setHrTargetDate} clearable /></div>
               </label>
             </div>
 

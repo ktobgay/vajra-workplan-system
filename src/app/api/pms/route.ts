@@ -87,8 +87,9 @@ async function loadSubjects(actor: PmsActor) {
       orderBy: { name: 'asc' },
       select: { id: true, name: true, designation: true, systemRole: true },
     }),
+    // PMS covers management / users, technicians and drivers only.
     prisma.worker.findMany({
-      where: { active: true },
+      where: { active: true, category: 'TECHNICIAN' },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, designation: true, category: true, orgNodeId: true, orgNode: { select: { name: true } } },
     }),
@@ -215,6 +216,19 @@ export async function GET(req: NextRequest) {
     : savedList.filter((a) => a.assessorId === actor.id && (assignedDeptIds.has(a.departmentId) || directSubjectSet.has(`${a.subjectKind}:${a.subjectId}`)));
 
   const userNameMap = new Map(users.map((u) => [u.id, u.name]));
+  // Admin view: who is set to mark each person (by unit or ticked directly).
+  const assignedTo = new Map<string, string[]>();
+  const addAssessor = (key: string, uid: string) => {
+    const name = userNameMap.get(uid);
+    if (!name) return;
+    const list = assignedTo.get(key) || [];
+    if (!list.includes(name)) list.push(name);
+    assignedTo.set(key, list);
+  };
+  if (actor.isAdminOrDirector) {
+    for (const s of subjects) for (const uid of config.deptAssessors[s.departmentId] || []) if (uid !== s.subjectId) addAssessor(`${s.subjectKind}:${s.subjectId}`, uid);
+    for (const [uid, keys] of Object.entries(config.assessorSubjects || {})) for (const k of keys) addAssessor(k, uid);
+  }
   const deptAssessorsDisplay = orgNodes.map((n) => {
     const ids = config.deptAssessors[n.id] || [];
     const assessors = ids.map((id) => ({ id, name: userNameMap.get(id) || 'User' }));
@@ -264,7 +278,9 @@ export async function GET(req: NextRequest) {
     actor: actorWithAccess,
     config,
     deptAssessorsDisplay,
-    subjects: visibleSubjects,
+    subjects: actor.isAdminOrDirector
+      ? visibleSubjects.map((s) => ({ ...s, assessorNames: assignedTo.get(`${s.subjectKind}:${s.subjectId}`) || [] }))
+      : visibleSubjects,
     assessments: visibleAssessments,
     hrFollowups,
     myReminder,

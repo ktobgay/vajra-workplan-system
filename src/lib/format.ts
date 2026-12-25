@@ -27,3 +27,28 @@ export function formatTime12h(t: string | null | undefined): string {
   if (h === 0) h = 12;
   return `${h}:${min}${suffix}`;
 }
+
+export function formatDateDMY(input: string | Date | null | undefined): string {
+  if (!input) return '—';
+  if (typeof input === 'string') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(input.trim());
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  }
+  const d = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return String(input);
+  const day = String(d.getDate()).padStart(2, '0');
+  const mon = String(d.getMonth() + 1).padStart(2, '0');
+  return `${day}-${mon}-${d.getFullYear()}`;
+}
+
+export function formatDateTime12h(input: string | Date | null | undefined): string {
+  if (!input) return '—';
+  const d = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return String(input);
+  const datePart = formatDateDMY(d);
+  let h = d.getHours();
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${datePart} ${h}:${min} ${suffix}`;
+}

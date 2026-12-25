@@ -43,7 +43,7 @@ export const FEATURES: Feature[] = [
   { key: 'vehicleEngagement', kind: 'page', group: 'Operations', label: 'Vehicle Engagement', normally: 'Director and the Mechanical head.', paths: ['/vehicle-engagement'], apiPaths: ['/api/vehicle-engagement', '/api/maintenance', '/api/org/can-access-vehicle-engagement'] },
   { key: 'dashboard', kind: 'page', group: 'Operations', label: 'Dashboard and Expense & Income', normally: 'Admin and Director (whole company); unit heads (their own units).', allowGives: 'Sees the whole company.', paths: ['/dashboard', '/expense-statement'], apiPaths: ['/api/reports/weekly-expense', '/api/reports/expense-statement'] },
   { key: 'musterRoll', kind: 'page', group: 'Operations', label: 'Muster Roll', normally: 'Admin, Director, HR & Admin head and Project Engineer head.', allowGives: 'Can view muster rolls (signing still follows the heads).', paths: ['/muster-roll'], apiPaths: ['/api/muster-rolls'] },
-  { key: 'pms', kind: 'page', group: 'Operations', label: 'PMS (performance assessments)', normally: 'Admin, Director, the HR & Admin head and the assessors named in PMS settings.', allowGives: 'Can open PMS. They mark only the people of units they assess.', paths: ['/pms'], apiPaths: ['/api/pms'] },
+  { key: 'pms', kind: 'page', group: 'Operations', label: 'PMS (performance assessments)', normally: 'Admin, Director, the HR follow-up users and the assessors named in PMS settings.', allowGives: 'Can open PMS. Assessors mark only the people of the units (or the people) assigned to them.', paths: ['/pms'], apiPaths: ['/api/pms'] },
 
   // ---- Admin pages ----
   { key: 'masterData', kind: 'page', group: 'Admin pages', label: 'Master Data', normally: 'Admin and Director; Store & Procurement and Mechanical heads (their own lists).', allowGives: 'Can open it and see the lists.', paths: ['/master-data'] },
@@ -68,8 +68,8 @@ export const FEATURES: Feature[] = [
   { key: 'employeeSync', kind: 'action', group: 'Master Data', label: 'Employee Sheet sync (VCSC-2)', normally: 'Admin and Director.' },
   { key: 'personalDetails', kind: 'action', group: 'Master Data', label: 'See phone numbers and blood groups', normally: 'Admin and Director.' },
   { key: 'orgEdit', kind: 'action', group: 'Org chart', label: 'Change unit heads and SOD groups', normally: 'Admin and Director.' },
-  { key: 'pmsManage', kind: 'action', group: 'PMS', label: 'Run PMS for the whole company', normally: 'Admin and Director.', allowGives: 'Set criteria and assessors, mark anyone, see every mark, send people to HR, remind assessors and export.' },
-  { key: 'pmsHr', kind: 'action', group: 'PMS', label: 'HR follow-up of PMS results', normally: 'Admin, Director and the HR & Admin head.', allowGives: 'Sees the people sent to HR and records training, counselling and weekly progress.' },
+  { key: 'pmsManage', kind: 'action', group: 'PMS', label: 'Run PMS for the whole company', normally: 'Admin and Director.', allowGives: 'PMS Config & Matrix: criteria, assessors and HR follow-up users; mark anyone, see and delete every mark, send people to HR, remind assessors and export.' },
+  { key: 'pmsHr', kind: 'action', group: 'PMS', label: 'HR follow-up of PMS results', normally: 'Admin, Director and the HR follow-up users named in PMS settings.', allowGives: 'Sees the people sent to HR and records decisions, training, counselling and weekly progress.' },
 ];
 
 export const FEATURE_KEYS = FEATURES.map((f) => f.key);

@@ -17,7 +17,10 @@ export type PmsConfig = {
   maxRating: number; // e.g., 5 or 10
   belowCriteria: PmsCriterion[];
   aboveCriteria: PmsCriterion[];
-  unitAssessors: Record<string, string[]>; // org unit id -> up to 3 user ids
+  deptAssessors: Record<string, string[]>; // orgNodeId -> array of up to 3 userIds
+  designatedAssessors?: Array<{ userId: string; departmentId: string }>; // Admin-designated Assessors per department
+  assessorSubjects?: Record<string, string[]>; // assessorUserId -> array of "KIND:id" assigned directly
+  hrViewerIds?: string[]; // userIds explicitly assigned by Admin to view HR Action & Weekly Follow-Up
 };
 
 export function normalizeCriteriaList(raw: unknown, fallback: PmsCriterion[]): PmsCriterion[] {
@@ -52,7 +55,7 @@ export function normalizeCriteriaList(raw: unknown, fallback: PmsCriterion[]): P
     .filter((x): x is PmsCriterion => x !== null);
 }
 
-export function normalizeUnitAssessors(raw: unknown): Record<string, string[]> {
+export function normalizeDeptAssessors(raw: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [orgId, val] of Object.entries(raw as Record<string, unknown>)) {
@@ -73,6 +76,34 @@ export function formatTierLabel(tier: PmsTier | string): string {
     ? 'Supervisor & Management'
     : 'Professional, Technical & Operational';
 }
+
+export type PmsAssessmentRecord = {
+  id: string; // `${period}:${subjectKind}:${subjectId}:${assessorId}`
+  period: string; // 'YYYY-MM'
+  subjectKind: 'USER' | 'WORKER' | 'DRIVER';
+  subjectId: string;
+  subjectName: string;
+  designation: string;
+  departmentId: string;
+  departmentName: string;
+  tier: PmsTier;
+  maxRating: number;
+  scores: Record<string, number>; // criterionId -> rating
+  criterionRemarks?: Record<string, string>; // criterionId -> remark (required when rating <= 1)
+  totalScore: number; // Weighted score out of maxRating (e.g. 8.45 / 10)
+  maxPossible: number; // maxRating
+  percentage: number;
+  grade: string;
+  wordRating?: string;
+  recommendation?: string;
+  matrixCategory?: string;
+  lackingAreas?: string[];
+  trainingPlan?: string[];
+  remarks: string;
+  assessorId: string;
+  assessorName: string;
+  updatedAt: string;
+};
 
 const OWNERSHIP_RUBRIC: PmsRubric = {
   r4: "Display a high sense of belongingness with the company and care company's reputation and name; being wise and sound judgement, reasonable in spending and providing best care of all company's property/machinery/equipment/tools.",
@@ -209,7 +240,7 @@ export const DEFAULT_PMS_CONFIG: PmsConfig = {
       },
     },
   ],
-  unitAssessors: {},
+  deptAssessors: {},
 };
 
 export function computePmsGrade(pct: number): string {
@@ -460,43 +491,75 @@ export function computePmsMatrixAnalysis(
 
 export type PmsHrStatus = 'PENDING_HR' | 'IN_PROGRESS' | 'TRAINING_SCHEDULED' | 'COUNSELLED' | 'COMPLETED';
 
-export const HR_STATUSES: { key: PmsHrStatus; label: string }[] = [
-  { key: 'PENDING_HR', label: 'Waiting for HR' },
-  { key: 'IN_PROGRESS', label: 'In progress' },
-  { key: 'TRAINING_SCHEDULED', label: 'Training scheduled' },
-  { key: 'COUNSELLED', label: 'Counselled' },
-  { key: 'COMPLETED', label: 'Completed' },
-];
+export type PmsHrFollowupRecord = {
+  id: string; // `${period}:${subjectKind}:${subjectId}`
+  period: string;
+  subjectKind: 'USER' | 'WORKER' | 'DRIVER';
+  subjectId: string;
+  subjectName: string;
+  designation: string;
+  departmentName: string;
+  avgPercentage: number;
+  matrixCategory: string;
+  lackingAreas: string[];
+  trainingPlan: string[];
+  actionNext: string;
+  adminInstruction: string;
+  transferredBy: string;
+  transferredAt: string;
+  hrStatus: PmsHrStatus;
+  hrDecision?: string;
+  hrOwner?: string;
+  targetDate?: string;
+  hrActionTaken: string;
+  hrUpdatedBy?: string;
+  hrUpdatedAt?: string;
+  weeklyUpdates?: Array<{
+    weekLabel: string;
+    progress: string;
+    note: string;
+    by: string;
+    at: string;
+  }>;
+  followUpLogs: Array<{
+    by: string;
+    note: string;
+    status: PmsHrStatus;
+    at: string;
+  }>;
+};
 
-/** Reads a saved config, filling anything missing from the defaults. */
-export function normalizePmsConfig(raw: unknown): PmsConfig {
-  const val = (raw && typeof raw === 'object' ? raw : {}) as Partial<PmsConfig>;
-  const max = Number(val.maxRating);
-  return {
-    maxRating: Number.isInteger(max) && max >= 2 && max <= 10 ? max : DEFAULT_PMS_CONFIG.maxRating,
-    belowCriteria: normalizeCriteriaList(val.belowCriteria, DEFAULT_PMS_CONFIG.belowCriteria),
-    aboveCriteria: normalizeCriteriaList(val.aboveCriteria, DEFAULT_PMS_CONFIG.aboveCriteria),
-    unitAssessors: normalizeUnitAssessors(val.unitAssessors),
-  };
-}
-
-const monthOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+export type PmsAssessorReminder = {
+  id: string; // `${period}:${assessorId}`
+  period: string;
+  assessorId: string;
+  assessorName: string;
+  pendingCount: number;
+  dueDate: string; // YYYY-MM-DD (typically 10th of next month)
+  message: string;
+  sentBy: string;
+  sentAt: string;
+};
 
 export function shiftMonth(ym: string, delta: number): string {
   const [y, m] = ym.split('-').map(Number);
-  if (!y || !m) return monthOf(new Date());
+  if (!y || !m) return localMonth();
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-/** Assessments for a month are due on the 10th of the next month. */
+/** The month (YYYY-MM) of a date in local time — the same clock as getDate(). */
+export function localMonth(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export function getDefaultDueDateForPeriod(period: string): string {
   const nextMonth = shiftMonth(period, 1);
   return `${nextMonth}-10`;
 }
 
 export function getDefaultAssessmentPeriod(now = new Date()): string {
-  const currentMonth = monthOf(now);
+  const currentMonth = localMonth(now);
   // Between 1st and 10th of the month, assessors evaluate the previous month
   if (now.getDate() <= 10) {
     return shiftMonth(currentMonth, -1);
@@ -505,7 +568,7 @@ export function getDefaultAssessmentPeriod(now = new Date()): string {
 }
 
 export function isPeriodOpenForAssessor(period: string, now = new Date()): boolean {
-  const currentMonth = monthOf(now);
+  const currentMonth = localMonth(now);
   if (period >= currentMonth) return true;
   // Previous month remains open during 1st–10th of current month
   if (now.getDate() <= 10 && period === shiftMonth(currentMonth, -1)) {

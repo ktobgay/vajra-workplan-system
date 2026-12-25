@@ -1468,9 +1468,10 @@ model PersonPhoto {
   @@map("person_photos")
 }
 
-// ---- PMS (performance assessments) ----
-// One row holds the whole PMS setup: rating scale, criteria and each unit's
-// assessors (JSON, see src/lib/pms.ts PmsConfig).
+// ---- Old PMS tables (no longer used) ----
+// PMS now keeps its data in SystemSetting (see the end of this file). These
+// four tables are kept only so the deploy does not have to drop them; they
+// can be removed in a later change.
 model PmsSetting {
   id        String   @id @default("main")
   value     Json
@@ -1558,4 +1559,16 @@ model PmsReminder {
 
   @@unique([period, assessorId])
   @@map("pms_reminders")
+}
+
+// Key/value settings. PMS keeps everything here: pms_config (criteria,
+// assessors, HR follow-up users), pms_assessments:<YYYY-MM> (that month's
+// marks), pms_hr_followups:<YYYY-MM> and pms_assessor_reminders.
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
 }

@@ -1461,7 +1461,7 @@ function ToolTab({
           </button>
         ))}
       </div>
-      <StoreExportBar unitId={selectedUnitId} unitName={storeUnits.find((u) => u.id === selectedUnitId)?.name || ''} />
+      <StoreExportBar unitId={selectedUnitId} unitName={storeUnits.find((u) => u.id === selectedUnitId)?.name || ''} rows={rows} storeIds={storeUnits.map((u) => u.id)} />
       {selectedUnitId && (
         <StoreUnitToolList
           key={selectedUnitId}
@@ -1477,16 +1477,37 @@ function ToolTab({
 }
 
 // Excel / PDF of the store list: the store picked above, or every store.
-function StoreExportBar({ unitId, unitName }: { unitId: string; unitName: string }) {
+function StoreExportBar({ unitId, unitName, rows, storeIds }: { unitId: string; unitName: string; rows: ToolRow[]; storeIds: string[] }) {
   const [scope, setScope] = useState<'one' | 'all'>('one');
   const [inactive, setInactive] = useState(false);
+  const [remark, setRemark] = useState('');
+  // Remarks used by the items that would be exported (same remark in any case counts once).
+  const remarkOptions = useMemo(() => {
+    const inScope = rows.filter((r) => (scope === 'all' ? storeIds.includes(r.orgNodeId ?? '') : r.orgNodeId === unitId) && (inactive || r.active));
+    const seen = new Map<string, { label: string; count: number }>();
+    let none = 0;
+    for (const r of inScope) {
+      const label = (r.remark ?? '').trim().replace(/\s+/g, ' ');
+      if (!label) { none++; continue; }
+      const key = label.toLowerCase();
+      const cur = seen.get(key);
+      if (cur) cur.count++;
+      else seen.set(key, { label, count: 1 });
+    }
+    return { list: Array.from(seen.values()).sort((a, b) => a.label.localeCompare(b.label)), none };
+  }, [rows, storeIds, scope, unitId, inactive]);
+  useEffect(() => {
+    if (!remark) return;
+    const ok = remark === '__none__' ? remarkOptions.none > 0 : remarkOptions.list.some((o) => o.label.toLowerCase() === remark.toLowerCase());
+    if (!ok) setRemark('');
+  }, [remarkOptions, remark]);
   const [busy, setBusy] = useState<'' | 'xlsx' | 'pdf'>('');
   const [err, setErr] = useState('');
   async function download(format: 'xlsx' | 'pdf') {
     setBusy(format);
     setErr('');
     try {
-      const qs = new URLSearchParams({ format, store: scope === 'all' ? 'all' : unitId, ...(inactive ? { inactive: '1' } : {}) });
+      const qs = new URLSearchParams({ format, store: scope === 'all' ? 'all' : unitId, ...(inactive ? { inactive: '1' } : {}), ...(remark ? { remark } : {}) });
       const res = await fetch(`/api/tools-equipment/export?${qs}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || 'Download failed.');
       const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || `store.${format}`;
@@ -1507,6 +1528,13 @@ function StoreExportBar({ unitId, unitName }: { unitId: string; unitName: string
       <select value={scope} onChange={(e) => setScope(e.target.value as 'one' | 'all')} style={{ width: 'auto' }}>
         <option value="one">{unitName || 'This store'}</option>
         <option value="all">All stores</option>
+      </select>
+      <select value={remark} onChange={(e) => setRemark(e.target.value)} style={{ width: 'auto', maxWidth: 260 }} title="Export only the items with this remark">
+        <option value="">All remarks</option>
+        {remarkOptions.list.map((o) => (
+          <option key={o.label} value={o.label}>{o.label} ({o.count})</option>
+        ))}
+        {remarkOptions.none > 0 && <option value="__none__">No remark ({remarkOptions.none})</option>}
       </select>
       <label className="meta" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Include inactive items

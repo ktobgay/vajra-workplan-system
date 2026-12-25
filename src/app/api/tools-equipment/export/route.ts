@@ -28,7 +28,9 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 /**
  * Store & Procurement items from Master Data.
- * ?format=xlsx|pdf  &store=<unit id>|all  &inactive=1 to include deactivated items.
+ * ?format=xlsx|pdf  &store=<unit id>|all  &inactive=1 to include deactivated items
+ * &remark=<text> for only the items with that remark (case and spaces ignored),
+ * or remark=__none__ for items with no remark.
  */
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -37,6 +39,9 @@ export async function GET(req: Request) {
   const format = sp.get('format') === 'pdf' ? 'pdf' : 'xlsx';
   const storeParam = sp.get('store') || 'all';
   const withInactive = sp.get('inactive') === '1';
+  const remarkParam = (sp.get('remark') || '').trim();
+  const normRemark = (s: string | null) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const remarkWanted = remarkParam === '__none__' ? '' : normRemark(remarkParam);
 
   const section = await prisma.orgNode.findFirst({ where: { name: 'Store & Procurement Section' }, select: { id: true } });
   const units = section ? await prisma.orgNode.findMany({ where: { parentId: section.id }, orderBy: { order: 'asc' }, select: { id: true, name: true } }) : [];
@@ -48,15 +53,23 @@ export async function GET(req: Request) {
     where: { orgNodeId: { in: stores.map((s) => s.id) }, ...(withInactive ? {} : { active: true }) },
     orderBy: [{ order: 'asc' }, { name: 'asc' }],
   });
-  const groups = stores.map((s) => {
-    const list: Item[] = items.filter((i) => i.orgNodeId === s.id).sort((a, b) => Number(b.active) - Number(a.active));
+  const picked = remarkParam ? items.filter((i) => normRemark(i.remark) === remarkWanted) : items;
+  let groups = stores.map((s) => {
+    const list: Item[] = picked.filter((i) => i.orgNodeId === s.id).sort((a, b) => Number(b.active) - Number(a.active));
     return { store: s.name, items: list, total: list.reduce((n, i) => n + (amountOf(i) ?? 0), 0) };
   });
+  // With a remark chosen, leave out stores that have none of those items.
+  if (remarkParam && groups.length > 1) {
+    groups = groups.filter((g) => g.items.length > 0);
+    if (groups.length === 0) return NextResponse.json({ error: 'No items with that remark.' }, { status: 404 });
+  }
+  const remarkLabel = !remarkParam ? '' : remarkParam === '__none__' ? 'No remark' : remarkParam.replace(/\s+/g, ' ');
   const grand = groups.reduce((n, g) => n + g.total, 0);
   const prefix = currentSite() === 'vcsc1' ? 'VBPL' : 'VIPL';
   const label = stores.length === 1 ? stores[0].name.replace(/[^A-Za-z0-9]+/g, '-') : 'All-Stores';
   const today = new Date().toLocaleDateString('en-GB');
-  const file = `${prefix}_Store-Procurement_${label}`;
+  const file = `${prefix}_Store-Procurement_${label}${remarkLabel ? `_${remarkLabel.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : ''}`;
+  const remarkNote = remarkLabel ? ` — Remark: ${remarkLabel}` : '';
 
   if (format === 'xlsx') {
     const wb = new ExcelJS.Workbook();
@@ -66,7 +79,7 @@ export async function GET(req: Request) {
       const cols = ['Sl. No.', 'Code', 'Item Name', 'Specification', 'Quantity', 'Unit', 'Min. level', 'Rate', 'Amount', 'Remark'];
       if (sh.groups.length > 1) cols.splice(1, 0, 'Store');
       if (withInactive) cols.push('Status');
-      ws.addRow([`${sh.groups.length > 1 ? 'Store & Procurement — all stores' : `Store & Procurement — ${sh.groups[0].store}`} (as on ${today})`]).font = { bold: true, size: 13 };
+      ws.addRow([`${sh.groups.length > 1 ? 'Store & Procurement — all stores' : `Store & Procurement — ${sh.groups[0].store}`}${remarkNote} (as on ${today})`]).font = { bold: true, size: 13 };
       const head = ws.addRow(cols);
       head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       head.eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } }));
@@ -128,7 +141,7 @@ export async function GET(req: Request) {
   .r{text-align:right;white-space:nowrap} .c{text-align:center} .off td{color:#888}
   .grand{margin-top:10px;text-align:right;font-size:12px;font-weight:700}
   </style></head><body>
-  <header>${logo}<div><div class="co">${esc(brand?.companyName ?? '')}</div><div class="ti">Store &amp; Procurement — ${stores.length === 1 ? esc(stores[0].name) : 'all stores'}</div></div><div class="dt">As on ${today}</div></header>
+  <header>${logo}<div><div class="co">${esc(brand?.companyName ?? '')}</div><div class="ti">Store &amp; Procurement — ${stores.length === 1 ? esc(stores[0].name) : 'all stores'}${esc(remarkNote)}</div></div><div class="dt">As on ${today}</div></header>
   ${body}
   ${groups.length > 1 ? `<div class="grand">Grand total: Nu. ${nu(grand)}</div>` : ''}
   </body></html>`;

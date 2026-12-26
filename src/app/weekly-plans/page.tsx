@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DateField } from '@/components/DateField';
 import { toLocalISODate } from '@/lib/format';
-import { formatDay } from '@/lib/weeklyPlanShared';
+import { formatDay, isoDay } from '@/lib/weeklyPlanShared';
 
 type Plan = {
   id: string;
@@ -35,11 +35,34 @@ function plusDays(iso: string, n: number): string {
   return toLocalISODate(d);
 }
 
+/** Monday of the week a date falls in. */
+function mondayOf(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  return plusDays(iso, -((d.getDay() + 6) % 7));
+}
+
+/** Does any day of the plan fall in the Monday–Sunday week starting `monday`? */
+const inWeek = (p: Plan, monday: string) => isoDay(p.weekStart) <= plusDays(monday, 6) && isoDay(p.weekEnd) >= monday;
+
+/** The week to open on: this week if it has a plan, else the next planned one, else the last one. */
+function firstWeek(plans: Plan[]): string {
+  const now = mondayOf(toLocalISODate(new Date()));
+  if (plans.some((p) => inWeek(p, now))) return now;
+  const starts = plans.map((p) => mondayOf(isoDay(p.weekStart))).sort();
+  return starts.find((s) => s > now) ?? starts[starts.length - 1] ?? now;
+}
+
+function PlanTag({ status }: { status: Plan['status'] }) {
+  return <span className={`tag ${status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>;
+}
+
 export default function WeeklyPlansPage() {
   const router = useRouter();
   const [plans, setPlans] = useState<Plan[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [mySections, setMySections] = useState<{ id: string; name: string }[]>([]);
+  const [sections, setSections] = useState<{ id: string; name: string }[]>([]);
+  const [week, setWeek] = useState(mondayOf(toLocalISODate(new Date()))); // Monday of the week shown
   const [owner, setOwner] = useState(''); // '' = the PC's plan, else a section id
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
@@ -54,7 +77,10 @@ export default function WeeklyPlansPage() {
     fetch('/api/weekly-plans')
       .then((r) => r.json())
       .then((d) => {
-        setPlans(Array.isArray(d?.plans) ? d.plans : []);
+        const rows: Plan[] = Array.isArray(d?.plans) ? d.plans : [];
+        setPlans(rows);
+        setWeek(firstWeek(rows));
+        setSections(Array.isArray(d?.sections) ? d.sections : []);
         setCanManage(!!d?.canManage);
         const secs = Array.isArray(d?.mySections) ? d.mySections : [];
         setMySections(secs);
@@ -78,6 +104,26 @@ export default function WeeklyPlansPage() {
       return;
     }
     router.push(`/weekly-plans/${d.id}`);
+  }
+
+  const weekLast = plusDays(week, 6);
+  const weekPlans = plans.filter((p) => inWeek(p, week));
+  const pcPlans = weekPlans.filter((p) => !p.ownerNodeId);
+  // Another section's plan shows too when it gives this head work.
+  const tiles = [...sections];
+  for (const p of weekPlans) {
+    if (p.ownerNodeId && !tiles.some((t) => t.id === p.ownerNodeId)) tiles.push({ id: p.ownerNodeId, name: p.ownerName || 'A section' });
+  }
+  // The plan's own dates, when they are not exactly this Monday–Sunday.
+  const offWeek = (p: Plan) => (isoDay(p.weekStart) === week && isoDay(p.weekEnd) === weekLast ? '' : `${formatDay(p.weekStart)} – ${formatDay(p.weekEnd)} · `);
+
+  function startFor(sectionId: string) {
+    setOwner(sectionId);
+    setCarryFromId('');
+    setWeekStart(week);
+    setWeekEnd(weekLast);
+    setShowNew(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   return (
@@ -158,26 +204,79 @@ export default function WeeklyPlansPage() {
         <div className="card">{canManage || mySections.length > 0 ? 'No weekly plans yet. Click "New Weekly Plan" to plan a week.' : 'No weekly plans have been sent to the sections yet.'}</div>
       )}
 
-      {plans.map((p) => (
-        <Link key={p.id} href={`/weekly-plans/${p.id}`} className="card" style={{ display: 'block' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+      {!loading && plans.length > 0 && (
+        <div className="card">
+          <div className="wk-week-head">
             <div>
-              <strong>
-                {formatDay(p.weekStart)} – {formatDay(p.weekEnd)}
+              <strong style={{ fontSize: 16 }}>
+                {formatDay(week)} – {formatDay(weekLast)}
               </strong>
-              {p.title ? ` · ${p.title}` : ''}
-              <span className="meta" style={{ marginLeft: 8 }}>
-                {p.ownerName ? `by ${p.ownerName}` : 'by the Project Coordinator'}
-              </span>
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
-                {p.itemCount} work item{p.itemCount === 1 ? '' : 's'} · {p.completed} completed
-                {!canManage && !p.canEdit ? ` · ${p.myItemCount} for your sections` : ''}
-              </div>
+              {week === mondayOf(toLocalISODate(new Date())) && <span className="meta"> · this week</span>}
             </div>
-            <span className={`tag ${p.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{p.status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>
+            <div className="wk-week-nav">
+              <button type="button" className="btn btn-secondary" aria-label="Previous week" title="Previous week" onClick={() => setWeek(plusDays(week, -7))}>
+                ‹
+              </button>
+              <DateField value={week} onChange={(v) => v && setWeek(mondayOf(v))} title="Show the week of this date" />
+              <button type="button" className="btn btn-secondary" aria-label="Next week" title="Next week" onClick={() => setWeek(plusDays(week, 7))}>
+                ›
+              </button>
+            </div>
           </div>
-        </Link>
-      ))}
+
+          {pcPlans.map((p) => (
+            <Link key={p.id} href={`/weekly-plans/${p.id}`} className="wk-pc-row">
+              <div>
+                <strong>Project Coordinator&apos;s plan</strong>
+                {p.title ? ` · ${p.title}` : ''}
+                <div className="meta">
+                  {offWeek(p)}
+                  {p.itemCount} work item{p.itemCount === 1 ? '' : 's'} · {p.completed} completed
+                  {!canManage ? ` · ${p.myItemCount} for your sections` : ''}
+                </div>
+              </div>
+              <PlanTag status={p.status} />
+            </Link>
+          ))}
+          {pcPlans.length === 0 && <p className="meta">{canManage ? 'No Project Coordinator plan for this week yet.' : 'The Project Coordinator has not sent a plan for this week.'}</p>}
+
+          {tiles.length > 0 && (
+            <>
+              <h3 className="wk-tiles-title">Sections</h3>
+              <div className="wk-tiles">
+                {tiles.map((sec) => {
+                  const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
+                  if (own.length === 0) {
+                    const isMine = mySections.some((m) => m.id === sec.id);
+                    return (
+                      <div key={sec.id} className="wk-tile wk-tile-empty">
+                        <strong>{sec.name}</strong>
+                        <span className="meta">No plan yet</span>
+                        {isMine && (
+                          <button type="button" className="link-btn" onClick={() => startFor(sec.id)}>
+                            + Make plan
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
+                  return own.map((p) => (
+                    <Link key={p.id} href={`/weekly-plans/${p.id}`} className="wk-tile">
+                      <strong>{sec.name}</strong>
+                      <span className="meta">
+                        {offWeek(p)}
+                        {p.title ? `${p.title} · ` : ''}
+                        {p.itemCount} item{p.itemCount === 1 ? '' : 's'} · {p.completed} completed
+                      </span>
+                      <PlanTag status={p.status} />
+                    </Link>
+                  ));
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

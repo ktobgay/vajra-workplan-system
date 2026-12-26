@@ -46,6 +46,8 @@ export async function GET() {
   return NextResponse.json({
     canManage: manage,
     mySections: nodes.filter((n) => mySections.includes(n.id)),
+    // Every section, for the week card (only the PC side sees who hasn't planned yet).
+    sections: manage ? nodes : nodes.filter((n) => mySections.includes(n.id)),
     plans: rows,
   });
 }

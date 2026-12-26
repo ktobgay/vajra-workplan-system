@@ -6,8 +6,9 @@ import { canEditPlan, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyI
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 // Whoever made the plan (the PC, or a section head for their section's plan)
-// adds items. Another section head can add their own items (like "Shifting
-// of battens") to a plan that was sent, for their section.
+// adds items. Section heads don't add to the PC's plan: their own work goes in
+// their section's plan. A head can still add their section's items to another
+// section's plan that was sent.
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -18,6 +19,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const body = await req.json().catch(() => ({}));
   const manage = await canEditPlan(user, plan);
   if (!manage) {
+    if (!plan.ownerNodeId) return NextResponse.json({ error: 'Only the Project Coordinator side adds items to this plan. Put your own work in your section’s weekly plan.' }, { status: 403 });
     const mine = await weeklyHeadNodeIds(user.id);
     if (plan.status !== 'PUBLISHED' || mine.length === 0) return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can add items.' }, { status: 403 });
     if (typeof body.sectionId !== 'string' || !mine.includes(body.sectionId)) return NextResponse.json({ error: 'Pick one of your own sections.' }, { status: 403 });

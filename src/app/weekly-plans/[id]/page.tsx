@@ -192,6 +192,8 @@ function ItemForm({
   submitLabel,
   onSubmit,
   onCancel,
+  cancelLabel = 'Cancel',
+  keepOpen = false,
 }: {
   initial: FormValues;
   mode: 'pc' | 'section';
@@ -203,6 +205,9 @@ function ItemForm({
   submitLabel: string;
   onSubmit: (v: FormValues) => Promise<boolean>;
   onCancel?: () => void;
+  cancelLabel?: string;
+  /** Stay open after adding, ready for the next item. */
+  keepOpen?: boolean;
 }) {
   const [v, setV] = useState<FormValues>(initial);
   const [busy, setBusy] = useState(false);
@@ -288,7 +293,7 @@ function ItemForm({
             setBusy(true);
             const ok = await onSubmit(v);
             setBusy(false);
-            if (ok && !onCancel) {
+            if (ok && keepOpen) {
               // Keep project, section and dates for the next item.
               setV(emptyForm({ site: v.site, workName: v.workName, target: v.target, startDate: v.startDate, endDate: v.endDate }));
             }
@@ -298,7 +303,7 @@ function ItemForm({
         </button>
         {onCancel && (
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
         )}
       </div>
@@ -422,9 +427,11 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
   const [notFound, setNotFound] = useState(false);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [topics, setTopics] = useState<TopicRow[]>([]);
-  // plan = the planner's table; sections = what the section heads planned (PC side);
+  // plan = the planner's table (with the sections' plans in a card on a PC plan);
   // mine = the items given to my sections/units (cell, workers, status back).
-  const [view, setView] = useState<'plan' | 'sections' | 'mine' | null>(null);
+  const [view, setView] = useState<'plan' | 'mine' | null>(null);
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addingFor, setAddingFor] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState('');
@@ -517,10 +524,11 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
     .sort((a, b) => flatNodes.findIndex((n) => n.id === a.id) - flatNodes.findIndex((n) => n.id === b.id))
     .filter((g) => !sectionFilter || g.id === sectionFilter);
   const myAddableSections = sections.filter((n) => mine.has(n.id));
-  const emptyMySections = sent && !plan.canEdit ? myAddableSections.filter((n) => !sectionIds.includes(n.id)) : [];
+  // Heads add their own work in their section's plan, not in the PC's.
+  const emptyMySections = owner && sent && !plan.canEdit ? myAddableSections.filter((n) => !sectionIds.includes(n.id)) : [];
 
   const PLAN_COLS = 15;
-  const showToggle = (plan.canManage && !owner) || (plan.canEdit && !!owner);
+  const showToggle = plan.canEdit && !!owner;
 
   return (
     <div>
@@ -573,17 +581,11 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
         {showToggle && (
           <div className="seg-toggle" role="tablist">
             <button type="button" className={view === 'plan' ? 'active' : ''} onClick={() => setView('plan')}>
-              {owner ? 'Our weekly plan' : 'Work plan (PC)'}
+              Our weekly plan
             </button>
-            {owner ? (
-              <button type="button" className={view === 'mine' ? 'active' : ''} onClick={() => setView('mine')}>
-                Our units&apos; work
-              </button>
-            ) : (
-              <button type="button" className={view === 'sections' ? 'active' : ''} onClick={() => setView('sections')}>
-                Sections&apos; plans ({plan.sectionPlans.length})
-              </button>
-            )}
+            <button type="button" className={view === 'mine' ? 'active' : ''} onClick={() => setView('mine')}>
+              Our units&apos; work
+            </button>
           </div>
         )}
         {view === 'mine' && sectionIds.length > 1 && (
@@ -597,6 +599,106 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
           </select>
         )}
       </div>
+
+      {view === 'plan' && plan.canManage && !owner && (
+        <div className="card">
+          <h3 style={{ margin: '0 0 10px' }}>Sections</h3>
+          <div className="wk-tiles">
+            {sections.map((n) => {
+              const own = plan.sectionPlans.filter((sp) => sp.ownerNodeId === n.id);
+              if (own.length === 0) {
+                return (
+                  <div key={n.id} className="wk-tile wk-tile-empty">
+                    <strong>{n.name}</strong>
+                    <span className="meta">No plan yet</span>
+                  </div>
+                );
+              }
+              const count = own.reduce((t, sp) => t + sp.items.length, 0);
+              const allSent = own.every((sp) => sp.status === 'PUBLISHED');
+              const open = openSection === n.id;
+              return (
+                <button key={n.id} type="button" className={`wk-tile${open ? ' active' : ''}`} aria-expanded={open} onClick={() => setOpenSection(open ? null : n.id)}>
+                  <strong>{n.name}</strong>
+                  <span className="meta">
+                    {count} item{count === 1 ? '' : 's'}
+                    {own.length > 1 ? ` · ${own.length} plans` : ''}
+                  </span>
+                  <span className={`tag ${allSent ? 'tag-published' : 'tag-draft'}`}>{allSent ? 'SENT' : 'DRAFT'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {plan.sectionPlans.filter((sp) => sp.ownerNodeId === openSection).map((sp) => (
+            <div className="wk-tile-detail" key={sp.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                <h3 style={{ margin: 0 }}>
+                  {nodeName(sp.ownerNodeId) || 'A section'}
+                  <span className="meta" style={{ fontWeight: 400 }}>
+                    {' '}
+                    · {formatDay(sp.weekStart)} – {formatDay(sp.weekEnd)}
+                    {sp.title ? ` · ${sp.title}` : ''}
+                  </span>
+                </h3>
+                <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <span className={`tag ${sp.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{sp.status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>
+                  <a className="link-btn" href={`/weekly-plans/${sp.id}`}>
+                    Open
+                  </a>
+                </span>
+              </div>
+              {sp.items.length === 0 ? (
+                <p className="meta">No work items yet.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="plan-table wk-table">
+                    <thead>
+                      <tr>
+                        <th>Sl.no</th>
+                        <th>Project</th>
+                        <th>Code</th>
+                        <th>Description of work</th>
+                        <th>Qty.</th>
+                        <th>Units</th>
+                        <th>Given to</th>
+                        <th>Days</th>
+                        <th>Planned workers</th>
+                        <th>Status</th>
+                        <th>Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sp.items.map((it, i) => (
+                        <tr key={it.id}>
+                          <td>{i + 1}</td>
+                          <td>{siteName(it)}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{it.code}</td>
+                          <td>{it.description}</td>
+                          <td>{num(it.quantity)}</td>
+                          <td>{it.unit}</td>
+                          <td>
+                            {it.sectionId === sp.ownerNodeId ? it.cell?.name || 'Own section' : it.section?.name || '—'}
+                            {it.sectionId !== sp.ownerNodeId && it.cell && <div className="meta">→ {it.cell.name}</div>}
+                          </td>
+                          <td>{daysBetween(it.startDate, it.endDate) ?? ''}</td>
+                          <td>{num(it.plannedWorkers)}</td>
+                          <td>
+                            <SentStatus item={it} />
+                          </td>
+                          <td>
+                            {it.remarks}
+                            {it.sectionRemarks && <div className="meta">“{it.sectionRemarks}”</div>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {view === 'plan' && (
         <div className="card">
@@ -703,7 +805,12 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
             </div>
           )}
 
-          {plan.canEdit && (
+          {plan.canEdit && !showAdd && (
+            <button type="button" className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => setShowAdd(true)}>
+              + Add a work item
+            </button>
+          )}
+          {plan.canEdit && showAdd && (
             <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               <h3 style={{ margin: '0 0 8px' }}>Add a work item</h3>
               <ItemForm
@@ -714,85 +821,14 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
                 projects={projects}
                 topics={topics}
                 submitLabel="+ Add item"
+                cancelLabel="Close"
+                keepOpen
+                onCancel={() => setShowAdd(false)}
                 onSubmit={(v) => addItem(toBody(v, topics, owner))}
               />
             </div>
           )}
         </div>
-      )}
-
-      {view === 'sections' && (
-        <>
-          {plan.sectionPlans.length === 0 && <div className="card">No section head has made a weekly plan for these dates yet.</div>}
-          {plan.sectionPlans.map((sp) => (
-            <div className="card" key={sp.id}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-                <h3 style={{ margin: 0 }}>
-                  {nodeName(sp.ownerNodeId) || 'A section'}
-                  <span className="meta" style={{ fontWeight: 400 }}>
-                    {' '}
-                    · {formatDay(sp.weekStart)} – {formatDay(sp.weekEnd)}
-                    {sp.title ? ` · ${sp.title}` : ''}
-                  </span>
-                </h3>
-                <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span className={`tag ${sp.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>{sp.status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>
-                  <a className="link-btn" href={`/weekly-plans/${sp.id}`}>
-                    Open
-                  </a>
-                </span>
-              </div>
-              {sp.items.length === 0 ? (
-                <p className="meta">No work items yet.</p>
-              ) : (
-                <div className="table-scroll">
-                  <table className="plan-table wk-table">
-                    <thead>
-                      <tr>
-                        <th>Sl.no</th>
-                        <th>Project</th>
-                        <th>Code</th>
-                        <th>Description of work</th>
-                        <th>Qty.</th>
-                        <th>Units</th>
-                        <th>Given to</th>
-                        <th>Days</th>
-                        <th>Planned workers</th>
-                        <th>Status</th>
-                        <th>Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sp.items.map((it, i) => (
-                        <tr key={it.id}>
-                          <td>{i + 1}</td>
-                          <td>{siteName(it)}</td>
-                          <td style={{ whiteSpace: 'nowrap' }}>{it.code}</td>
-                          <td>{it.description}</td>
-                          <td>{num(it.quantity)}</td>
-                          <td>{it.unit}</td>
-                          <td>
-                            {it.sectionId === sp.ownerNodeId ? it.cell?.name || 'Own section' : it.section?.name || '—'}
-                            {it.sectionId !== sp.ownerNodeId && it.cell && <div className="meta">→ {it.cell.name}</div>}
-                          </td>
-                          <td>{daysBetween(it.startDate, it.endDate) ?? ''}</td>
-                          <td>{num(it.plannedWorkers)}</td>
-                          <td>
-                            <SentStatus item={it} />
-                          </td>
-                          <td>
-                            {it.remarks}
-                            {it.sectionRemarks && <div className="meta">“{it.sectionRemarks}”</div>}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ))}
-        </>
       )}
 
       {view === 'mine' && (
@@ -805,7 +841,7 @@ export default function WeeklyPlanPage({ params }: { params: { id: string } }) {
             // The cell is one of the units under the section (not the section itself).
             const cellOptions = g.id ? descendantsOf(plan.nodes, g.id) : [];
             const total = g.items.reduce((s, i) => s + (i.plannedWorkers || 0), 0);
-            const canAddHere = sent && headsSection && !plan.canEdit;
+            const canAddHere = !!owner && sent && headsSection && !plan.canEdit;
             return (
               <div className="card" key={g.id || 'none'}>
                 <h3 style={{ margin: '0 0 10px' }}>{g.node?.name || 'No section yet'}</h3>

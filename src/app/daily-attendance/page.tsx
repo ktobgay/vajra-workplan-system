@@ -51,6 +51,7 @@ const CARDS_PER_SHEET = 8;
 // right, gold and green wave at the bottom), 10 to an A4 sheet.
 const NAME_CARD_SECTIONS = new Set(['management', 'technicians', 'drivers']);
 const NAME_CARDS_PER_SHEET = 10;
+const NAME_CARD_EMERGENCY = '+975 17 735 797 (HRO)';
 const NC_GOLD = 'M0 115.5C90 109.5 177 123 252 112.5L252 144L0 144Z';
 const NC_GREEN = 'M0 121.5C90 115.5 177 127.5 252 118.5L252 144L0 144Z';
 const NC_PHONE =
@@ -192,7 +193,7 @@ export default function DailyAttendancePage() {
         <div class="foot"><span>Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</span></div>`;
     };
     const nameCard = (i: number) => {
-      const { person, bloodGroup, emergencyContact } = cards[i];
+      const { person, bloodGroup } = cards[i];
       return `<svg class="ncw" viewBox="0 0 252 144"><path d="${NC_GOLD}" fill="#c79341"/><path d="${NC_GREEN}" fill="#2e7d32"/>${NC_PHONE}</svg>
         <img class="nclogo" src="${window.location.origin}/branding/logo-card.png" alt="Vajra" />
         <div class="ncco">VAJRA INFRATECH PTE. LTD.</div>
@@ -205,7 +206,7 @@ export default function DailyAttendancePage() {
           <div class="ncrow"><b>Website:</b> infratech.vajra.bt</div>
         </div>
         <div class="ncqr">${qrs[i]}</div>
-        <div class="ncem">Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</div>`;
+        <div class="ncem">Emergency Contact: ${NAME_CARD_EMERGENCY}</div>`;
     };
     const sectionOf = new Map<string, string>();
     data.sections.forEach((sec) => sec.people.forEach((p) => sectionOf.set(`${p.kind}:${p.id}`, sec.key)));

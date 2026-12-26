@@ -46,6 +46,16 @@ const fmtTime = (s: string) => new Date(s).toLocaleString('en-GB', { day: '2-dig
 
 const DEFAULT_EMERGENCY = '17445083 (HRO)';
 const CARDS_PER_SHEET = 8;
+// Management, technicians and drivers/operators get the name-card layout
+// ("Back B": logo and company name top-left, details on the left, QR on the
+// right, gold and green wave at the bottom), 10 to an A4 sheet.
+const NAME_CARD_SECTIONS = new Set(['management', 'technicians', 'drivers']);
+const NAME_CARDS_PER_SHEET = 10;
+const NC_GOLD = 'M0 115.5C90 109.5 177 123 252 112.5L252 144L0 144Z';
+const NC_GREEN = 'M0 121.5C90 115.5 177 127.5 252 118.5L252 144L0 144Z';
+const NC_PHONE =
+  '<circle cx="18.375" cy="133.875" r="4.5" fill="none" stroke="#fff" stroke-width="0.75"/>' +
+  '<path d="M20.562 134.947L20.562 135.603C20.563 135.733 20.515 135.842 20.419 135.929C20.323 136.016 20.210 136.054 20.081 136.041C19.401 135.963 18.773 135.737 18.200 135.363C17.665 135.023 17.227 134.585 16.887 134.050C16.513 133.477 16.287 132.849 16.209 132.169C16.196 132.040 16.234 131.927 16.321 131.831C16.408 131.735 16.517 131.687 16.647 131.688L17.303 131.688C17.412 131.686 17.508 131.721 17.591 131.792C17.675 131.862 17.724 131.952 17.741 132.059C17.763 132.256 17.828 132.453 17.894 132.650C17.955 132.826 17.919 132.980 17.784 133.109L17.500 133.394C17.817 133.952 18.255 134.389 18.812 134.706L19.097 134.422C19.232 134.296 19.385 134.267 19.556 134.334C19.753 134.400 19.950 134.466 20.147 134.488C20.255 134.504 20.344 134.554 20.415 134.637C20.485 134.720 20.520 134.816 20.519 134.925Z" fill="none" stroke="#fff" stroke-width="0.57" stroke-linecap="round" stroke-linejoin="round"/>';
 
 export default function DailyAttendancePage() {
   const [date, setDate] = useState(toLocalISODate(new Date()));
@@ -144,10 +154,13 @@ export default function DailyAttendancePage() {
       .replace(/"/g, '&quot;');
 
   /**
-   * Opens the ID cards ready to print one-sided, eight to an A4 sheet (2 x 4,
-   * 5 mm apart). Each card has the logo top-left,
-   * company name top-centre and attendance QR top-right, then the person's
-   * name, designation, EID and blood group, and the emergency contact strip.
+   * Opens the cards ready to print one-sided on A4.
+   * - Management, technicians and drivers/operators: the name card (Back B),
+   *   3.5 x 2 in, ten to a sheet (2 x 5, 5 mm apart).
+   * - Everyone else: the ID card, eight to a sheet (2 x 4, 5 mm apart), with
+   *   the logo top-left, company name top-centre and QR top-right, then name,
+   *   designation, EID and blood group, and the emergency contact strip.
+   * Each kind goes on its own sheets.
    */
   async function printCards(cards: Array<{ person: Person; bloodGroup: string; emergencyContact: string }>, title: string) {
     if (cards.length === 0 || !data) return;
@@ -178,18 +191,50 @@ export default function DailyAttendancePage() {
         </div>
         <div class="foot"><span>Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</span></div>`;
     };
-    // 2 x 4 cards of 252 x 165.6 pt, 14 pt (5 mm) apart, centred on A4.
+    const nameCard = (i: number) => {
+      const { person, bloodGroup, emergencyContact } = cards[i];
+      return `<svg class="ncw" viewBox="0 0 252 144"><path d="${NC_GOLD}" fill="#c79341"/><path d="${NC_GREEN}" fill="#2e7d32"/>${NC_PHONE}</svg>
+        <img class="nclogo" src="${window.location.origin}/branding/logo-card.png" alt="Vajra" />
+        <div class="ncco">VAJRA INFRATECH PTE. LTD.</div>
+        <div class="ncbody">
+          <div class="ncname">${escHtml(person.name)}</div>
+          <div class="ncdesig"><b>Designation:</b> ${escHtml(person.detail || 'Staff')}</div>
+          <div class="ncrow"><b>EID:</b> ${escHtml(person.eid || '________')}</div>
+          <div class="ncrow"><b>Blood Group:</b> ${escHtml(bloodGroup.trim() || '____')}</div>
+          <div class="ncrule"></div>
+          <div class="ncrow"><b>Website:</b> infratech.vajra.bt</div>
+        </div>
+        <div class="ncqr">${qrs[i]}</div>
+        <div class="ncem">Emergency Contact: ${escHtml(emergencyContact.trim() || DEFAULT_EMERGENCY)}</div>`;
+    };
+    const sectionOf = new Map<string, string>();
+    data.sections.forEach((sec) => sec.people.forEach((p) => sectionOf.set(`${p.kind}:${p.id}`, sec.key)));
+    const isNameCard = (i: number) => NAME_CARD_SECTIONS.has(sectionOf.get(`${cards[i].person.kind}:${cards[i].person.id}`) ?? '');
+    const nameIdx = cards.map((_, i) => i).filter(isNameCard);
+    const idIdx = cards.map((_, i) => i).filter((i) => !isNameCard(i));
+
+    // ID cards: 2 x 4 of 252 x 165.6 pt, 14 pt (5 mm) apart, centred on A4.
     const LEFT = [38.5, 304.5];
     const TOP = [68.3, 247.9, 427.5, 607.1];
-    const sheet = (idx: number[]) =>
-      `<section class="page">${idx
+    // Name cards: 2 x 5 of 252 x 144 pt, 14 pt (5 mm) apart, centred on A4.
+    const NC_TOP = [32.5, 190.5, 348.5, 506.5, 664.5];
+    let pages = '';
+    for (let s = 0; s < nameIdx.length; s += NAME_CARDS_PER_SHEET) {
+      pages += `<section class="page">${nameIdx
+        .slice(s, s + NAME_CARDS_PER_SHEET)
+        .map((i, n) => `<div class="nc" style="left:${LEFT[n % 2]}pt;top:${NC_TOP[Math.floor(n / 2)]}pt">${nameCard(i)}</div>`)
+        .join('')}</section>`;
+    }
+    for (let s = 0; s < idIdx.length; s += CARDS_PER_SHEET) {
+      pages += `<section class="page">${idIdx
+        .slice(s, s + CARDS_PER_SHEET)
         .map((i, n) => `<div class="card" style="left:${LEFT[n % 2]}pt;top:${TOP[Math.floor(n / 2)]}pt">${card(i)}</div>`)
         .join('')}</section>`;
-    let pages = '';
-    for (let s = 0; s < cards.length; s += CARDS_PER_SHEET) {
-      const idx = cards.slice(s, s + CARDS_PER_SHEET).map((_, n) => s + n);
-      pages += sheet(idx);
     }
+    const perSheet = [
+      nameIdx.length ? `name cards ${NAME_CARDS_PER_SHEET} per sheet` : '',
+      idIdx.length ? `ID cards ${CARDS_PER_SHEET} per sheet` : '',
+    ].filter(Boolean).join(', ');
 
     w.document.open();
     w.document.write(`<!doctype html>
@@ -204,6 +249,8 @@ export default function DailyAttendancePage() {
     .toolbar { font: 13px Arial, sans-serif; max-width: 595pt; margin: 0 auto; padding: 14px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .toolbar button { background: #1b3a24; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; cursor: pointer; white-space: nowrap; }
     .page { position: relative; width: 595pt; height: 841pt; margin: 0 auto 14px; background: #fff; overflow: hidden; }
+    @font-face { font-family: 'Poppins'; font-weight: 400; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-400-normal.woff2') format('woff2'); }
+    @font-face { font-family: 'Poppins'; font-weight: 700; font-style: italic; src: url('${window.location.origin}/branding/fonts/poppins-latin-700-italic.woff2') format('woff2'); }
     @font-face { font-family: 'Poppins'; font-weight: 500; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-500-normal.woff2') format('woff2'); }
     @font-face { font-family: 'Poppins'; font-weight: 600; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-600-normal.woff2') format('woff2'); }
     @font-face { font-family: 'Poppins'; font-weight: 700; font-style: normal; src: url('${window.location.origin}/branding/fonts/poppins-latin-700-normal.woff2') format('woff2'); }
@@ -224,6 +271,23 @@ export default function DailyAttendancePage() {
        line is left between the strip and the card border. */
     .foot::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 20pt; border-top: 20pt solid #1b3a24; }
     .foot span { position: relative; display: block; text-align: center; line-height: 17pt; color: #fff; font-size: 8.5pt; font-weight: 500; }
+    /* Name card (Back B). A light outline shows where to cut. Shapes are SVG
+       and the gold rule is a border, so it all prints even with "Background
+       graphics" off. */
+    .nc { position: absolute; width: 252pt; height: 144pt; overflow: hidden; background: #fff; outline: 0.5pt solid #c8c8c8; font-family: 'Poppins', Arial, sans-serif; color: #3b2618; }
+    .nc > * { position: absolute; }
+    .ncw { left: 0; top: 0; width: 252pt; height: 144pt; }
+    .nclogo { left: 13.5pt; top: 6.8pt; width: 21pt; height: 28pt; object-fit: contain; }
+    .ncco { left: 40.3pt; top: 12.7pt; right: 8pt; font-size: 9.38pt; line-height: 1.4; font-weight: 700; color: #1e4f22; white-space: nowrap; }
+    .ncbody { left: 13.5pt; top: 38pt; width: 154pt; height: 66pt; display: flex; flex-direction: column; justify-content: space-between; }
+    .ncname { font-size: 12pt; font-weight: 700; color: #2e7d32; white-space: nowrap; line-height: 1.25; text-transform: uppercase; }
+    .ncdesig { font-size: 6.75pt; line-height: 1.3; }
+    .ncrow { font-size: 6.38pt; line-height: 1.35; white-space: nowrap; }
+    .ncdesig b, .ncrow b { font-weight: 700; }
+    .ncrule { width: 21pt; border-top: 0.8pt solid #c79341; }
+    .ncqr { left: 174pt; top: 34pt; width: 66pt; height: 66pt; border: 0.75pt solid #d9c9b8; border-radius: 4pt; display: flex; align-items: center; justify-content: center; }
+    .ncqr svg { width: 61pt; height: 61pt; display: block; }
+    .ncem { left: 29.2pt; top: 130.4pt; font-size: 5.2pt; line-height: 1.4; color: #fff; font-weight: 700; font-style: italic; white-space: nowrap; }
     @media print {
       body { background: #fff; }
       .toolbar { display: none; }
@@ -234,7 +298,7 @@ export default function DailyAttendancePage() {
 </head>
 <body>
   <div class="toolbar">
-    <div><b>${escHtml(title)}</b><br />Print <b>one-sided</b> at <b>100%</b> (Actual size). ${CARDS_PER_SHEET} cards per A4 sheet.</div>
+    <div><b>${escHtml(title)}</b><br />Print <b>one-sided</b> at <b>100%</b> (Actual size): ${perSheet}.</div>
     <button onclick="window.print()">Print / Save PDF</button>
   </div>
   ${pages}
@@ -244,6 +308,15 @@ export default function DailyAttendancePage() {
       document.querySelectorAll('.co').forEach(function (el) {
         var size = 10.5;
         while (el.scrollWidth > el.clientWidth + 0.5 && size > 7) { size -= 0.25; el.style.fontSize = size + 'pt'; }
+      });
+      // Name cards: long names shrink to fit; designation keeps to two lines.
+      document.querySelectorAll('.ncname').forEach(function (el) {
+        var size = 12, max = el.parentElement.clientWidth;
+        while (el.scrollWidth > max + 0.5 && size > 6) { size -= 0.25; el.style.fontSize = size + 'pt'; }
+      });
+      document.querySelectorAll('.ncdesig').forEach(function (el) {
+        var size = 6.75;
+        while (el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 2 + 1 && size > 5) { size -= 0.25; el.style.fontSize = size + 'pt'; }
       });
     }
     window.addEventListener('load', function () { document.fonts.ready.then(function () { fitNames(); setTimeout(function () { window.print(); }, 150); }); });
@@ -772,7 +845,9 @@ export default function DailyAttendancePage() {
             .map((p) => ({ ...p, sectionTitle: sec.title }))
         );
         const selectedPeople = everyone.filter((p) => bulkSelected[`${p.kind}:${p.id}`]);
-        const sheets = Math.ceil(selectedPeople.length / CARDS_PER_SHEET);
+        const ncKeys = new Set(data.sections.filter((s) => NAME_CARD_SECTIONS.has(s.key)).flatMap((s) => s.people.map((p) => `${p.kind}:${p.id}`)));
+        const ncCount = selectedPeople.filter((p) => ncKeys.has(`${p.kind}:${p.id}`)).length;
+        const sheets = Math.ceil(ncCount / NAME_CARDS_PER_SHEET) + Math.ceil((selectedPeople.length - ncCount) / CARDS_PER_SHEET);
         const toggleBulkPerson = (k: string) => setBulkSelected((prev) => ({ ...prev, [k]: !prev[k] }));
 
         return (
@@ -784,7 +859,7 @@ export default function DailyAttendancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: 0 }}>Print Multiple Employee ID Cards (A4 Sheet)</h3>
-                  <div className="meta">One-sided, {CARDS_PER_SHEET} cards per A4 sheet. Logo, company name and QR on top; name, designation, EID and blood group below.</div>
+                  <div className="meta">One-sided on A4. Management, Technicians and Drivers / Operators print as name cards ({NAME_CARDS_PER_SHEET} per sheet); everyone else as ID cards ({CARDS_PER_SHEET} per sheet).</div>
                 </div>
                 <button type="button" className="btn btn-secondary" onClick={() => setShowBulkPrint(false)}>Close</button>
               </div>

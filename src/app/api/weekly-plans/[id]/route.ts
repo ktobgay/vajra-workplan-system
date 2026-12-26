@@ -29,17 +29,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const items = seesAll ? plan.items : plan.items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
   const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true, parentId: true } });
 
-  // On a PC plan, the PC side also sees what each section head planned for the same week.
-  const sectionPlans =
-    !plan.ownerNodeId && (manage || isAdminOrDirector)
-      ? await prisma.weeklyPlan.findMany({
-          where: { ownerNodeId: { not: null }, weekStart: { lte: plan.weekEnd }, weekEnd: { gte: plan.weekStart } },
-          orderBy: { weekStart: 'asc' },
-          include: { items: { orderBy: { order: 'asc' }, include: weeklyItemInclude } },
-        })
-      : [];
-
-  return NextResponse.json({ ...plan, items, canManage: manage, canEdit, myNodeIds, nodes, sectionPlans });
+  return NextResponse.json({ ...plan, items, canManage: manage, canEdit, myNodeIds, nodes });
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 // Whoever made the plan (the PC, or a section head for their section's plan)
@@ -31,6 +31,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!data.description) return NextResponse.json({ error: 'Description of work is needed.' }, { status: 400 });
   if (manage && !data.projectId && !data.workName) return NextResponse.json({ error: 'Pick a project.' }, { status: 400 });
   if (data.startDate && data.endDate && data.endDate < data.startDate) return NextResponse.json({ error: 'End date is before start date.' }, { status: 400 });
+  if (outsidePlan(data.startDate, plan) || outsidePlan(data.endDate, plan)) return NextResponse.json({ error: OUTSIDE_PLAN_ERROR }, { status: 400 });
 
   if (!data.code) {
     const name = await codeSourceName(data.projectId ?? null, data.topicId ?? null);

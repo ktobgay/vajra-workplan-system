@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 async function load(session: any, params: { id: string; itemId: string }) {
   const user = { id: session.user.id as string, systemRole: session.user.role as string };
-  const item = await prisma.weeklyPlanItem.findUnique({ where: { id: params.itemId }, include: { weeklyPlan: { select: { status: true, ownerNodeId: true } } } });
+  const item = await prisma.weeklyPlanItem.findUnique({ where: { id: params.itemId }, include: { weeklyPlan: { select: { status: true, ownerNodeId: true, weekStart: true, weekEnd: true } } } });
   if (!item || item.weeklyPlanId !== params.id) return null;
   // "manage" here = may change every field: whoever made the plan.
   const manage = await canEditPlan(user, item.weeklyPlan);
@@ -50,6 +50,9 @@ export async function PATCH(req: Request, { params }: { params: { id: string; it
   const start = data.startDate !== undefined ? data.startDate : item.startDate;
   const end = data.endDate !== undefined ? data.endDate : item.endDate;
   if (start && end && end < start) return NextResponse.json({ error: 'End date is before start date.' }, { status: 400 });
+  // Only a changed date is checked, so older items with dates outside the week can still be edited.
+  const moved = (now: Date | null | undefined, was: Date | null) => now !== undefined && now?.getTime() !== was?.getTime() && outsidePlan(now, item.weeklyPlan);
+  if (moved(data.startDate, item.startDate) || moved(data.endDate, item.endDate)) return NextResponse.json({ error: OUTSIDE_PLAN_ERROR }, { status: 400 });
 
   // A cleared code, or a new project/site on an automatic code, gets a fresh code.
   const projectChanged = (data.projectId !== undefined && data.projectId !== item.projectId) || (data.topicId !== undefined && data.topicId !== item.topicId);

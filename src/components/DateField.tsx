@@ -110,7 +110,10 @@ export function DateField({
 
   useEffect(() => {
     if (!open) return;
-    const d = value ? new Date(`${value}T00:00:00`) : new Date();
+    // Nothing picked: open on today, or on the allowed dates when today isn't one of them.
+    const now = todayIso();
+    const start = value || (min && now < min ? min : max && now > max ? max : now);
+    const d = new Date(`${start}T00:00:00`);
     setVy(d.getFullYear());
     setVm(d.getMonth());
     setMode('days');
@@ -182,7 +185,8 @@ export function DateField({
               <div className="calendar-grid">
                 {cells.map((c) => {
                   const cls = ['calendar-day'];
-                  if (c.outside) cls.push('outside');
+                  // With set limits, days of the next month that can be picked look like the others.
+                  if (c.outside && !(min && max && !outOfRange(c.date))) cls.push('outside');
                   if (c.date === today) cls.push('today');
                   if (c.date === value) cls.push('selected');
                   return (

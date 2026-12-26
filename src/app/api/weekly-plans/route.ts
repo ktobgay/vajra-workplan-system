@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, headedSectionIds, parseDay, weeklyHeadNodeIds } from '@/lib/weeklyPlan';
+import { canManageWeeklyPlans, headedSectionIds, outsidePlan, parseDay, weeklyHeadNodeIds } from '@/lib/weeklyPlan';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
@@ -38,6 +38,7 @@ export async function GET() {
         itemCount: items.length,
         myItemCount: mine.length,
         completed: items.filter((i) => i.status === 'COMPLETED').length,
+        unfinished: items.filter((i) => i.status !== 'COMPLETED' && i.status !== 'CANCELLED').length,
       };
     })
     // Someone else's section plan only shows for a head it gives work to.
@@ -70,6 +71,9 @@ export async function POST(req: Request) {
   if (!weekStart) return NextResponse.json({ error: 'Pick the first day of the week.' }, { status: 400 });
   const weekEnd = parseDay(body.weekEnd) ?? new Date(weekStart.getTime() + 6 * 86400000);
   if (weekEnd < weekStart) return NextResponse.json({ error: 'The last day is before the first day.' }, { status: 400 });
+
+  const same = await prisma.weeklyPlan.findFirst({ where: { ownerNodeId, weekStart: { gte: weekStart, lte: weekEnd } }, select: { id: true } });
+  if (same) return NextResponse.json({ error: 'There is already a plan for this week.' }, { status: 409 });
 
   const plan = await prisma.weeklyPlan.create({
     data: {
@@ -107,8 +111,9 @@ export async function POST(req: Request) {
           sectionId: it.sectionId,
           cellId: it.cellId,
           plannedWorkers: it.plannedWorkers,
-          startDate: it.startDate,
-          endDate: it.endDate,
+          // Last week's dates don't carry into the new week.
+          startDate: outsidePlan(it.startDate, plan) ? null : it.startDate,
+          endDate: outsidePlan(it.endDate, plan) ? null : it.endDate,
           remarks: it.remarks,
           status: it.status,
           statusSetAt: it.statusSetAt,

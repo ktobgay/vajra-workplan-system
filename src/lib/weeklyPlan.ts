@@ -73,6 +73,12 @@ export function parseDay(v: unknown): Date | null | undefined {
   return isNaN(d.getTime()) ? undefined : d;
 }
 
+/** Item dates must fall inside the plan's week. */
+export function outsidePlan(d: Date | null | undefined, plan: { weekStart: Date; weekEnd: Date }): boolean {
+  return !!d && (d < plan.weekStart || d > plan.weekEnd);
+}
+export const OUTSIDE_PLAN_ERROR = 'Start and end dates must be within the week of the plan.';
+
 export function parseNumber(v: unknown): number | null | undefined {
   if (v === null || v === '' || v === undefined) return null;
   const n = typeof v === 'number' ? v : Number(v);

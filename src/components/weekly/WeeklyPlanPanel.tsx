@@ -85,9 +85,9 @@ function descendantsOf(nodes: Node[], id: string): Node[] {
   return out;
 }
 
-/** A section's name with its colour dot. */
-export function SectionName({ name }: { name: string }) {
-  const color = colorForName(name);
+/** A section's name with its colour dot (`colorOf`: the section a unit belongs to). */
+export function SectionName({ name, colorOf = name }: { name: string; colorOf?: string }) {
+  const color = colorForName(colorOf);
   return (
     <>
       {color && <span className="wk-dot" style={{ background: color }} />}
@@ -205,7 +205,6 @@ function ItemForm({
   onSubmit,
   onCancel,
   cancelLabel = 'Cancel',
-  keepOpen = false,
 }: {
   initial: FormValues;
   mode: 'pc' | 'section';
@@ -220,8 +219,6 @@ function ItemForm({
   onSubmit: (v: FormValues) => Promise<boolean>;
   onCancel?: () => void;
   cancelLabel?: string;
-  /** Stay open after adding, ready for the next item. */
-  keepOpen?: boolean;
 }) {
   const [v, setV] = useState<FormValues>(initial);
   const [busy, setBusy] = useState(false);
@@ -305,12 +302,8 @@ function ItemForm({
           disabled={busy || !v.description.trim() || needsSite || !v.target || (mode === 'section' && !v.site && !v.workName.trim())}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSubmit(v);
+            await onSubmit(v);
             setBusy(false);
-            if (ok && keepOpen) {
-              // Keep project, section and dates for the next item.
-              setV(emptyForm({ site: v.site, workName: v.workName, target: v.target, startDate: v.startDate, endDate: v.endDate }));
-            }
           }}
         >
           {busy ? 'Saving…' : submitLabel}
@@ -436,7 +429,7 @@ function SectionRow({
 // ---------------------------------------------------------------------------
 
 /** One weekly plan shown in full on the Weekly Plan page (the PC's, or a section's in its colour). */
-export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }: { planId: string; projects: ProjectRow[]; topics: TopicRow[]; onDeleted: () => void }) {
+export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }: { planId: string; projects: ProjectRow[]; topics: TopicRow[]; onChanged: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [open, setOpen] = useState(true);
@@ -474,6 +467,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
       setError(d.error || 'Something went wrong.');
       return null;
     }
+    onChanged();
     return d;
   }
 
@@ -488,6 +482,9 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
   // Items go to one of the sections (the six SECTION nodes); a section's plan can also go straight to its own units.
   const sections = flatNodes.filter((n) => n.type === 'SECTION');
   const ownUnits = owner && plan.canEdit ? descendantsOf(plan.nodes, owner) : [];
+  // In a section's own plan the section itself isn't offered, only its units and the other sections.
+  // (Kept when the section has no units, and for an older item already given to it.)
+  const targets = (current?: string | null) => sections.filter((n) => n.id !== owner || ownUnits.length === 0 || current === owner);
   const itemUrl = (id: string) => `/api/weekly-plans/${plan.id}/items/${id}`;
   const saveItem = async (id: string, patch: Record<string, unknown>) => {
     const d = await call(itemUrl(id), 'PATCH', patch);
@@ -568,7 +565,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
                 className="btn btn-danger"
                 onClick={async () => {
                   if (!confirm('Delete this weekly plan and all its items? Daily plan items picked from it stay, without the link.')) return;
-                  if (await call(`/api/weekly-plans/${plan.id}`, 'DELETE')) onDeleted();
+                  await call(`/api/weekly-plans/${plan.id}`, 'DELETE');
                 }}
               >
                 Delete
@@ -650,7 +647,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
                               <ItemForm
                                 initial={formFromItem(it, owner)}
                                 mode={it.addedBySection && !it.projectId ? 'section' : 'pc'}
-                                sectionOptions={sections}
+                                sectionOptions={targets(it.cellId ? null : it.sectionId)}
                                 unitOptions={ownUnits}
                                 projects={projects}
                                 topics={topics}
@@ -674,8 +671,13 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
                             <td>{it.unit}</td>
                             <td>{num(it.rate)}</td>
                             <td>
-                              {it.section ? <SectionName name={it.section.name} /> : <span className="meta">—</span>}
-                              {owner && it.sectionId === owner && it.cell && <div className="meta">→ {it.cell.name}</div>}
+                              {owner && it.section && it.sectionId === owner && it.cell ? (
+                                <SectionName name={it.cell.name} colorOf={it.section.name} />
+                              ) : it.section ? (
+                                <SectionName name={it.section.name} />
+                              ) : (
+                                <span className="meta">—</span>
+                              )}
                             </td>
                             <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.startDate)}</td>
                             <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.endDate)}</td>
@@ -724,16 +726,19 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onDeleted }:
               <ItemForm
                 initial={emptyForm()}
                 mode="pc"
-                sectionOptions={sections}
+                sectionOptions={targets()}
                 unitOptions={ownUnits}
                 projects={projects}
                 topics={topics}
                 week={week}
                 submitLabel="+ Add item"
                 cancelLabel="Close"
-                keepOpen
                 onCancel={() => setShowAdd(false)}
-                onSubmit={(v) => addItem(toBody(v, topics, owner))}
+                onSubmit={async (v) => {
+                  const ok = await addItem(toBody(v, topics, owner));
+                  if (ok) setShowAdd(false);
+                  return ok;
+                }}
               />
             </div>
           )}

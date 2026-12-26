@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { DateField } from '@/components/DateField';
-import WeeklyPlanPanel, { SectionName, type ProjectRow, type TopicRow } from '@/components/weekly/WeeklyPlanPanel';
+import WeeklyPlanPanel, { type ProjectRow, type TopicRow } from '@/components/weekly/WeeklyPlanPanel';
 import { toLocalISODate } from '@/lib/format';
 import { colorForName } from '@/lib/orgColors';
 import { formatDay, isoDay } from '@/lib/weeklyPlanShared';
@@ -14,6 +14,9 @@ type Plan = {
   ownerNodeId: string | null;
   ownerName: string | null;
   canEdit: boolean;
+  status: 'DRAFT' | 'PUBLISHED';
+  itemCount: number;
+  completed: number;
   unfinished: number;
 };
 type Section = { id: string; name: string };
@@ -48,6 +51,7 @@ export default function WeeklyPlansPage() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [topics, setTopics] = useState<TopicRow[]>([]);
   const [week, setWeek] = useState<string | null>(null); // Monday of the week shown
+  const [openSection, setOpenSection] = useState<string | null>(null); // the section box pressed
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -85,7 +89,9 @@ export default function WeeklyPlansPage() {
     if (p.ownerNodeId && !shown.some((t) => t.id === p.ownerNodeId)) shown.push({ id: p.ownerNodeId, name: p.ownerName || 'A section' });
   }
   const isMine = (id: string) => mySections.some((m) => m.id === id);
-  const waiting = shown.filter((sec) => !isMine(sec.id) && !weekPlans.some((p) => p.ownerNodeId === sec.id));
+  // A section head's own plan shows straight away; every other section is a box that opens its plan below.
+  const direct = canManage ? [] : shown.filter((sec) => isMine(sec.id));
+  const boxes = shown.filter((sec) => !direct.includes(sec));
 
   async function make(ownerNodeId: string | null, carryFromId?: string) {
     setBusy(true);
@@ -127,7 +133,12 @@ export default function WeeklyPlansPage() {
       </div>
     );
   };
-  const panel = (p: Plan) => <WeeklyPlanPanel key={p.id} planId={p.id} projects={projects} topics={topics} onDeleted={load} />;
+  const panel = (p: Plan) => <WeeklyPlanPanel key={p.id} planId={p.id} projects={projects} topics={topics} onChanged={load} />;
+
+  const sectionPlan = (sec: Section) => {
+    const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
+    return own.length ? own.map(panel) : isMine(sec.id) ? makeRow(sec.id, sec.name) : null;
+  };
 
   return (
     <div>
@@ -155,21 +166,46 @@ export default function WeeklyPlansPage() {
       {pcPlans.map(panel)}
       {pcPlans.length === 0 && (canManage ? makeRow(null, 'Project Coordinator’s plan') : <div className="card meta">The Project Coordinator has not sent a plan for this week.</div>)}
 
-      {shown.map((sec) => {
-        const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
-        return own.length ? own.map(panel) : isMine(sec.id) ? makeRow(sec.id, sec.name) : null;
-      })}
+      {direct.map(sectionPlan)}
 
-      {waiting.length > 0 && (
-        <div className="card wk-waiting">
-          <span className="meta">No plan yet:</span>
-          {waiting.map((sec) => (
-            <span key={sec.id} className="wk-chip" style={{ borderColor: colorForName(sec.name) }}>
-              <SectionName name={sec.name} />
-            </span>
-          ))}
+      {boxes.length > 0 && (
+        <div className="card">
+          <h3 style={{ margin: '0 0 10px' }}>Sections</h3>
+          <div className="wk-tiles">
+            {boxes.map((sec) => {
+              const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
+              const color = colorForName(sec.name) || 'var(--color-primary-green)';
+              if (own.length === 0 && !isMine(sec.id)) {
+                return (
+                  <div key={sec.id} className="wk-tile wk-tile-empty" style={{ borderLeftColor: color }}>
+                    <strong>{sec.name}</strong>
+                    <span className="meta">No plan yet</span>
+                  </div>
+                );
+              }
+              const open = openSection === sec.id;
+              const items = own.reduce((t, p) => t + p.itemCount, 0);
+              const done = own.reduce((t, p) => t + p.completed, 0);
+              const sent = own.every((p) => p.status === 'PUBLISHED');
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  className="wk-tile"
+                  aria-expanded={open}
+                  style={open ? { borderColor: color, boxShadow: `0 0 0 1px ${color}` } : { borderLeftColor: color }}
+                  onClick={() => setOpenSection(open ? null : sec.id)}
+                >
+                  <strong>{sec.name}</strong>
+                  <span className="meta">{own.length ? `${items} work item${items === 1 ? '' : 's'} · ${done} completed` : 'No plan yet'}</span>
+                  {own.length > 0 && <span className={`tag ${sent ? 'tag-published' : 'tag-draft'}`}>{sent ? 'SENT' : 'DRAFT'}</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
+      {boxes.filter((sec) => sec.id === openSection).map(sectionPlan)}
     </div>
   );
 }

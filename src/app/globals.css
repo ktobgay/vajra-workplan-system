@@ -3683,17 +3683,33 @@ html[data-logo='brown'] .login-backdrop::before {
   margin-right: 6px;
   border-radius: 50%;
 }
-.wk-waiting {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.wk-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
 }
-.wk-chip {
-  padding: 4px 11px;
+.wk-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 13px;
+  border-left-width: 5px;
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.wk-tile {
+  cursor: pointer;
+}
+button.wk-tile:hover {
+  background: var(--bg-subtle);
+}
+.wk-tile-empty {
+  background: var(--bg-subtle);
 }
 .wk-form-grid {
   display: grid;

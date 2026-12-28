@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, OWN_UNITS_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 // Whoever made the plan (the PC, or a section head for their section's plan)
@@ -24,6 +24,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     if (plan.status !== 'PUBLISHED' || mine.length === 0) return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can add items.' }, { status: 403 });
     if (typeof body.sectionId !== 'string' || !mine.includes(body.sectionId)) return NextResponse.json({ error: 'Pick one of your own sections.' }, { status: 403 });
   }
+
+  // A section head plans for their own units, not for other sections.
+  if (manage && plan.ownerNodeId && body.sectionId !== plan.ownerNodeId) return NextResponse.json({ error: OWN_UNITS_ERROR }, { status: 400 });
 
   const built = await buildItemData(body, [...PLAN_FIELDS, ...SECTION_FIELDS], typeof body.sectionId === 'string' ? body.sectionId : null);
   if ('error' in built) return NextResponse.json({ error: built.error }, { status: 400 });

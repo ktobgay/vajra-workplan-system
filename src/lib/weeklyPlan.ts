@@ -79,6 +79,8 @@ export function outsidePlan(d: Date | null | undefined, plan: { weekStart: Date;
 }
 export const OUTSIDE_PLAN_ERROR = 'Start and end dates must be within the week of the plan.';
 
+export const OWN_UNITS_ERROR = 'A section’s weekly plan only gives work to its own units.';
+
 export function parseNumber(v: unknown): number | null | undefined {
   if (v === null || v === '' || v === undefined) return null;
   const n = typeof v === 'number' ? v : Number(v);

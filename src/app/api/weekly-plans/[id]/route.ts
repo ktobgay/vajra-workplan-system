@@ -69,6 +69,9 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const current = await prisma.weeklyPlan.findUnique({ where: { id: params.id } });
   if (!current) return NextResponse.json({ ok: true });
   if (!(await canEditPlan(sessionUser(session), current))) return NextResponse.json({ error: 'Only whoever made this plan can delete it.' }, { status: 403 });
+  // Work items are deleted one by one; only an empty plan can go, so one press never wipes a week's work.
+  const left = await prisma.weeklyPlanItem.count({ where: { weeklyPlanId: params.id } });
+  if (left > 0) return NextResponse.json({ error: 'This plan still has work items. Delete those first.' }, { status: 409 });
   await prisma.weeklyPlan.delete({ where: { id: params.id } }).catch(() => null);
   return NextResponse.json({ ok: true });
 }

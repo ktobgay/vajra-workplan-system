@@ -257,25 +257,19 @@ function ItemForm({
           <input inputMode="decimal" value={v.rate} onChange={(e) => set({ rate: e.target.value })} />
         </div>
         <div className="field">
-          <label>{unitOptions.length ? 'Section / our unit' : 'Section'}</label>
+          <label>{unitOptions.length ? 'Our unit' : 'Section'}</label>
           <select value={v.target} onChange={(e) => set({ target: e.target.value })}>
-            <option value="">— Select section —</option>
-            <optgroup label="Sections">
-              {sectionOptions.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.name}
-                </option>
-              ))}
-            </optgroup>
-            {unitOptions.length > 0 && (
-              <optgroup label="Our units">
-                {unitOptions.map((n) => (
-                  <option key={n.id} value={`u:${n.id}`}>
-                    {n.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
+            <option value="">{unitOptions.length ? '— Select unit —' : '— Select section —'}</option>
+            {unitOptions.map((n) => (
+              <option key={n.id} value={`u:${n.id}`}>
+                {n.name}
+              </option>
+            ))}
+            {sectionOptions.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.name}
+              </option>
+            ))}
           </select>
         </div>
         <div className="field">
@@ -439,6 +433,7 @@ export default function WeeklyPlanPanel({
   version = 0,
   part,
   onAdded,
+  addFor,
 }: {
   planId: string;
   projects: ProjectRow[];
@@ -452,6 +447,8 @@ export default function WeeklyPlanPanel({
    */
   part?: string;
   onAdded?: (sectionId: string | null) => void;
+  /** The section already filled in when an item is added (the box that is open). */
+  addFor?: string | null;
 }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -505,9 +502,9 @@ export default function WeeklyPlanPanel({
   // Items go to one of the sections (the six SECTION nodes); a section's plan can also go straight to its own units.
   const sections = flatNodes.filter((n) => n.type === 'SECTION');
   const ownUnits = owner && plan.canEdit ? descendantsOf(plan.nodes, owner) : [];
-  // In a section's own plan the section itself isn't offered, only its units and the other sections.
-  // (Kept when the section has no units, and for an older item already given to it.)
-  const targets = (current?: string | null) => sections.filter((n) => n.id !== owner || ownUnits.length === 0 || current === owner);
+  // A section's own plan offers only its units: no sections, unless the section has no units
+  // or an older item is already given to that section.
+  const targets = (current?: string | null) => (owner ? sections.filter((n) => n.id === current || (n.id === owner && ownUnits.length === 0)) : sections);
   const itemUrl = (id: string) => `/api/weekly-plans/${plan.id}/items/${id}`;
   const saveItem = async (id: string, patch: Record<string, unknown>) => {
     const d = await call(itemUrl(id), 'PATCH', patch);
@@ -558,7 +555,7 @@ export default function WeeklyPlanPanel({
   // Heads add their own work in their section's plan, not in the PC's.
   const emptyMySections = owner && sent && !plan.canEdit ? myAddableSections.filter((n) => !sectionIds.includes(n.id)) : [];
 
-  const PLAN_COLS = partSection ? 14 : 15;
+  const PLAN_COLS = (partSection ? 13 : 14) + (plan.canEdit ? 1 : 0);
   const showToggle = plan.canEdit && !!owner;
 
   return (
@@ -586,18 +583,14 @@ export default function WeeklyPlanPanel({
                   if (await call(`/api/weekly-plans/${plan.id}`, 'PATCH', { status: sent ? 'DRAFT' : 'PUBLISHED' })) await load();
                 }}
               >
-                {sent ? 'Take back to draft' : 'Send to sections'}
+                {sent ? 'Take back to draft' : !owner ? 'Send to sections' : ownUnits.length ? 'Send to units' : 'Send'}
               </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={async () => {
-                  if (!confirm('Delete this weekly plan and all its items? Daily plan items picked from it stay, without the link.')) return;
-                  await call(`/api/weekly-plans/${plan.id}`, 'DELETE');
-                }}
-              >
-                Delete
-              </button>
+              {/* Items are deleted one by one with ×; only an empty plan can be removed. */}
+              {plan.items.length === 0 && (
+                <button type="button" className="btn btn-secondary" onClick={() => call(`/api/weekly-plans/${plan.id}`, 'DELETE')}>
+                  Remove empty plan
+                </button>
+              )}
             </>
           )}
         </div>
@@ -636,7 +629,7 @@ export default function WeeklyPlanPanel({
       {view === 'plan' && (
         <div>
           {items.length === 0 ? (
-            <p className="meta">{!bar ? 'No work items yet.' : plan.items.length ? 'Press a section below to see its work items.' : 'No work items yet. Each item you add shows under its section below.'}</p>
+            <p className="meta">{partSection && plan.canEdit ? 'No work items from the PC yet. Use “+ Add a work item” above.' : !bar ? 'No work items yet.' : plan.items.length ? 'Press a section below to see its work items.' : 'No work items yet. Each item you add shows under its section below.'}</p>
           ) : (
             <div className="table-scroll">
               <table className="plan-table wk-table">
@@ -656,7 +649,7 @@ export default function WeeklyPlanPanel({
                     <th title="Shown once the section sends a status back">Status</th>
                     <th>From the section</th>
                     <th title="How many Daily Work Plan work items were picked from this weekly item">In daily plans</th>
-                    <th />
+                    {plan.canEdit && <th className="sticky-col">Edit</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -675,7 +668,7 @@ export default function WeeklyPlanPanel({
                               <ItemForm
                                 initial={formFromItem(it, owner)}
                                 mode={it.addedBySection && !it.projectId ? 'section' : 'pc'}
-                                sectionOptions={targets(it.cellId ? null : it.sectionId)}
+                                sectionOptions={targets(it.cellId && it.sectionId === owner ? null : it.sectionId)}
                                 unitOptions={ownUnits}
                                 projects={projects}
                                 topics={topics}
@@ -721,18 +714,16 @@ export default function WeeklyPlanPanel({
                               {it.addedBySection && <div className="meta">Added by the section</div>}
                             </td>
                             <td>{it._count.dailyItems || ''}</td>
-                            <td style={{ whiteSpace: 'nowrap' }}>
-                              {plan.canEdit && (
-                                <>
-                                  <button type="button" className="link-btn" onClick={() => setEditingId(it.id)}>
-                                    Edit
-                                  </button>{' '}
-                                  <button type="button" className="icon-btn" title="Delete this item" onClick={() => deleteItem(it)}>
-                                    ×
-                                  </button>
-                                </>
-                              )}
-                            </td>
+                            {plan.canEdit && (
+                              <td className="sticky-col" style={{ whiteSpace: 'nowrap' }}>
+                                <button type="button" className="link-btn" onClick={() => setEditingId(it.id)}>
+                                  Edit
+                                </button>{' '}
+                                <button type="button" className="icon-btn" title="Delete only this item" aria-label={`Delete ${it.description}`} onClick={() => deleteItem(it)}>
+                                  ×
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         )
                       )}
@@ -743,16 +734,17 @@ export default function WeeklyPlanPanel({
             </div>
           )}
 
-          {plan.canEdit && !showAdd && (
+          {/* One add button for the PC's plan: the one at the top. */}
+          {plan.canEdit && !partSection && !showAdd && (
             <button type="button" className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => setShowAdd(true)}>
               + Add a work item
             </button>
           )}
-          {plan.canEdit && showAdd && (
+          {plan.canEdit && !partSection && showAdd && (
             <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               <h3 style={{ margin: '0 0 8px' }}>Add a work item</h3>
               <ItemForm
-                initial={emptyForm(partSection ? { target: partSection.id } : {})}
+                initial={emptyForm({ target: addFor ?? '' })}
                 mode="pc"
                 sectionOptions={targets()}
                 unitOptions={ownUnits}

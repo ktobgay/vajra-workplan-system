@@ -153,7 +153,7 @@ export default function WeeklyPlansPage() {
     );
   };
   const panel = (p: Plan, part?: string) => (
-    <WeeklyPlanPanel key={`${p.id}:${part ?? ''}`} planId={p.id} projects={projects} topics={topics} onChanged={load} version={version} part={part} onAdded={part === 'bar' ? setOpenSection : undefined} />
+    <WeeklyPlanPanel key={`${p.id}:${part ?? ''}`} planId={p.id} projects={projects} topics={topics} onChanged={load} version={version} part={part} onAdded={part === 'bar' ? setOpenSection : undefined} addFor={part === 'bar' ? openSection : null} />
   );
 
   const sectionPlan = (sec: Section) => {

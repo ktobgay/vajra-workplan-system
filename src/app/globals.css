@@ -3631,6 +3631,72 @@ html[data-logo='brown'] .login-backdrop::before {
 /* ---------------------------------------------------------------------
    Weekly Plan
 --------------------------------------------------------------------- */
+.wk-dash-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+.wk-dash-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.wk-dash-tile {
+  background: var(--bg-card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wk-dash-tile:hover {
+  background: var(--bg-subtle);
+}
+.wk-dash-tile[aria-expanded='true'] {
+  border-color: var(--color-primary-green);
+  box-shadow: 0 0 0 1px var(--color-primary-green);
+}
+.wk-dash-list {
+  max-height: 420px;
+  overflow-y: auto;
+}
+.wk-dash-tile strong {
+  font-size: 26px;
+  line-height: 1.1;
+}
+.wk-dash-weeks {
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: 14px;
+}
+table.wk-table tr.wk-dash-current td {
+  background: var(--bg-page);
+  font-weight: 650;
+}
+.wk-dash-bar {
+  display: flex;
+  gap: 2px;
+  min-width: 140px;
+  height: 10px;
+}
+.wk-dash-bar span {
+  flex-basis: 0;
+  border-radius: 3px;
+}
+.wk-fill-COMPLETED {
+  background: #2e7d32;
+}
+.wk-fill-ONGOING {
+  background: #e0a100;
+}
+.wk-fill-NOT_STARTED {
+  background: #a9b3aa;
+}
+.wk-fill-CANCELLED {
+  background: #c23b3b;
+}
 .wk-week-head {
   display: flex;
   justify-content: space-between;

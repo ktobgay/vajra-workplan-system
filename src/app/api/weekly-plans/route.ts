@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, headedSectionIds, outsidePlan, parseDay, weeklyHeadNodeIds } from '@/lib/weeklyPlan';
+import { canManageWeeklyPlans, headedSectionIds, outsidePlan, parseDay, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
@@ -19,10 +19,17 @@ function countBySection(items: { sectionId: string | null; status: string }[]) {
   return out;
 }
 
+function countByStatus(items: { status: string }[]) {
+  const out: Record<string, number> = {};
+  for (const i of items) out[i.status] = (out[i.status] ?? 0) + 1;
+  return out;
+}
+
 // Managers (Project Coordinator side) see every plan, the sections' plans
 // too. A section head sees their own section's plans (drafts too) and the
 // sent plans that give work to their sections.
-export async function GET() {
+// ?status=COMPLETED (or ALL) gives the work items behind that dashboard number instead.
+export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const user = sessionUser(session);
@@ -33,15 +40,24 @@ export async function GET() {
   const plans = await prisma.weeklyPlan.findMany({
     where: manage ? {} : { OR: [{ status: 'PUBLISHED' }, { ownerNodeId: { in: mySections } }] },
     orderBy: { weekStart: 'desc' },
-    include: { items: { select: { status: true, sectionId: true, cellId: true } } },
+    include: { items: { select: { id: true, status: true, sectionId: true, cellId: true, code: true, description: true } } },
   });
   const nodes = await prisma.orgNode.findMany({ where: { type: 'SECTION' }, orderBy: { order: 'asc' }, select: { id: true, name: true } });
   const nameOf = (id: string | null) => (id ? nodes.find((n) => n.id === id)?.name ?? 'A section' : null);
+
+  // Dashboard: every item for the PC side; a head's own plans and the work given to them.
+  // An unfinished item copied into a later week counts once in the totals, with its latest status.
+  const counted: { id: string; status: string }[] = [];
+  const seen = new Set<string>();
 
   const rows = plans
     .map(({ items, ...p }) => {
       const mine = items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
       const own = !!p.ownerNodeId && mySections.includes(p.ownerNodeId);
+      const relevant = manage || own ? items : mine;
+      const keyOf = (i: { code: string; description: string }) => JSON.stringify([p.ownerNodeId, i.code, i.description]);
+      counted.push(...relevant.filter((i) => !seen.has(keyOf(i))));
+      relevant.forEach((i) => seen.add(keyOf(i)));
       return {
         ...p,
         ownerName: nameOf(p.ownerNodeId),
@@ -50,6 +66,7 @@ export async function GET() {
         // What the PC's plan gives each section, for the section boxes.
         bySection: manage && !p.ownerNodeId ? countBySection(items) : {},
         myItemCount: mine.length,
+        byStatus: countByStatus(relevant),
         completed: items.filter((i) => i.status === 'COMPLETED').length,
         unfinished: items.filter((i) => i.status !== 'COMPLETED' && i.status !== 'CANCELLED').length,
       };
@@ -57,11 +74,23 @@ export async function GET() {
     // Someone else's section plan only shows for a head it gives work to.
     .filter((p) => manage || p.canEdit || !p.ownerNodeId || p.myItemCount > 0);
 
+  const status = new URL(req.url).searchParams.get('status');
+  if (status) {
+    const ids = counted.filter((i) => status === 'ALL' || i.status === status).map((i) => i.id);
+    const items = await prisma.weeklyPlanItem.findMany({
+      where: { id: { in: ids } },
+      orderBy: [{ weeklyPlan: { weekStart: 'desc' } }, { order: 'asc' }],
+      include: { ...weeklyItemInclude, weeklyPlan: { select: { weekStart: true, ownerNodeId: true } } },
+    });
+    return NextResponse.json({ items });
+  }
+
   return NextResponse.json({
     canManage: manage,
     mySections: nodes.filter((n) => mySections.includes(n.id)),
     // Every section, for the week card (only the PC side sees who hasn't planned yet).
     sections: manage ? nodes : nodes.filter((n) => mySections.includes(n.id)),
+    totals: countByStatus(counted),
     plans: rows,
   });
 }

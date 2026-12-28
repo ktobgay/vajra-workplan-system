@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { DateField } from '@/components/DateField';
+import WeeklyDashboard, { type StatusCounts, type WeekCounts } from '@/components/weekly/WeeklyDashboard';
 import WeeklyPlanPanel, { type ProjectRow, type TopicRow } from '@/components/weekly/WeeklyPlanPanel';
 import { toLocalISODate } from '@/lib/format';
 import { colorForName } from '@/lib/orgColors';
@@ -19,6 +20,7 @@ type Plan = {
   completed: number;
   bySection: Record<string, { items: number; completed: number }>;
   unfinished: number;
+  byStatus: StatusCounts;
 };
 type Section = { id: string; name: string };
 
@@ -44,9 +46,21 @@ function firstWeek(plans: Plan[]): string {
   return weeks.find((w) => w >= now) ?? weeks[weeks.length - 1] ?? now;
 }
 
+/** Every planned week with its items by status, newest first. */
+function countWeeks(plans: Plan[]): WeekCounts[] {
+  const out = new Map<string, StatusCounts>();
+  for (const p of plans) {
+    const c = out.get(weekOf(p)) ?? {};
+    for (const [k, n] of Object.entries(p.byStatus)) c[k] = (c[k] ?? 0) + n;
+    out.set(weekOf(p), c);
+  }
+  return Array.from(out, ([week, counts]) => ({ week, last: plusDays(week, 6), counts })).sort((a, b) => b.week.localeCompare(a.week));
+}
+
 export default function WeeklyPlansPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [canManage, setCanManage] = useState(false);
+  const [totals, setTotals] = useState<StatusCounts>({});
   const [mySections, setMySections] = useState<Section[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [projects, setProjects] = useState<ProjectRow[]>([]);
@@ -64,6 +78,7 @@ export default function WeeklyPlansPage() {
       .catch(() => null);
     const rows: Plan[] = Array.isArray(d?.plans) ? d.plans : [];
     setPlans(rows);
+    setTotals(d?.totals ?? {});
     setVersion((v) => v + 1);
     setCanManage(!!d?.canManage);
     setMySections(Array.isArray(d?.mySections) ? d.mySections : []);
@@ -154,6 +169,7 @@ export default function WeeklyPlansPage() {
 
   return (
     <div>
+      <WeeklyDashboard totals={totals} weeks={countWeeks(plans)} current={week} onPick={setWeek} mondayOf={mondayOf} version={version} />
       <div className="wk-week-head">
         <h2 style={{ margin: 0 }}>
           {formatDay(week)} – {formatDay(weekLast)}

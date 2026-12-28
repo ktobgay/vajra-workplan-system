@@ -50,7 +50,7 @@ type Plan = {
 export type ProjectRow = { id: string; name: string };
 export type TopicRow = { id: string; name: string; projectId: string };
 
-const siteName = (i: Pick<Item, 'topic' | 'project' | 'workName'>) =>
+export const siteName = (i: Pick<Item, 'topic' | 'project' | 'workName'>) =>
   i.topic && i.project ? `${i.project.name} — ${i.topic.name}` : i.topic?.name || i.project?.name || i.workName || 'No project';
 const siteKey = (i: Pick<Item, 'topicId' | 'projectId' | 'workName'>) => i.topicId || i.projectId || `w:${i.workName || ''}`;
 const num = (n: number | null) => (n == null ? '' : String(n));
@@ -96,7 +96,7 @@ export function SectionName({ name, colorOf = name }: { name: string; colorOf?: 
   );
 }
 
-function StatusTag({ status }: { status: string }) {
+export function StatusTag({ status }: { status: string }) {
   return <span className={`wk-status wk-status-${status}`}>{weeklyStatusLabel(status)}</span>;
 }
 
@@ -376,7 +376,9 @@ function SectionRow({
           item.cell?.name || <span className="meta">—</span>
         )}
       </td>
-      <td title={item.startDate ? `${formatDay(item.startDate)} – ${formatDay(item.endDate)}` : undefined}>{days ?? ''}</td>
+      <td style={{ whiteSpace: 'nowrap' }}>{formatDay(item.startDate)}</td>
+      <td style={{ whiteSpace: 'nowrap' }}>{formatDay(item.endDate)}</td>
+      <td>{days ?? ''}</td>
       <td>
         {canEdit ? (
           <input
@@ -802,6 +804,8 @@ export default function WeeklyPlanPanel({
                         <th>Qty.</th>
                         <th>Units</th>
                         <th>Cell</th>
+                        <th>Start date</th>
+                        <th>End date</th>
                         <th>Days</th>
                         <th>Planned workers</th>
                         <th>Status</th>
@@ -812,7 +816,7 @@ export default function WeeklyPlanPanel({
                       {g.items.map((it, i) =>
                         editingId === it.id ? (
                           <tr key={it.id} className="row-editing">
-                            <td colSpan={11}>
+                            <td colSpan={13}>
                               <ItemForm
                                 initial={formFromItem(it)}
                                 mode="section"
@@ -849,7 +853,7 @@ export default function WeeklyPlanPanel({
                         )
                       )}
                       <tr className="wk-total-row">
-                        <td colSpan={8} style={{ textAlign: 'right' }}>
+                        <td colSpan={10} style={{ textAlign: 'right' }}>
                           Total planned workers
                         </td>
                         <td>

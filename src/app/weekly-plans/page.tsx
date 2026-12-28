@@ -1,9 +1,9 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DateField } from '@/components/DateField';
 import WeeklyDashboard, { type StatusCounts, type WeekCounts } from '@/components/weekly/WeeklyDashboard';
-import WeeklyPlanPanel, { type ProjectRow, type TopicRow } from '@/components/weekly/WeeklyPlanPanel';
+import WeeklySectionCard, { PcPlanTools, type ProjectRow, type TopicRow } from '@/components/weekly/WeeklyPlanPanel';
 import { toLocalISODate } from '@/lib/format';
 import { colorForName } from '@/lib/orgColors';
 import { formatDay, isoDay } from '@/lib/weeklyPlanShared';
@@ -102,15 +102,17 @@ export default function WeeklyPlansPage() {
   const weekLast = plusDays(week, 6);
   const weekPlans = plans.filter((p) => weekOf(p) === week);
   const pcPlans = weekPlans.filter((p) => !p.ownerNodeId);
-  // Another section's plan shows too when it gives this head work.
-  const shown = [...sections];
-  for (const p of weekPlans) {
-    if (p.ownerNodeId && !shown.some((t) => t.id === p.ownerNodeId)) shown.push({ id: p.ownerNodeId, name: p.ownerName || 'A section' });
-  }
   const isMine = (id: string) => mySections.some((m) => m.id === id);
-  // A section head's own plan shows straight away; every other section is a box that opens its plan below.
-  const direct = canManage ? [] : shown.filter((sec) => isMine(sec.id));
-  const boxes = shown.filter((sec) => !direct.includes(sec));
+  const given = (p: Plan, id: string) => p.bySection[id]?.items ?? 0;
+  /** Everything a section has this week: from the PC, its own plan, and sent by other sections. */
+  const plansOf = (id: string) => ({
+    pc: pcPlans.filter((p) => given(p, id) > 0),
+    own: weekPlans.filter((p) => p.ownerNodeId === id),
+    others: weekPlans.filter((p) => p.ownerNodeId && p.ownerNodeId !== id && p.status === 'PUBLISHED' && given(p, id) > 0),
+  });
+  // PC items without a section still need a place to be seen.
+  const noSection = (p: Plan) => p.itemCount - sections.reduce((t, s) => t + given(p, s.id), 0);
+  const loose = canManage ? pcPlans.reduce((t, p) => t + noSection(p), 0) : 0;
 
   async function make(ownerNodeId: string | null, carryFromId?: string) {
     setBusy(true);
@@ -127,43 +129,39 @@ export default function WeeklyPlansPage() {
   }
 
   /** No plan yet for this planner: one press makes it for the week shown. */
-  const makeRow = (ownerNodeId: string | null, name: string) => {
+  const makeButtons = (ownerNodeId: string | null) => {
     const last = plans
       .filter((p) => p.canEdit && p.ownerNodeId === ownerNodeId && weekOf(p) < week && p.unfinished > 0)
       .sort((a, b) => b.weekStart.localeCompare(a.weekStart))[0];
     return (
-      <div key={ownerNodeId ?? 'pc'} className="card wk-panel" style={{ borderLeftColor: colorForName(name) || 'var(--color-primary-green)' }}>
-        <div className="wk-panel-head">
-          <div>
-            <strong>{name}</strong>
-            <span className="meta"> · No plan yet for this week</span>
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {last && (
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => make(ownerNodeId, last.id)} title={`Copies the unfinished items of ${formatDay(last.weekStart)} – ${formatDay(last.weekEnd)}`}>
-                Make plan with {last.unfinished} unfinished item{last.unfinished === 1 ? '' : 's'}
-              </button>
-            )}
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => make(ownerNodeId)}>
-              + Make plan
-            </button>
-          </div>
-        </div>
-      </div>
+      <>
+        {last && (
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => make(ownerNodeId, last.id)} title={`Copies the unfinished items of ${formatDay(last.weekStart)} – ${formatDay(last.weekEnd)}`}>
+            Make plan with {last.unfinished} unfinished item{last.unfinished === 1 ? '' : 's'}
+          </button>
+        )}
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => make(ownerNodeId)}>
+          + Make plan
+        </button>
+      </>
     );
   };
-  const panel = (p: Plan, part?: string) => (
-    <WeeklyPlanPanel key={`${p.id}:${part ?? ''}`} planId={p.id} projects={projects} topics={topics} onChanged={load} version={version} part={part} onAdded={part === 'bar' ? setOpenSection : undefined} addFor={part === 'bar' ? openSection : null} />
-  );
 
-  const sectionPlan = (sec: Section) => {
-    const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
-    if (own.length) return own.map((p) => panel(p));
-    if (isMine(sec.id)) return makeRow(sec.id, sec.name);
+  const sectionCard = (sec: Section) => {
+    const { pc, own, others } = plansOf(sec.id);
     return (
-      <div key={sec.id} className="card wk-panel meta" style={{ borderLeftColor: colorForName(sec.name) }}>
-        {sec.name} has not made its own plan for this week.
-      </div>
+      <WeeklySectionCard
+        key={`${week}:${sec.id}`}
+        section={sec}
+        planIds={[...pc, ...own, ...others].map((p) => p.id)}
+        sections={sections}
+        canManage={canManage}
+        makePlan={isMine(sec.id) ? makeButtons(sec.id) : undefined}
+        projects={projects}
+        topics={topics}
+        onChanged={load}
+        version={version}
+      />
     );
   };
 
@@ -191,31 +189,46 @@ export default function WeeklyPlansPage() {
         </p>
       )}
 
-      {/* PC side: the PC's items show under each section; a section head sees their part here. */}
-      {pcPlans.map((p) => panel(p, canManage ? 'bar' : undefined))}
-      {pcPlans.length === 0 && (canManage ? makeRow(null, 'Project Coordinator’s plan') : <div className="card meta">The Project Coordinator has not sent a plan for this week.</div>)}
+      {/* A section head sees their section's work straight away. */}
+      {!canManage && sections.map(sectionCard)}
+      {!canManage && sections.length === 0 && <div className="card meta">No work items were given to you for this week.</div>}
 
-      {direct.map(sectionPlan)}
-
-      {boxes.length > 0 && (
+      {/* PC side: the plan's buttons on top, and a box for each section that opens its work below. */}
+      {canManage && (
         <div className="card">
-          <h3 style={{ margin: '0 0 10px' }}>Sections</h3>
+          {pcPlans.length === 0 ? (
+            <div className="wk-panel-head" style={{ marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>
+                Sections <span className="meta">· no PC’s plan yet for this week</span>
+              </h3>
+              <div className="wk-actions">{makeButtons(null)}</div>
+            </div>
+          ) : (
+            pcPlans.map((p) => (
+              <PcPlanTools
+                key={p.id}
+                title="Sections"
+                plan={p}
+                noSection={noSection(p)}
+                week={{ first: isoDay(p.weekStart), last: isoDay(p.weekEnd) }}
+                sections={sections}
+                addFor={sections.some((x) => x.id === openSection) ? openSection! : ''}
+                projects={projects}
+                topics={topics}
+                onChanged={load}
+                onAdded={setOpenSection}
+              />
+            ))
+          )}
           <div className="wk-tiles">
-            {boxes.map((sec) => {
-              const own = weekPlans.filter((p) => p.ownerNodeId === sec.id);
+            {sections.map((sec) => {
+              const { pc, own, others } = plansOf(sec.id);
               const color = colorForName(sec.name) || 'var(--color-primary-green)';
-              if (own.length === 0 && !isMine(sec.id) && !(canManage && pcPlans.length > 0)) {
-                return (
-                  <div key={sec.id} className="wk-tile wk-tile-empty" style={{ borderLeftColor: color }}>
-                    <strong>{sec.name}</strong>
-                    <span className="meta">No plan yet</span>
-                  </div>
-                );
-              }
               const open = openSection === sec.id;
-              const pcItems = pcPlans.reduce((t, p) => t + (p.bySection[sec.id]?.items ?? 0), 0);
+              const fromPc = pc.reduce((t, p) => t + given(p, sec.id), 0);
               const ownItems = own.reduce((t, p) => t + p.itemCount, 0);
-              const done = [...pcPlans.map((p) => p.bySection[sec.id]?.completed ?? 0), ...own.map((p) => p.completed)].reduce((t, n) => t + n, 0);
+              const fromOthers = others.reduce((t, p) => t + given(p, sec.id), 0);
+              const done = own.reduce((t, p) => t + p.completed, 0) + [...pc, ...others].reduce((t, p) => t + (p.bySection[sec.id]?.completed ?? 0), 0);
               const sent = own.every((p) => p.status === 'PUBLISHED');
               return (
                 <button
@@ -228,8 +241,8 @@ export default function WeeklyPlansPage() {
                 >
                   <strong>{sec.name}</strong>
                   <span className="meta">
-                    {canManage && `${pcItems} from PC · `}
-                    {own.length ? `${ownItems} own` : 'no own plan yet'}
+                    {fromPc} from PC · {own.length ? `${ownItems} own` : 'no own plan yet'}
+                    {fromOthers > 0 && ` · ${fromOthers} from other sections`}
                     {done > 0 && ` · ${done} completed`}
                   </span>
                   {own.length > 0 && (
@@ -240,17 +253,29 @@ export default function WeeklyPlansPage() {
                 </button>
               );
             })}
+            {loose > 0 && (
+              <button type="button" className="wk-tile" aria-expanded={openSection === 'none'} onClick={() => setOpenSection(openSection === 'none' ? null : 'none')}>
+                <strong>No section yet</strong>
+                <span className="meta">{loose} from PC</span>
+              </button>
+            )}
           </div>
         </div>
       )}
-      {boxes
-        .filter((sec) => sec.id === openSection)
-        .map((sec) => (
-          <Fragment key={sec.id}>
-            {canManage && pcPlans.map((p) => panel(p, sec.id))}
-            {sectionPlan(sec)}
-          </Fragment>
-        ))}
+      {canManage && sections.filter((sec) => sec.id === openSection).map(sectionCard)}
+      {canManage && openSection === 'none' && loose > 0 && (
+        <WeeklySectionCard
+          key={`${week}:none`}
+          section={{ id: null, name: 'No section yet' }}
+          planIds={pcPlans.map((p) => p.id)}
+          sections={sections}
+          canManage
+          projects={projects}
+          topics={topics}
+          onChanged={load}
+          version={version}
+        />
+      )}
     </div>
   );
 }

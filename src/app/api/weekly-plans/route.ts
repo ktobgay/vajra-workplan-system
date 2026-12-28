@@ -42,17 +42,19 @@ export async function GET(req: Request) {
     orderBy: { weekStart: 'desc' },
     include: { items: { select: { id: true, status: true, sectionId: true, cellId: true, code: true, description: true } } },
   });
-  const nodes = await prisma.orgNode.findMany({ where: { type: 'SECTION' }, orderBy: { order: 'asc' }, select: { id: true, name: true } });
+  const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true } });
   const nameOf = (id: string | null) => (id ? nodes.find((n) => n.id === id)?.name ?? 'A section' : null);
 
   // Dashboard: every item for the PC side; a head's own plans and the work given to them.
   // An unfinished item copied into a later week counts once in the totals, with its latest status.
   const counted: { id: string; status: string }[] = [];
   const seen = new Set<string>();
+  const givenIn = new Set<string | null>(); // sections where this head has been given work
 
   const rows = plans
     .map(({ items, ...p }) => {
       const mine = items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
+      mine.forEach((i) => givenIn.add(i.sectionId));
       const own = !!p.ownerNodeId && mySections.includes(p.ownerNodeId);
       const relevant = manage || own ? items : mine;
       const keyOf = (i: { code: string; description: string }) => JSON.stringify([p.ownerNodeId, i.code, i.description]);
@@ -63,8 +65,8 @@ export async function GET(req: Request) {
         ownerName: nameOf(p.ownerNodeId),
         canEdit: own || (!p.ownerNodeId && manage),
         itemCount: items.length,
-        // What the PC's plan gives each section, for the section boxes.
-        bySection: manage && !p.ownerNodeId ? countBySection(items) : {},
+        // What the plan gives each section, for the section boxes and cards.
+        bySection: countBySection(relevant),
         myItemCount: mine.length,
         byStatus: countByStatus(relevant),
         completed: items.filter((i) => i.status === 'COMPLETED').length,
@@ -88,8 +90,8 @@ export async function GET(req: Request) {
   return NextResponse.json({
     canManage: manage,
     mySections: nodes.filter((n) => mySections.includes(n.id)),
-    // Every section, for the week card (only the PC side sees who hasn't planned yet).
-    sections: manage ? nodes : nodes.filter((n) => mySections.includes(n.id)),
+    // PC side: every section. A head: the sections they head, and any where they have work this way (unit heads).
+    sections: nodes.filter((n) => (manage ? n.type === 'SECTION' : mySections.includes(n.id) || givenIn.has(n.id))),
     totals: countByStatus(counted),
     plans: rows,
   });

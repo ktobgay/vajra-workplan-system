@@ -1,7 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
 import { DateField } from '@/components/DateField';
 import { colorForName } from '@/lib/orgColors';
 import { WEEKLY_STATUSES, daysBetween, formatDay, isoDay, weeklyStatusLabel } from '@/lib/weeklyPlanShared';
@@ -208,7 +207,7 @@ function ItemForm({
 }: {
   initial: FormValues;
   mode: 'pc' | 'section';
-  sectionOptions: Node[];
+  sectionOptions: { id: string; name: string }[];
   /** The planner's own units, when a section head plans for their section. */
   unitOptions?: Node[];
   projects: ProjectRow[];
@@ -257,19 +256,25 @@ function ItemForm({
           <input inputMode="decimal" value={v.rate} onChange={(e) => set({ rate: e.target.value })} />
         </div>
         <div className="field">
-          <label>{unitOptions.length ? 'Our unit' : 'Section'}</label>
+          <label>{unitOptions.length ? 'Our unit / section' : 'Section'}</label>
           <select value={v.target} onChange={(e) => set({ target: e.target.value })}>
-            <option value="">{unitOptions.length ? '— Select unit —' : '— Select section —'}</option>
-            {unitOptions.map((n) => (
-              <option key={n.id} value={`u:${n.id}`}>
-                {n.name}
-              </option>
-            ))}
-            {sectionOptions.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.name}
-              </option>
-            ))}
+            <option value="">{unitOptions.length ? '— Select unit or section —' : '— Select section —'}</option>
+            {unitOptions.length > 0 && (
+              <optgroup label="Our units">
+                {unitOptions.map((n) => (
+                  <option key={n.id} value={`u:${n.id}`}>
+                    {n.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label={unitOptions.length ? 'Other sections' : 'Sections'}>
+              {sectionOptions.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
         <div className="field">
@@ -313,70 +318,101 @@ function ItemForm({
 }
 
 // ---------------------------------------------------------------------------
-// Section view row — cell, planned workers, status and remarks back to the PC
+// One section's work for the week: one card, one table
 // ---------------------------------------------------------------------------
 
-function SectionRow({
+/** What the section sends back on an item (unit, workers, status, remarks), typed straight into the row. */
+function useDraft(saved: string): [string, (v: string) => void] {
+  const [v, setV] = useState(saved);
+  useEffect(() => setV(saved), [saved]);
+  return [v, setV];
+}
+
+function WorkRow({
   item,
-  sl,
-  cellOptions,
-  canSetCell,
-  canEdit,
+  from,
+  givenTo,
+  units,
+  canSetUnit,
+  canRespond,
+  showRate,
   onSave,
-  onEditOwn,
+  onEdit,
+  onDelete,
 }: {
   item: Item;
-  sl: number;
-  cellOptions: Node[];
-  canSetCell: boolean;
-  canEdit: boolean;
-  onSave: (patch: Record<string, unknown>) => Promise<boolean>;
-  onEditOwn?: () => void;
+  from: string;
+  givenTo: React.ReactNode;
+  units: Node[];
+  canSetUnit: boolean;
+  canRespond: boolean;
+  showRate: boolean;
+  onSave: (patch: Record<string, unknown>) => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }) {
-  const [workers, setWorkers] = useState(num(item.plannedWorkers));
-  const [remarks, setRemarks] = useState(item.sectionRemarks || '');
-  useEffect(() => setWorkers(num(item.plannedWorkers)), [item.plannedWorkers]);
-  useEffect(() => setRemarks(item.sectionRemarks || ''), [item.sectionRemarks]);
-  const days = daysBetween(item.startDate, item.endDate);
-
+  const [workers, setWorkers] = useDraft(num(item.plannedWorkers));
+  const [remarks, setRemarks] = useDraft(item.sectionRemarks || '');
   return (
     <tr>
-      <td>{sl}</td>
-      <td>{siteName(item)}</td>
+      <td />
       <td style={{ whiteSpace: 'nowrap' }}>{item.code}</td>
       <td>
         {item.description}
-        {item.remarks && <div className="meta">PC: {item.remarks}</div>}
         {item.addedBySection && <div className="meta">Added by the section</div>}
-        {onEditOwn && (
-          <button type="button" className="link-btn" onClick={onEditOwn}>
-            Edit
-          </button>
+        {onEdit && (
+          <div className="wk-row-actions">
+            <button type="button" className="link-btn" onClick={onEdit}>
+              Edit
+            </button>
+            <button type="button" className="link-btn wk-delete" title="Delete only this item" aria-label={`Delete ${item.description}`} onClick={onDelete}>
+              × Delete
+            </button>
+          </div>
+        )}
+        {item._count.dailyItems > 0 && <div className="meta">In {item._count.dailyItems} daily plan{item._count.dailyItems === 1 ? '' : 's'}</div>}
+      </td>
+      <td style={{ maxWidth: 130 }}>{from}</td>
+      <td>
+        {canRespond ? (
+          <select aria-label="Status" value={item.statusSetAt ? item.status : ''} onChange={(e) => e.target.value && onSave({ status: e.target.value })}>
+            {!item.statusSetAt && <option value="">— Send status —</option>}
+            {WEEKLY_STATUSES.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <SentStatus item={item} />
         )}
       </td>
       <td>{num(item.quantity)}</td>
       <td>{item.unit}</td>
+      <td>{showRate ? num(item.rate) : ''}</td>
       <td>
-        {canSetCell ? (
-          <select value={item.cellId || ''} onChange={(e) => onSave({ cellId: e.target.value || null })}>
+        {canSetUnit ? (
+          <select aria-label="Unit" value={item.cellId || ''} onChange={(e) => onSave({ cellId: e.target.value || null })}>
             <option value="">— Pick unit —</option>
-            {cellOptions.map((n) => (
+            {units.map((n) => (
               <option key={n.id} value={n.id}>
                 {n.name}
               </option>
             ))}
           </select>
         ) : (
-          item.cell?.name || <span className="meta">—</span>
+          givenTo
         )}
       </td>
       <td style={{ whiteSpace: 'nowrap' }}>{formatDay(item.startDate)}</td>
       <td style={{ whiteSpace: 'nowrap' }}>{formatDay(item.endDate)}</td>
-      <td>{days ?? ''}</td>
+      <td>{daysBetween(item.startDate, item.endDate) ?? ''}</td>
+      <td>{item.remarks}</td>
       <td>
-        {canEdit ? (
+        {canRespond ? (
           <input
             className="wk-num-input"
+            aria-label="Planned workers"
             inputMode="numeric"
             value={workers}
             onChange={(e) => setWorkers(e.target.value.replace(/[^\d]/g, ''))}
@@ -389,22 +425,9 @@ function SectionRow({
         )}
       </td>
       <td>
-        {canEdit ? (
-          <select value={item.statusSetAt ? item.status : ''} onChange={(e) => e.target.value && onSave({ status: e.target.value })}>
-            {!item.statusSetAt && <option value="">— Send status —</option>}
-            {WEEKLY_STATUSES.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <SentStatus item={item} />
-        )}
-      </td>
-      <td>
-        {canEdit ? (
+        {canRespond ? (
           <input
+            aria-label="Section remarks"
             value={remarks}
             placeholder="Stage reached, problems…"
             onChange={(e) => setRemarks(e.target.value)}
@@ -420,501 +443,371 @@ function SectionRow({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
+async function send(url: string, method: string, body?: unknown): Promise<string | null> {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+  if (res?.ok) return null;
+  const d = await res?.json().catch(() => null);
+  return d?.error || 'Something went wrong.';
+}
 
-/** One weekly plan shown in full on the Weekly Plan page (the PC's, or a section's in its colour). */
-export default function WeeklyPlanPanel({
-  planId,
+function ErrorLine({ text }: { text: string }) {
+  return text ? (
+    <p style={{ color: '#b03434', fontSize: 13 }} role="alert">
+      {text}
+    </p>
+  ) : null;
+}
+
+type PlanHead = { id: string; status: 'DRAFT' | 'PUBLISHED'; itemCount: number };
+
+/** Sent / draft tag with its Send button; an empty plan can be removed. */
+function PlanButtons({ plan, tag, noSection = 0, onChanged, onError }: { plan: PlanHead; tag: string; noSection?: number; onChanged: () => void; onError: (e: string) => void }) {
+  const sent = plan.status === 'PUBLISHED';
+  const run = async (method: string, body?: unknown) => {
+    const err = await send(`/api/weekly-plans/${plan.id}`, method, body);
+    onError(err ?? '');
+    if (!err) onChanged();
+  };
+  return (
+    <>
+      <span className={`tag ${sent ? 'tag-published' : 'tag-draft'}`}>
+        {tag} {sent ? 'SENT' : 'DRAFT'}
+      </span>
+      {plan.itemCount === 0 && (
+        <button type="button" className="btn btn-secondary" onClick={() => run('DELETE')}>
+          Remove empty plan
+        </button>
+      )}
+      <button
+        type="button"
+        className="btn btn-secondary"
+        onClick={() => {
+          if (!sent && noSection > 0 && !confirm('Some items have no section yet, so no section will see them. Send anyway?')) return;
+          run('PATCH', { status: sent ? 'DRAFT' : 'PUBLISHED' });
+        }}
+      >
+        {sent ? 'Take back to draft' : 'Send to sections'}
+      </button>
+    </>
+  );
+}
+
+/** The PC's plan: only its buttons (its items show under each section). The add form opens under them. */
+export function PcPlanTools({
+  title,
+  plan,
+  noSection,
+  week,
+  sections,
+  addFor,
   projects,
   topics,
   onChanged,
-  version = 0,
-  part,
   onAdded,
-  addFor,
 }: {
-  planId: string;
+  title: string;
+  plan: PlanHead;
+  /** How many of its items have no section yet. */
+  noSection: number;
+  week: { first: string; last: string };
+  sections: { id: string; name: string }[];
+  addFor: string;
   projects: ProjectRow[];
   topics: TopicRow[];
   onChanged: () => void;
-  /** Goes up when any plan on the page changed, so parts of the same plan stay in step. */
-  version?: number;
-  /**
-   * The PC's plan on the PC side is split up: 'bar' = its buttons and any item
-   * without a section; a section id = only that section's items. Unset = whole plan.
-   */
-  part?: string;
-  onAdded?: (sectionId: string | null) => void;
-  /** The section already filled in when an item is added (the box that is open). */
-  addFor?: string | null;
+  onAdded: (sectionId: string | null) => void;
 }) {
-  const [plan, setPlan] = useState<Plan | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [open, setOpen] = useState(true);
-  // plan = the planner's table;
-  // mine = the items given to my sections/units (cell, workers, status back).
-  const [view, setView] = useState<'plan' | 'mine' | null>(null);
   const [showAdd, setShowAdd] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [addingFor, setAddingFor] = useState<string | null>(null);
-  const [sectionFilter, setSectionFilter] = useState('');
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/weekly-plans/${planId}`);
-    if (!res.ok) {
-      setNotFound(true);
-      return;
-    }
-    const d: Plan = await res.json();
-    setPlan(d);
-    setView((v) => v ?? (d.canEdit || d.canManage ? 'plan' : 'mine'));
-  }, [planId]);
-
-  useEffect(() => {
-    load();
-  }, [load, version]);
-
-  const flatNodes = useMemo(() => flattenNodes(plan?.nodes || []), [plan?.nodes]);
-
-  async function call(url: string, method: string, body?: unknown): Promise<any | null> {
-    setError('');
-    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(d.error || 'Something went wrong.');
-      return null;
-    }
-    onChanged();
-    return d;
-  }
-
-  if (notFound) return null;
-  if (!plan || !view) return <div className="card">Loading…</div>;
-
-  const sent = plan.status === 'PUBLISHED';
-  const mine = new Set(plan.myNodeIds);
-  const owner = plan.ownerNodeId;
-  const ownerName = owner ? plan.nodes.find((n) => n.id === owner)?.name ?? 'A section' : null;
-  const week = { first: isoDay(plan.weekStart), last: isoDay(plan.weekEnd) };
-  // Items go to one of the sections (the six SECTION nodes); a section's plan can also go straight to its own units.
-  const sections = flatNodes.filter((n) => n.type === 'SECTION');
-  const ownUnits = owner && plan.canEdit ? descendantsOf(plan.nodes, owner) : [];
-  // A section's own plan offers only its units: no sections, unless the section has no units
-  // or an older item is already given to that section.
-  const targets = (current?: string | null) => (owner ? sections.filter((n) => n.id === current || (n.id === owner && ownUnits.length === 0)) : sections);
-  const itemUrl = (id: string) => `/api/weekly-plans/${plan.id}/items/${id}`;
-  const saveItem = async (id: string, patch: Record<string, unknown>) => {
-    const d = await call(itemUrl(id), 'PATCH', patch);
-    if (d) await load();
-    return !!d;
-  };
-  const addItem = async (body: Record<string, unknown>) => {
-    const d = await call(`/api/weekly-plans/${plan.id}/items`, 'POST', body);
-    if (d) await load();
-    return !!d;
-  };
-  const deleteItem = async (it: Item) => {
-    const used = it._count.dailyItems > 0 ? ` It is already used in ${it._count.dailyItems} daily plan item(s); those stay but lose the link.` : '';
-    if (!confirm(`Delete "${it.description}"?${used}`)) return;
-    if (await call(itemUrl(it.id), 'DELETE')) await load();
-  };
-
-  // ---- Plan view: items grouped by project, numbered like the sheet ----
-  const bar = part === 'bar';
-  const partSection = part && !bar ? plan.nodes.find((n) => n.id === part) ?? null : null;
-  const items = bar ? plan.items.filter((i) => !sections.some((n) => n.id === i.sectionId)) : partSection ? plan.items.filter((i) => i.sectionId === partSection.id) : plan.items;
-  const counted = bar ? plan.items : items;
-  const title = partSection ? `From the Project Coordinator for ${partSection.name}` : ownerName ? `${ownerName}’s own plan` : 'Project Coordinator’s plan';
-  const groups: { key: string; name: string; items: Item[] }[] = [];
-  for (const it of items) {
-    const k = siteKey(it);
-    let g = groups.find((x) => x.key === k);
-    if (!g) {
-      g = { key: k, name: siteName(it), items: [] };
-      groups.push(g);
-    }
-    g.items.push(it);
-  }
-
-  // ---- "Our work" view: items given to my sections, grouped by section ----
-  const myItems = plan.items.filter((i) => (i.sectionId && mine.has(i.sectionId)) || (i.cellId && mine.has(i.cellId)));
-  const respondItems = plan.canEdit || plan.canManage ? myItems : plan.items;
-  const sectionIds = Array.from(new Set(respondItems.map((i) => i.sectionId || '')));
-  const sectionGroups = sectionIds
-    .map((id) => ({
-      id,
-      node: plan.nodes.find((n) => n.id === id) || null,
-      items: respondItems.filter((i) => (i.sectionId || '') === id),
-    }))
-    .sort((a, b) => flatNodes.findIndex((n) => n.id === a.id) - flatNodes.findIndex((n) => n.id === b.id))
-    .filter((g) => !sectionFilter || g.id === sectionFilter);
-  const myAddableSections = sections.filter((n) => mine.has(n.id));
-  // Heads add their own work in their section's plan, not in the PC's.
-  const emptyMySections = owner && sent && !plan.canEdit ? myAddableSections.filter((n) => !sectionIds.includes(n.id)) : [];
-
-  const PLAN_COLS = (partSection ? 13 : 14) + (plan.canEdit ? 1 : 0);
-  const showToggle = plan.canEdit && !!owner;
-
   return (
-    <div className="card wk-panel" style={{ borderLeftColor: colorForName(partSection?.name ?? ownerName ?? '') || 'var(--color-primary-green)' }}>
-      <div className="wk-panel-head">
-        <button type="button" className="wk-panel-title" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <ChevronDown size={18} style={{ transform: open ? undefined : 'rotate(-90deg)', flex: 'none' }} />
-          <span>
-            <strong>{title}</strong>
-            <span className="meta">
-              {plan.title ? ` · ${plan.title}` : ''} · {counted.length} work item{counted.length === 1 ? '' : 's'}
-              {counted.length > 0 ? ` · ${counted.filter((i) => i.status === 'COMPLETED').length} completed` : ''}
-            </span>
-          </span>
-        </button>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className={`tag ${sent ? 'tag-published' : 'tag-draft'}`}>{sent ? 'SENT' : 'DRAFT'}</span>
-          {plan.canEdit && !partSection && (
-            <>
-              <button
-                type="button"
-                className={sent ? 'btn btn-secondary' : 'btn btn-primary'}
-                onClick={async () => {
-                  if (!sent && plan.items.some((i) => !i.sectionId) && !confirm('Some items have no section yet, so no section will see them. Send anyway?')) return;
-                  if (await call(`/api/weekly-plans/${plan.id}`, 'PATCH', { status: sent ? 'DRAFT' : 'PUBLISHED' })) await load();
-                }}
-              >
-                {sent ? 'Take back to draft' : !owner ? 'Send to sections' : ownUnits.length ? 'Send to units' : 'Send'}
-              </button>
-              {/* Items are deleted one by one with ×; only an empty plan can be removed. */}
-              {plan.items.length === 0 && (
-                <button type="button" className="btn btn-secondary" onClick={() => call(`/api/weekly-plans/${plan.id}`, 'DELETE')}>
-                  Remove empty plan
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      {open && (<>
-      {error && (
-        <p style={{ color: '#b03434', fontSize: 13 }} role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="wk-panel-tools">
-        {showToggle && (
-          <div className="seg-toggle" role="tablist">
-            <button type="button" className={view === 'plan' ? 'active' : ''} onClick={() => setView('plan')}>
-              Our weekly plan
-            </button>
-            <button type="button" className={view === 'mine' ? 'active' : ''} onClick={() => setView('mine')}>
-              Our units&apos; work
-            </button>
-          </div>
-        )}
-        {view === 'mine' && sectionIds.length > 1 && (
-          <select value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)} style={{ width: 'auto' }}>
-            <option value="">All sections</option>
-            {sectionIds.map((id) => (
-              <option key={id} value={id}>
-                {plan.nodes.find((n) => n.id === id)?.name || 'No section yet'}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-
-      {view === 'plan' && (
-        <div>
-          {items.length === 0 ? (
-            <p className="meta">{partSection && plan.canEdit ? 'No work items from the PC yet. Use “+ Add a work item” above.' : !bar ? 'No work items yet.' : plan.items.length ? 'Press a section below to see its work items.' : 'No work items yet. Each item you add shows under its section below.'}</p>
-          ) : (
-            <div className="table-scroll">
-              <table className="plan-table wk-table">
-                <thead>
-                  <tr>
-                    <th>Sl.no</th>
-                    <th>Code</th>
-                    <th>Description of work</th>
-                    <th>Qty.</th>
-                    <th>Units</th>
-                    <th>Rate</th>
-                    {!partSection && <th>Section</th>}
-                    <th>Start date</th>
-                    <th>End date</th>
-                    <th>Days</th>
-                    <th>Remarks</th>
-                    <th title="Shown once the section sends a status back">Status</th>
-                    <th>From the section</th>
-                    <th title="How many Daily Work Plan work items were picked from this weekly item">In daily plans</th>
-                    {plan.canEdit && <th className="sticky-col">Edit</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {groups.map((g, gi) => (
-                    <Fragment key={g.key}>
-                      <tr className="wk-group-row">
-                        <td>{gi + 1}</td>
-                        <td colSpan={PLAN_COLS - 1}>
-                          <strong>{g.name}</strong>
-                        </td>
-                      </tr>
-                      {g.items.map((it) =>
-                        editingId === it.id ? (
-                          <tr key={it.id} className="row-editing">
-                            <td colSpan={PLAN_COLS}>
-                              <ItemForm
-                                initial={formFromItem(it, owner)}
-                                mode={it.addedBySection && !it.projectId ? 'section' : 'pc'}
-                                sectionOptions={targets(it.cellId && it.sectionId === owner ? null : it.sectionId)}
-                                unitOptions={ownUnits}
-                                projects={projects}
-                                topics={topics}
-                                week={week}
-                                submitLabel="Save"
-                                onCancel={() => setEditingId(null)}
-                                onSubmit={async (v) => {
-                                  const ok = await saveItem(it.id, toBody(v, topics, owner));
-                                  if (ok) setEditingId(null);
-                                  return ok;
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        ) : (
-                          <tr key={it.id}>
-                            <td />
-                            <td style={{ whiteSpace: 'nowrap' }}>{it.code}</td>
-                            <td>{it.description}</td>
-                            <td>{num(it.quantity)}</td>
-                            <td>{it.unit}</td>
-                            <td>{num(it.rate)}</td>
-                            {!partSection && <td>
-                              {owner && it.section && it.sectionId === owner && it.cell ? (
-                                <SectionName name={it.cell.name} colorOf={it.section.name} />
-                              ) : it.section ? (
-                                <SectionName name={it.section.name} />
-                              ) : (
-                                <span className="meta">—</span>
-                              )}
-                            </td>}
-                            <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.startDate)}</td>
-                            <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.endDate)}</td>
-                            <td>{daysBetween(it.startDate, it.endDate) ?? ''}</td>
-                            <td>{it.remarks}</td>
-                            <td>
-                              <SentStatus item={it} />
-                            </td>
-                            <td className="wk-feedback">
-                              {it.cell && !(owner && it.sectionId === owner) && <div>Cell: {it.cell.name}</div>}
-                              {it.plannedWorkers != null && <div>Workers: {it.plannedWorkers}</div>}
-                              {it.sectionRemarks && <div>“{it.sectionRemarks}”</div>}
-                              {it.addedBySection && <div className="meta">Added by the section</div>}
-                            </td>
-                            <td>{it._count.dailyItems || ''}</td>
-                            {plan.canEdit && (
-                              <td className="sticky-col" style={{ whiteSpace: 'nowrap' }}>
-                                <button type="button" className="link-btn" onClick={() => setEditingId(it.id)}>
-                                  Edit
-                                </button>{' '}
-                                <button type="button" className="icon-btn" title="Delete only this item" aria-label={`Delete ${it.description}`} onClick={() => deleteItem(it)}>
-                                  ×
-                                </button>
-                              </td>
-                            )}
-                          </tr>
-                        )
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* One add button for the PC's plan: the one at the top. */}
-          {plan.canEdit && !partSection && !showAdd && (
-            <button type="button" className="btn btn-primary" style={{ marginTop: 14 }} onClick={() => setShowAdd(true)}>
+    <>
+      <div className="wk-panel-head" style={{ marginBottom: 12 }}>
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <div className="wk-actions">
+          <PlanButtons plan={plan} tag="PC’S PLAN" noSection={noSection} onChanged={onChanged} onError={setError} />
+          {!showAdd && (
+            <button type="button" className="btn btn-primary" onClick={() => setShowAdd(true)}>
               + Add a work item
             </button>
           )}
-          {plan.canEdit && !partSection && showAdd && (
-            <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-              <h3 style={{ margin: '0 0 8px' }}>Add a work item</h3>
-              <ItemForm
-                initial={emptyForm({ target: addFor ?? '' })}
-                mode="pc"
-                sectionOptions={targets()}
-                unitOptions={ownUnits}
-                projects={projects}
-                topics={topics}
-                week={week}
-                submitLabel="+ Add item"
-                cancelLabel="Close"
-                onCancel={() => setShowAdd(false)}
-                onSubmit={async (v) => {
-                  const body = toBody(v, topics, owner);
-                  const ok = await addItem(body);
-                  if (ok) {
-                    setShowAdd(false);
-                    onAdded?.(body.sectionId);
-                  }
-                  return ok;
-                }}
-              />
-            </div>
-          )}
+        </div>
+      </div>
+      <ErrorLine text={error} />
+      {showAdd && (
+        <div className="wk-add">
+          <ItemForm
+            initial={emptyForm({ target: addFor })}
+            mode="pc"
+            sectionOptions={sections}
+            projects={projects}
+            topics={topics}
+            week={week}
+            submitLabel="+ Add item"
+            cancelLabel="Close"
+            onCancel={() => setShowAdd(false)}
+            onSubmit={async (v) => {
+              const body = toBody(v, topics);
+              const err = await send(`/api/weekly-plans/${plan.id}/items`, 'POST', body);
+              setError(err ?? '');
+              if (err) return false;
+              setShowAdd(false);
+              onAdded(body.sectionId);
+              onChanged();
+              return true;
+            }}
+          />
         </div>
       )}
+    </>
+  );
+}
 
-      {view === 'mine' && (
-        <>
-          {sectionGroups.length === 0 && emptyMySections.length === 0 && (
-            <div className="meta">{owner && plan.canEdit ? 'No items are given to your own units yet.' : 'No work items were given to your sections in this plan.'}</div>
-          )}
-          {sectionGroups.map((g) => {
-            const headsSection = !!g.id && mine.has(g.id);
-            // The cell is one of the units under the section (not the section itself).
-            const cellOptions = g.id ? descendantsOf(plan.nodes, g.id) : [];
-            const total = g.items.reduce((s, i) => s + (i.plannedWorkers || 0), 0);
-            const canAddHere = !!owner && sent && headsSection && !plan.canEdit;
-            return (
-              <div className="wk-sub" key={g.id || 'none'}>
-                {!(owner && g.id === owner) && (
-                  <h3 style={{ margin: '0 0 10px' }}>{g.node ? <SectionName name={g.node.name} /> : 'No section yet'}</h3>
-                )}
-                <div className="table-scroll">
-                  <table className="plan-table wk-table">
-                    <thead>
-                      <tr>
-                        <th>Sl.no</th>
-                        <th>Project</th>
-                        <th>Code</th>
-                        <th>Description of work</th>
-                        <th>Qty.</th>
-                        <th>Units</th>
-                        <th>Cell</th>
-                        <th>Start date</th>
-                        <th>End date</th>
-                        <th>Days</th>
-                        <th>Planned workers</th>
-                        <th>Status</th>
-                        <th>Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {g.items.map((it, i) =>
-                        editingId === it.id ? (
-                          <tr key={it.id} className="row-editing">
-                            <td colSpan={13}>
-                              <ItemForm
-                                initial={formFromItem(it)}
-                                mode="section"
-                                sectionOptions={myAddableSections}
-                                projects={projects}
-                                topics={topics}
-                                week={week}
-                                submitLabel="Save"
-                                onCancel={() => setEditingId(null)}
-                                onSubmit={async (v) => {
-                                  const ok = await saveItem(it.id, toBody(v, topics));
-                                  if (ok) setEditingId(null);
-                                  return ok;
-                                }}
-                              />
-                              {it.addedBySection && (
-                                <button type="button" className="btn btn-danger" style={{ marginTop: 8 }} onClick={() => deleteItem(it)}>
-                                  Delete item
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ) : (
-                          <SectionRow
-                            key={it.id}
-                            item={it}
-                            sl={i + 1}
-                            cellOptions={cellOptions}
-                            canSetCell={(plan.canEdit || (sent && headsSection)) && cellOptions.length > 0}
-                            canEdit={plan.canEdit || (sent && (headsSection || (!!it.cellId && mine.has(it.cellId))))}
-                            onSave={(patch) => saveItem(it.id, patch)}
-                            onEditOwn={sent && headsSection && it.addedBySection && !plan.canEdit ? () => setEditingId(it.id) : undefined}
-                          />
-                        )
-                      )}
-                      <tr className="wk-total-row">
-                        <td colSpan={10} style={{ textAlign: 'right' }}>
-                          Total planned workers
-                        </td>
-                        <td>
-                          <strong>{total}</strong>
-                        </td>
-                        <td colSpan={2} />
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                {canAddHere &&
-                  (addingFor === g.id ? (
-                    <div style={{ marginTop: 12 }}>
-                      <ItemForm
-                        initial={emptyForm({ target: g.id })}
-                        mode="section"
-                        sectionOptions={myAddableSections}
-                        projects={projects}
-                        topics={topics}
-                        week={week}
-                        submitLabel="+ Add item"
-                        onCancel={() => setAddingFor(null)}
-                        onSubmit={async (v) => {
-                          const ok = await addItem(toBody(v, topics));
-                          if (ok) setAddingFor(null);
-                          return ok;
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <button type="button" className="btn btn-secondary" style={{ marginTop: 10 }} onClick={() => setAddingFor(g.id)}>
-                      + Add our own work item
-                    </button>
-                  ))}
-              </div>
-            );
-          })}
-          {emptyMySections.map((n) => (
-            <div className="wk-sub" key={n.id}>
-              <h3 style={{ margin: '0 0 10px' }}>
-                <SectionName name={n.name} />
-              </h3>
-              <p className="meta">This plan gives no items to this section.</p>
-              {addingFor === n.id ? (
-                <ItemForm
-                  initial={emptyForm({ target: n.id })}
-                  mode="section"
-                  sectionOptions={myAddableSections}
-                  projects={projects}
-                  topics={topics}
-                  week={week}
-                  submitLabel="+ Add item"
-                  onCancel={() => setAddingFor(null)}
-                  onSubmit={async (v) => {
-                    const ok = await addItem(toBody(v, topics));
-                    if (ok) setAddingFor(null);
-                    return ok;
-                  }}
-                />
-              ) : (
-                <button type="button" className="btn btn-secondary" onClick={() => setAddingFor(n.id)}>
-                  + Add our own work item
+/**
+ * Everything a section has for the week in one table: what the PC gave it, its
+ * own plan, and what other sections sent it. `section.id` null = the PC's items
+ * that have no section yet.
+ */
+export default function WeeklySectionCard({
+  section,
+  planIds,
+  sections,
+  canManage,
+  makePlan,
+  projects,
+  topics,
+  onChanged,
+  version,
+}: {
+  section: { id: string | null; name: string };
+  planIds: string[];
+  sections: { id: string; name: string }[];
+  canManage: boolean;
+  /** Buttons to make the section's own plan, when its head has none yet. */
+  makePlan?: React.ReactNode;
+  projects: ProjectRow[];
+  topics: TopicRow[];
+  onChanged: () => void;
+  /** Goes up when any plan on the page changed. */
+  version: number;
+}) {
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const ids = planIds.join(',');
+
+  useEffect(() => {
+    let stale = false;
+    Promise.all((ids ? ids.split(',') : []).map((id) => fetch(`/api/weekly-plans/${id}`).then((r) => (r.ok ? r.json() : null)))).then(
+      (d) => !stale && setPlans(d.filter(Boolean)),
+      () => !stale && setError('Could not load the work items.')
+    );
+    return () => {
+      stale = true;
+    };
+  }, [ids, version]);
+
+  if (!plans) return <div className="card">{error ? <ErrorLine text={error} /> : 'Loading…'}</div>;
+
+  const own = plans.find((p) => p.ownerNodeId && p.ownerNodeId === section.id) ?? null;
+  const isHere = (p: Plan, i: Item) => {
+    if (section.id === null) return !p.ownerNodeId && !sections.some((s) => s.id === i.sectionId);
+    return p === own || i.sectionId === section.id;
+  };
+  const rows = plans.flatMap((plan) => plan.items.filter((i) => isHere(plan, i)).map((item) => ({ plan, item })));
+
+  const nodes = plans[0]?.nodes ?? [];
+  const units = section.id ? descendantsOf(nodes, section.id) : [];
+  const allSections = flattenNodes(nodes).filter((n) => n.type === 'SECTION');
+  const nameOf = (id: string | null) => nodes.find((n) => n.id === id)?.name ?? 'A section';
+  // In its own plan a section picks its units or another section; itself only when it has no units.
+  const otherSections = (current?: string | null) => allSections.filter((n) => n.id !== section.id || units.length === 0 || current === n.id);
+
+  const save = async (plan: Plan, id: string, patch: Record<string, unknown>) => {
+    const err = await send(`/api/weekly-plans/${plan.id}/items/${id}`, 'PATCH', patch);
+    setError(err ?? '');
+    if (!err) onChanged();
+    return !err;
+  };
+  const remove = async (plan: Plan, it: Item) => {
+    const used = it._count.dailyItems > 0 ? ` It is already used in ${it._count.dailyItems} daily plan item(s); those stay but lose the link.` : '';
+    if (!confirm(`Delete "${it.description}"?${used}`)) return;
+    const err = await send(`/api/weekly-plans/${plan.id}/items/${it.id}`, 'DELETE');
+    setError(err ?? '');
+    if (!err) onChanged();
+  };
+
+  /** Who may do what on a row. */
+  const rights = (plan: Plan, it: Item) => {
+    const sent = plan.status === 'PUBLISHED';
+    const heads = (id: string | null) => !!id && plan.myNodeIds.includes(id);
+    const here = it.sectionId === section.id && section.id !== null;
+    const ownHere = plan === own && plan.canEdit && here;
+    const addedHere = sent && heads(it.sectionId) && it.addedBySection;
+    return {
+      edit: plan.canEdit || addedHere,
+      respond: ownHere || (sent && here && (heads(it.sectionId) || heads(it.cellId))),
+      setUnit: here && units.length > 0 && (ownHere || (sent && heads(it.sectionId))),
+    };
+  };
+
+  const groups: { key: string; name: string; rows: typeof rows }[] = [];
+  for (const r of rows) {
+    const key = siteKey(r.item);
+    let g = groups.find((x) => x.key === key);
+    if (!g) groups.push((g = { key, name: siteName(r.item), rows: [] }));
+    g.rows.push(r);
+  }
+  const cols = 15;
+  const workers = rows.reduce((t, r) => t + (r.item.plannedWorkers || 0), 0);
+  const done = rows.filter((r) => r.item.status === 'COMPLETED').length;
+  const weekOf = (p: Plan) => ({ first: isoDay(p.weekStart), last: isoDay(p.weekEnd) });
+
+  return (
+    <div className="card wk-panel" style={{ borderLeftColor: colorForName(section.name) || 'var(--color-primary-green)' }}>
+      <div className="wk-panel-head" style={{ marginBottom: 12 }}>
+        <div>
+          <strong>{section.name}</strong>
+          <span className="meta">
+            {' '}
+            · {rows.length} work item{rows.length === 1 ? '' : 's'} · {done} completed{workers > 0 && ` · ${workers} workers planned`}
+          </span>
+        </div>
+        <div className="wk-actions">
+          {own?.canEdit ? (
+            <>
+              <PlanButtons plan={{ id: own.id, status: own.status, itemCount: own.items.length }} tag="OWN PLAN" onChanged={onChanged} onError={setError} />
+              {!showAdd && (
+                <button type="button" className="btn btn-primary" onClick={() => setShowAdd(true)}>
+                  + Add a work item
                 </button>
               )}
-            </div>
-          ))}
-        </>
+            </>
+          ) : own ? (
+            <span className={`tag ${own.status === 'PUBLISHED' ? 'tag-published' : 'tag-draft'}`}>OWN PLAN {own.status === 'PUBLISHED' ? 'SENT' : 'DRAFT'}</span>
+          ) : (
+            makePlan
+          )}
+        </div>
+      </div>
+      <ErrorLine text={error} />
+      {own?.canEdit && showAdd && (
+        <div className="wk-add">
+          <ItemForm
+            initial={emptyForm()}
+            mode="pc"
+            sectionOptions={otherSections()}
+            unitOptions={units}
+            projects={projects}
+            topics={topics}
+            week={weekOf(own)}
+            submitLabel="+ Add item"
+            cancelLabel="Close"
+            onCancel={() => setShowAdd(false)}
+            onSubmit={async (v) => {
+              const err = await send(`/api/weekly-plans/${own.id}/items`, 'POST', toBody(v, topics, own.ownerNodeId));
+              setError(err ?? '');
+              if (err) return false;
+              setShowAdd(false);
+              onChanged();
+              return true;
+            }}
+          />
+        </div>
       )}
-      </>)}
+      {rows.length === 0 ? (
+        <p className="meta" style={{ margin: 0 }}>
+          No work items for this week yet.
+        </p>
+      ) : (
+        <div className="table-scroll">
+          <table className="plan-table wk-table">
+            <thead>
+              <tr>
+                <th>Sl.no</th>
+                <th>Code</th>
+                <th>Description of work</th>
+                <th>From</th>
+                <th title="Shown once the section sends a status back">Status</th>
+                <th>Qty.</th>
+                <th>Units</th>
+                <th>Rate</th>
+                <th title="A unit of this section, or another section. — means no unit picked yet">Given to</th>
+                <th>Start date</th>
+                <th>End date</th>
+                <th>Days</th>
+                <th>Remarks</th>
+                <th>Workers</th>
+                <th>Section remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g, gi) => (
+                <Fragment key={g.key}>
+                  <tr className="wk-group-row">
+                    <td>{gi + 1}</td>
+                    <td colSpan={cols - 1}>
+                      <strong>{g.name}</strong>
+                    </td>
+                  </tr>
+                  {g.rows.map(({ plan, item: it }) => {
+                    const can = rights(plan, it);
+                    const planOwner = plan.ownerNodeId;
+                    if (editingId === it.id && can.edit) {
+                      const inOwn = plan === own && plan.canEdit;
+                      return (
+                        <tr key={it.id} className="row-editing">
+                          <td colSpan={cols}>
+                            <ItemForm
+                              initial={formFromItem(it, inOwn ? planOwner : null)}
+                              mode={it.addedBySection && !it.projectId ? 'section' : 'pc'}
+                              sectionOptions={inOwn ? otherSections(it.cellId ? null : it.sectionId) : plan.canEdit ? allSections : allSections.filter((n) => plan.myNodeIds.includes(n.id))}
+                              unitOptions={inOwn ? units : []}
+                              projects={projects}
+                              topics={topics}
+                              week={weekOf(plan)}
+                              submitLabel="Save"
+                              onCancel={() => setEditingId(null)}
+                              onSubmit={async (v) => {
+                                const ok = await save(plan, it.id, toBody(v, topics, inOwn ? planOwner : null));
+                                if (ok) setEditingId(null);
+                                return ok;
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return (
+                      <WorkRow
+                        key={it.id}
+                        item={it}
+                        from={!planOwner ? 'PC' : planOwner === section.id ? 'Own plan' : nameOf(planOwner)}
+                        givenTo={
+                          it.sectionId !== section.id && it.section ? (
+                            <SectionName name={it.section.name} />
+                          ) : it.cell ? (
+                            <SectionName name={it.cell.name} colorOf={section.name} />
+                          ) : (
+                            <span className="meta">—</span>
+                          )
+                        }
+                        units={units}
+                        canSetUnit={can.setUnit}
+                        canRespond={can.respond}
+                        showRate={canManage || plan.canEdit}
+                        onSave={(patch) => save(plan, it.id, patch)}
+                        onEdit={can.edit ? () => setEditingId(it.id) : undefined}
+                        onDelete={can.edit ? () => remove(plan, it) : undefined}
+                      />
+                    );
+                  })}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

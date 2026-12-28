@@ -3720,27 +3720,24 @@ table.wk-table tr.wk-dash-current td {
   gap: 12px;
   flex-wrap: wrap;
 }
-.wk-panel-title {
+.wk-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.wk-panel-tools {
-  display: flex;
-  gap: 12px;
-  align-items: center;
   flex-wrap: wrap;
-  margin: 12px 0;
 }
-.wk-sub + .wk-sub {
-  margin-top: 18px;
+.wk-row-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 4px;
+}
+.link-btn.wk-delete {
+  color: #a02c2c;
+}
+.wk-add {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
 }
 .wk-dot {
   display: inline-block;
@@ -3774,9 +3771,6 @@ button.wk-tile {
 button.wk-tile:hover {
   background: var(--bg-subtle);
 }
-.wk-tile-empty {
-  background: var(--bg-subtle);
-}
 .wk-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
@@ -3798,10 +3792,6 @@ table.wk-table td {
 table.wk-table tr.wk-group-row td {
   background: var(--bg-page);
 }
-table.wk-table tr.wk-total-row td {
-  background: var(--bg-page);
-  font-weight: 650;
-}
 table.wk-table select,
 table.wk-table input {
   min-width: 110px;
@@ -3811,10 +3801,6 @@ table.wk-table input {
 table.wk-table input.wk-num-input {
   width: 70px;
   min-width: 70px;
-}
-.wk-feedback {
-  font-size: 12.5px;
-  min-width: 150px;
 }
 .wk-status {
   display: inline-block;

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, OWN_UNITS_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 async function load(session: any, params: { id: string; itemId: string }) {
@@ -40,9 +40,6 @@ export async function PATCH(req: Request, { params }: { params: { id: string; it
     return NextResponse.json({ error: 'Pick one of your own sections.' }, { status: 403 });
   }
   const sectionAfter = body.sectionId !== undefined && keys.includes('sectionId') ? (body.sectionId || null) : item.sectionId;
-  // A section's plan stays with its own units (an older item already given to another section can keep it).
-  const owner = item.weeklyPlan.ownerNodeId;
-  if (manage && owner && sectionAfter !== item.sectionId && sectionAfter !== owner) return NextResponse.json({ error: OWN_UNITS_ERROR }, { status: 400 });
   const built = await buildItemData(body, keys, sectionAfter);
   if ('error' in built) return NextResponse.json({ error: built.error }, { status: 400 });
   const data = built.data;

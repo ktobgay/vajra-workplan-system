@@ -8,6 +8,17 @@ function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
 }
 
+function countBySection(items: { sectionId: string | null; status: string }[]) {
+  const out: Record<string, { items: number; completed: number }> = {};
+  for (const i of items) {
+    if (!i.sectionId) continue;
+    const c = (out[i.sectionId] ??= { items: 0, completed: 0 });
+    c.items++;
+    if (i.status === 'COMPLETED') c.completed++;
+  }
+  return out;
+}
+
 // Managers (Project Coordinator side) see every plan, the sections' plans
 // too. A section head sees their own section's plans (drafts too) and the
 // sent plans that give work to their sections.
@@ -36,6 +47,8 @@ export async function GET() {
         ownerName: nameOf(p.ownerNodeId),
         canEdit: own || (!p.ownerNodeId && manage),
         itemCount: items.length,
+        // What the PC's plan gives each section, for the section boxes.
+        bySection: manage && !p.ownerNodeId ? countBySection(items) : {},
         myItemCount: mine.length,
         completed: items.filter((i) => i.status === 'COMPLETED').length,
         unfinished: items.filter((i) => i.status !== 'COMPLETED' && i.status !== 'CANCELLED').length,

@@ -429,7 +429,28 @@ function SectionRow({
 // ---------------------------------------------------------------------------
 
 /** One weekly plan shown in full on the Weekly Plan page (the PC's, or a section's in its colour). */
-export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }: { planId: string; projects: ProjectRow[]; topics: TopicRow[]; onChanged: () => void }) {
+export default function WeeklyPlanPanel({
+  planId,
+  projects,
+  topics,
+  onChanged,
+  version = 0,
+  part,
+  onAdded,
+}: {
+  planId: string;
+  projects: ProjectRow[];
+  topics: TopicRow[];
+  onChanged: () => void;
+  /** Goes up when any plan on the page changed, so parts of the same plan stay in step. */
+  version?: number;
+  /**
+   * The PC's plan on the PC side is split up: 'bar' = its buttons and any item
+   * without a section; a section id = only that section's items. Unset = whole plan.
+   */
+  part?: string;
+  onAdded?: (sectionId: string | null) => void;
+}) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [open, setOpen] = useState(true);
@@ -455,7 +476,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
 
   const flatNodes = useMemo(() => flattenNodes(plan?.nodes || []), [plan?.nodes]);
 
@@ -503,8 +524,13 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
   };
 
   // ---- Plan view: items grouped by project, numbered like the sheet ----
+  const bar = part === 'bar';
+  const partSection = part && !bar ? plan.nodes.find((n) => n.id === part) ?? null : null;
+  const items = bar ? plan.items.filter((i) => !sections.some((n) => n.id === i.sectionId)) : partSection ? plan.items.filter((i) => i.sectionId === partSection.id) : plan.items;
+  const counted = bar ? plan.items : items;
+  const title = partSection ? `From the Project Coordinator for ${partSection.name}` : ownerName ? `${ownerName}’s own plan` : 'Project Coordinator’s plan';
   const groups: { key: string; name: string; items: Item[] }[] = [];
-  for (const it of plan.items) {
+  for (const it of items) {
     const k = siteKey(it);
     let g = groups.find((x) => x.key === k);
     if (!g) {
@@ -530,25 +556,25 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
   // Heads add their own work in their section's plan, not in the PC's.
   const emptyMySections = owner && sent && !plan.canEdit ? myAddableSections.filter((n) => !sectionIds.includes(n.id)) : [];
 
-  const PLAN_COLS = 15;
+  const PLAN_COLS = partSection ? 14 : 15;
   const showToggle = plan.canEdit && !!owner;
 
   return (
-    <div className="card wk-panel" style={{ borderLeftColor: (ownerName && colorForName(ownerName)) || 'var(--color-primary-green)' }}>
+    <div className="card wk-panel" style={{ borderLeftColor: colorForName(partSection?.name ?? ownerName ?? '') || 'var(--color-primary-green)' }}>
       <div className="wk-panel-head">
         <button type="button" className="wk-panel-title" aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronDown size={18} style={{ transform: open ? undefined : 'rotate(-90deg)', flex: 'none' }} />
           <span>
-            <strong>{ownerName ?? 'Project Coordinator’s plan'}</strong>
+            <strong>{title}</strong>
             <span className="meta">
-              {plan.title ? ` · ${plan.title}` : ''} · {plan.items.length} work item{plan.items.length === 1 ? '' : 's'}
-              {plan.items.length > 0 ? ` · ${plan.items.filter((i) => i.status === 'COMPLETED').length} completed` : ''}
+              {plan.title ? ` · ${plan.title}` : ''} · {counted.length} work item{counted.length === 1 ? '' : 's'}
+              {counted.length > 0 ? ` · ${counted.filter((i) => i.status === 'COMPLETED').length} completed` : ''}
             </span>
           </span>
         </button>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className={`tag ${sent ? 'tag-published' : 'tag-draft'}`}>{sent ? 'SENT' : 'DRAFT'}</span>
-          {plan.canEdit && (
+          {plan.canEdit && !partSection && (
             <>
               <button
                 type="button"
@@ -607,8 +633,8 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
 
       {view === 'plan' && (
         <div>
-          {plan.items.length === 0 ? (
-            <p className="meta">No work items yet.</p>
+          {items.length === 0 ? (
+            <p className="meta">{!bar ? 'No work items yet.' : plan.items.length ? 'Press a section below to see its work items.' : 'No work items yet. Each item you add shows under its section below.'}</p>
           ) : (
             <div className="table-scroll">
               <table className="plan-table wk-table">
@@ -620,7 +646,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
                     <th>Qty.</th>
                     <th>Units</th>
                     <th>Rate</th>
-                    <th>Section</th>
+                    {!partSection && <th>Section</th>}
                     <th>Start date</th>
                     <th>End date</th>
                     <th>Days</th>
@@ -670,7 +696,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
                             <td>{num(it.quantity)}</td>
                             <td>{it.unit}</td>
                             <td>{num(it.rate)}</td>
-                            <td>
+                            {!partSection && <td>
                               {owner && it.section && it.sectionId === owner && it.cell ? (
                                 <SectionName name={it.cell.name} colorOf={it.section.name} />
                               ) : it.section ? (
@@ -678,7 +704,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
                               ) : (
                                 <span className="meta">—</span>
                               )}
-                            </td>
+                            </td>}
                             <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.startDate)}</td>
                             <td style={{ whiteSpace: 'nowrap' }}>{formatDay(it.endDate)}</td>
                             <td>{daysBetween(it.startDate, it.endDate) ?? ''}</td>
@@ -724,7 +750,7 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
             <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               <h3 style={{ margin: '0 0 8px' }}>Add a work item</h3>
               <ItemForm
-                initial={emptyForm()}
+                initial={emptyForm(partSection ? { target: partSection.id } : {})}
                 mode="pc"
                 sectionOptions={targets()}
                 unitOptions={ownUnits}
@@ -735,8 +761,12 @@ export default function WeeklyPlanPanel({ planId, projects, topics, onChanged }:
                 cancelLabel="Close"
                 onCancel={() => setShowAdd(false)}
                 onSubmit={async (v) => {
-                  const ok = await addItem(toBody(v, topics, owner));
-                  if (ok) setShowAdd(false);
+                  const body = toBody(v, topics, owner);
+                  const ok = await addItem(body);
+                  if (ok) {
+                    setShowAdd(false);
+                    onAdded?.(body.sectionId);
+                  }
                   return ok;
                 }}
               />

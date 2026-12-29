@@ -131,6 +131,10 @@ export default function SelectEnhancer() {
       pop = document.createElement('div');
       pop.className = 'sel-pop';
       pop.setAttribute('role', 'listbox');
+      // The list sits on <body>, so to a popover holding the <select> a click
+      // in it looks like a click outside, which would close that popover
+      // before the choice is made.
+      pop.addEventListener('mousedown', (e) => e.stopPropagation());
       const count = itemsOf(sel).filter((i) => i.kind === 'option').length;
       let search: HTMLInputElement | null = null;
       if (count >= SEARCH_FROM) {

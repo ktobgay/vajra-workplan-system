@@ -8,7 +8,7 @@ import { REGULAR_DAY_HOURS } from '@/lib/otWages';
 // overtime, at another site. The hours at this site come from the Regular
 // Hours column; whatever is left of the 8-hour day goes to the chosen group
 // (nothing left, or "OT only" = a line with 0 regular hours for the OT done
-// there). The receiving group's head has to accept the move.
+// there). The receiving group's head accepts the move and enters the OT hours.
 //
 // The form opens as a small popover (portalled, fixed-position) so it neither
 // stretches the table row nor gets clipped by the table's scroll box. It opens
@@ -23,12 +23,11 @@ export default function SendWorkerButton({
   hoursHere: number; // this row's Hours column
   hoursLeft: number; // what's left of the worker's 8-hour day across all sites
   targets: { id: string; label: string }[];
-  onSend: (toGroupId: string, opts: { otOnly: boolean; otHours: string }) => void;
+  onSend: (toGroupId: string, opts: { otOnly: boolean }) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [toGroupId, setToGroupId] = useState('');
   const [otOnly, setOtOnly] = useState(false);
-  const [otHours, setOtHours] = useState('');
   const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -84,7 +83,7 @@ export default function SendWorkerButton({
         title="Worked (or did OT) at another site — send to…"
         onClick={() => {
           setOtOnly(false);
-          setOtHours('');
+          setToGroupId('');
           setOpen((o) => !o);
         }}
       >
@@ -122,10 +121,6 @@ export default function SendWorkerButton({
                 </>
               )}
             </div>
-            <label className="meta" style={{ marginTop: 10 }}>
-              OT hours at that site {sendingOtOnly ? '' : '(if any)'} — optional, their head can enter it too
-            </label>
-            <input type="number" min={0} step={0.5} value={otHours} onChange={(e) => setOtHours(e.target.value)} style={{ width: '100%' }} />
             <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
               <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
                 Cancel
@@ -133,9 +128,9 @@ export default function SendWorkerButton({
               <button
                 className="btn btn-primary"
                 type="button"
-                disabled={!toGroupId || (otHours !== '' && Number(otHours) < 0)}
+                disabled={!toGroupId}
                 onClick={() => {
-                  onSend(toGroupId, { otOnly: sendingOtOnly, otHours });
+                  onSend(toGroupId, { otOnly: sendingOtOnly });
                   setOpen(false);
                 }}
               >

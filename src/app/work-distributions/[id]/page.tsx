@@ -679,7 +679,7 @@ function GroupCard({
   workerAssignments: Map<string, { siteLocation: string; orgNodeName: string }>;
   transferTargets: { id: string; label: string }[];
   dayHoursByWorker: Map<string, number>;
-  onSendWorker: (rowId: string, toGroupId: string, opts: { otOnly: boolean; otHours: string }) => void;
+  onSendWorker: (rowId: string, toGroupId: string, opts: { otOnly: boolean }) => void;
   onAnswerTransfer: (rowId: string, answer: 'accept' | 'reject') => void;
   toolOptions: ToolOption[];
   drivers: DriverRow[];

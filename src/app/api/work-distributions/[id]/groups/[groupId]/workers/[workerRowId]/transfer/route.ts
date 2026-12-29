@@ -42,12 +42,6 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
 
   const body = await req.json();
   const { toGroupId } = body;
-  // OT at the other site: optional OT hours the sender already knows (the
-  // receiving head can enter or correct them too).
-  const otHours = body.otHours === undefined || body.otHours === null || body.otHours === '' ? null : Number(body.otHours);
-  if (otHours != null && (!Number.isFinite(otHours) || otHours < 0)) {
-    return NextResponse.json({ error: 'OT hours must be 0 or more.' }, { status: 400 });
-  }
   if (!toGroupId || toGroupId === params.groupId) {
     return NextResponse.json({ error: 'Pick a different group to send the worker to.' }, { status: 400 });
   }
@@ -88,7 +82,6 @@ export async function POST(req: Request, { params }: { params: { id: string; gro
         otNormalWage: row.otNormalWage,
         otOddWage: row.otOddWage,
         share: amount,
-        otHours,
         transferFromGroupId: params.groupId,
         transferStatus: autoAccept ? 'ACCEPTED' : 'PENDING',
       },

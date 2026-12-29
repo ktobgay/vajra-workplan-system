@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { isStoreProcurementHeadStrict } from '@/lib/org';
 import { getClaimedQuantities } from '@/lib/toolStock';
+import { startBatches, syncBatches } from '@/lib/fifoLedger';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -214,6 +215,8 @@ export async function POST(req: Request) {
     }
   }
 
+  const actor = session.user?.name ?? 'Store';
+  await startBatches(actor);
   const row = existing
     ? await prisma.workDistributionGroupTool.update({
         where: { id: existing.id },
@@ -230,5 +233,6 @@ export async function POST(req: Request) {
           rate: tool.rate ?? null,
         },
       });
+  await syncBatches([toolId], actor);
   return NextResponse.json(row, { status: 201 });
 }

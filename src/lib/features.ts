@@ -51,6 +51,7 @@ export const FEATURES: Feature[] = [
   { key: 'users', kind: 'page', group: 'Admin pages', label: 'Users', normally: 'Admin.', allowGives: 'Can add, edit and deactivate logins, but not Admin accounts and not give anyone the Admin role.', paths: ['/users'], apiPaths: ['/api/piu-roles'] },
   { key: 'attendanceLog', kind: 'page', group: 'Admin pages', label: 'Attendance (sign-in log)', normally: 'Admin.', paths: ['/attendance'], apiPaths: ['/api/attendance'] },
   { key: 'branding', kind: 'page', group: 'Admin pages', label: 'Branding', normally: 'Admin.', paths: ['/settings/branding'] },
+  { key: 'accountsImprest', kind: 'page', group: 'Admin pages', label: 'Accounts & Imprest', normally: 'Admin.', allowGives: 'Can see and change the imprest statement, its bills and the requisition forms.', paths: ['/accounts-imprest'], apiPaths: ['/api/accounts'] },
 
   // ---- Actions ----
   { key: 'workPlanManage', kind: 'action', group: 'Work Plan and Distribution', label: 'Run work plans for the whole company', normally: 'Admin and Director.', allowGives: 'Meeting info, attendees, SODs, Drivers & Operators, all units\' entries, publish, reopen and delete.' },

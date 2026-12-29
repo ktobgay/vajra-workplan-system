@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClipboardList, PackagePlus, Boxes, MessageSquarePlus, ReceiptText, FileSpreadsheet, type LucideIcon } from 'lucide-react';
+import { ClipboardList, PackagePlus, Boxes, MessageSquarePlus, ReceiptText, FileSpreadsheet, Layers, type LucideIcon } from 'lucide-react';
 import { requisitionStatus } from '@/lib/toolRequisition';
 import { stockLevel } from '@/lib/storeStock';
 import { RequisitionsTab, type RequisitionRow } from '@/components/store/RequisitionsTab';
@@ -10,9 +10,10 @@ import { StockTab } from '@/components/store/StockTab';
 import { MaterialRequestsPanel } from '@/components/store/MaterialRequestsPanel';
 import { ReceiptsTab } from '@/components/store/ReceiptsTab';
 import { IssuedTab } from '@/components/store/IssuedTab';
+import { StoreFifoTaxSection } from '@/components/store/StoreFifoTaxSection';
 import { ErrorCard, type StoreItem } from '@/components/store/shared';
 
-type TabKey = 'requisitions' | 'issue' | 'stock' | 'requests' | 'bills' | 'issued';
+type TabKey = 'requisitions' | 'issue' | 'stock' | 'requests' | 'bills' | 'issued' | 'fifo';
 
 function findNodeByName(nodes: any[], name: string): any | null {
   for (const n of nodes) {
@@ -54,7 +55,7 @@ export default function StoreProcurementPage() {
     setRows(d);
   }, []);
   const loadItems = useCallback(async () => {
-    const d = await fetch('/api/tools-equipment').then((r) => r.json());
+    const d = await fetch('/api/tools-equipment', { cache: 'no-store' }).then((r) => r.json());
     setItems(Array.isArray(d) ? d : []);
   }, []);
   const loadAlerts = useCallback(async () => {
@@ -103,6 +104,7 @@ export default function StoreProcurementPage() {
     { key: 'requests', label: 'Material Requests', icon: MessageSquarePlus, badge: pendingRequests },
     { key: 'bills', label: 'Bills / Received', icon: ReceiptText },
     { key: 'issued', label: 'Issued Register', icon: FileSpreadsheet },
+    { key: 'fifo', label: 'Store Section', icon: Layers },
   ];
 
   return (
@@ -123,6 +125,7 @@ export default function StoreProcurementPage() {
       {tab === 'requests' && <MaterialRequestsPanel onChange={loadAlerts} />}
       {tab === 'bills' && <ReceiptsTab items={items} storeUnits={storeUnits} reload={loadItems} />}
       {tab === 'issued' && <IssuedTab canDelete={isStore} onChange={reloadAll} />}
+      {tab === 'fifo' && <StoreFifoTaxSection items={items} storeUnits={storeUnits} requisitions={rows} canEditItems={canEditItems} onReload={reloadAll} />}
     </div>
   );
 }

@@ -1086,6 +1086,10 @@ model WorkDistributionGroupTool {
   entryItemId String?
   entryItem   SectionEntryItem? @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
 
+  // Already returned when batch tracking (src/lib/fifoLedger.ts) began, so its
+  // used quantity was never in a batch.
+  beforeBatches Boolean @default(false)
+
   @@index([groupId])
   @@map("work_distribution_group_tools")
 }
@@ -1262,6 +1266,12 @@ model StoreReceipt {
   createdBy   User      @relation("StoreReceiptBy", fields: [createdById], references: [id])
   createdAt   DateTime  @default(now())
 
+  // Added on top of the lines; shared over them to get each batch's unit cost.
+  gstPct          Float @default(0)
+  transportCharge Float @default(0)
+  loadingCharge   Float @default(0)
+  unloadingCharge Float @default(0)
+
   lines StoreReceiptLine[]
 
   @@index([receivedOn])
@@ -1280,6 +1290,7 @@ model StoreReceiptLine {
   unit          String?
   rate          Float?
   order         Int            @default(0)
+  batched       Boolean        @default(false) // its stock batch has been made
 
   @@map("store_receipt_lines")
 }
@@ -1471,6 +1482,33 @@ model PersonPhoto {
 // Key/value settings. PMS keeps everything here: pms_config (criteria,
 // assessors, HR follow-up users), pms_assessments:<YYYY-MM> (that month's
 // marks), pms_hr_followups:<YYYY-MM> and pms_assessor_reminders.
+/// Store Section (FIFO) ledger: one row per stock batch, issue or activity-log
+/// entry. `data` holds the record itself — types in src/lib/fifoTypes.ts.
+model StoreLedgerRow {
+  id        String   @id
+  kind      String // batch | issue | audit
+  toolId    String?
+  data      Json
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@index([toolId])
+  @@map("store_ledger_rows")
+}
+
+/// A bill photo or PDF attached to an imprest entry. Kept in the database
+/// because the server's own disk is wiped on every deploy.
+model ImprestBill {
+  id           String   @id @default(cuid())
+  mime         String
+  fileName     String
+  data         Bytes
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  @@map("imprest_bills")
+}
+
 model SystemSetting {
   key       String   @id
   value     Json

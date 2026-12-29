@@ -175,7 +175,7 @@ export function ReceiptsTab({ items, storeUnits, reload }: { items: StoreItem[];
 
 function NewReceiptForm({ items, storeUnits, onDone }: { items: StoreItem[]; storeUnits: { id: string; name: string }[]; onDone: (receivedOn: string) => void }) {
   const today = toLocalISODate(new Date());
-  const [h, setH] = useState({ receivedOn: today, supplier: '', invoiceNo: '', invoiceDate: '', projectSite: '', remarks: '', amount: '', orgNodeId: storeUnits[0]?.id ?? '' });
+  const [h, setH] = useState({ receivedOn: today, supplier: '', invoiceNo: '', invoiceDate: '', projectSite: '', remarks: '', amount: '', orgNodeId: storeUnits[0]?.id ?? '', gstPct: '5', transportCharge: '0', loadingCharge: '0', unloadingCharge: '0' });
   const [lines, setLines] = useState<Line[]>([blankLine()]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -186,6 +186,8 @@ function NewReceiptForm({ items, storeUnits, onDone }: { items: StoreItem[]; sto
 
   const used = lines.filter((l) => (l.isNew ? l.itemName.trim() : l.toolId));
   const linesTotal = used.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0);
+  const gst = (linesTotal * (Number(h.gstPct) || 0)) / 100;
+  const billTotal = linesTotal + gst + (Number(h.transportCharge) || 0) + (Number(h.loadingCharge) || 0) + (Number(h.unloadingCharge) || 0);
   const anyNew = used.some((l) => l.isNew);
 
   async function submit(e: React.FormEvent) {
@@ -317,6 +319,22 @@ function NewReceiptForm({ items, storeUnits, onDone }: { items: StoreItem[]; sto
       </button>
 
       <div className="form-grid" style={{ marginTop: 14 }}>
+        <label>
+          Bhutan GST (%)
+          <input type="number" min={0} step="any" value={h.gstPct} onChange={setHead('gstPct')} />
+        </label>
+        <label>
+          Transportation (Nu.)
+          <input type="number" min={0} step="any" value={h.transportCharge} onChange={setHead('transportCharge')} />
+        </label>
+        <label>
+          Loading (Nu.)
+          <input type="number" min={0} step="any" value={h.loadingCharge} onChange={setHead('loadingCharge')} />
+        </label>
+        <label>
+          Unloading (Nu.)
+          <input type="number" min={0} step="any" value={h.unloadingCharge} onChange={setHead('unloadingCharge')} />
+        </label>
         {anyNew && (
           <label>
             Store for new items *
@@ -332,7 +350,7 @@ function NewReceiptForm({ items, storeUnits, onDone }: { items: StoreItem[]; sto
         )}
         <label>
           Bill amount (Nu.)
-          <input type="number" min={0} step="any" value={h.amount} onChange={setHead('amount')} placeholder={linesTotal ? `${money(linesTotal)} (items total)` : 'Amount on the bill'} />
+          <input type="number" min={0} step="any" value={h.amount} onChange={setHead('amount')} placeholder={billTotal ? `${money(billTotal)} (items, GST & charges)` : 'Amount on the bill'} />
         </label>
       </div>
 

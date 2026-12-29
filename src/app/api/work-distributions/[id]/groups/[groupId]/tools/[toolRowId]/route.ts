@@ -6,6 +6,7 @@ import { canUserFillNode, isStoreProcurementHead, isStoreProcurementHeadStrict, 
 import { issuedQuantity, usedQuantity } from '@/lib/toolRequisition';
 import { getClaimedQuantities } from '@/lib/toolStock';
 import { groupWorkItemIds } from '@/lib/groupWorkItem';
+import { startBatches, syncBatches } from '@/lib/fifoLedger';
 
 function parseCount(v: unknown): number | null {
   const n = Number(v);
@@ -169,6 +170,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
   const delta = shouldDeduct - row.stockDeducted;
   if (delta !== 0) data.stockDeducted = shouldDeduct;
 
+  const actor = session.user?.name ?? 'Store';
+  if (wantsStoreEdit) await startBatches(actor);
   const tool = await prisma.toolEquipment.findUnique({ where: { id: row.toolId }, select: { quantity: true } });
   const [updated] = await prisma.$transaction([
     prisma.workDistributionGroupTool.update({
@@ -180,5 +183,6 @@ export async function PATCH(req: Request, { params }: { params: { id: string; gr
       ? [prisma.toolEquipment.update({ where: { id: row.toolId }, data: { quantity: { decrement: delta } } })]
       : []),
   ]);
+  if (wantsStoreEdit) await syncBatches([row.toolId], actor);
   return NextResponse.json(updated);
 }

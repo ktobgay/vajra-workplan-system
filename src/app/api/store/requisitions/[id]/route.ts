@@ -12,7 +12,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const s = await storeSession();
   if ('error' in s) return s.error;
   if (!s.isStore) return notStore();
-  const n = await deleteRequisitionLines([params.id]);
+  const n = await deleteRequisitionLines([params.id], s.user.name);
   if (n === 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }

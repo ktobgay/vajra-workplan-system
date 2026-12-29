@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { FifoLedger } from '@/lib/fifoTypes';
 import { availableOf, stockLevel, type StockLevel } from '@/lib/storeStock';
-import { Chips, ErrorCard, StockBadge, qty, type StoreItem } from './shared';
+import { Chips, ErrorCard, StockBadge, money, qty, type StoreItem } from './shared';
 
 type Filter = 'ALERTS' | 'OUT' | 'LOW' | 'ALL';
 
@@ -12,6 +13,24 @@ export function StockTab({ items, canEdit, reload }: { items: StoreItem[]; canEd
   const [store, setStore] = useState('');
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+
+  const [values, setValues] = useState(new Map<string, { rate: number; value: number }>());
+
+  // Batches come oldest first, the order they are used in.
+  useEffect(() => {
+    fetch('/api/store/fifo-valuation', { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<FifoLedger>) : null))
+      .then((d) => {
+        const m = new Map<string, { rate: number; value: number }>();
+        for (const b of d?.batches ?? []) {
+          if (b.qtyRemaining <= 0) continue;
+          const v = m.get(b.toolId) ?? { rate: b.landedUnitRate, value: 0 };
+          m.set(b.toolId, { rate: v.rate, value: v.value + b.qtyRemaining * b.landedUnitRate });
+        }
+        setValues(m);
+      })
+      .catch(() => {});
+  }, [items]);
 
   const rows = useMemo(() => items.filter((t) => t.active).map((t) => ({ ...t, level: stockLevel(t) as StockLevel, available: availableOf(t) })), [items]);
   const counts = useMemo(
@@ -114,6 +133,8 @@ export function StockTab({ items, canEdit, reload }: { items: StoreItem[]; canEd
                 <th>Available</th>
                 <th title="Alert when available stock falls to this level">Min. level</th>
                 <th>Status</th>
+                <th style={{ textAlign: 'right' }} title="What the next one issued costs, with GST and charges">Unit rate</th>
+                <th style={{ textAlign: 'right' }} title="What is in the store now, at what each batch cost">Stock value</th>
               </tr>
             </thead>
             <tbody>
@@ -147,11 +168,13 @@ export function StockTab({ items, canEdit, reload }: { items: StoreItem[]; canEd
                   <td>
                     <StockBadge level={t.level} />
                   </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{money(values.get(t.id)?.rate ?? t.rate)}</td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700 }}>{money(values.get(t.id)?.value)}</td>
                 </tr>
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="meta">
+                  <td colSpan={10} className="meta">
                     {filter === 'ALERTS' ? 'All good — nothing is out of stock or below its minimum level.' : 'No items match.'}
                   </td>
                 </tr>

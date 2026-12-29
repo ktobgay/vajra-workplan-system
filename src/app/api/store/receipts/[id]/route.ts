@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { notStore, parseDay, storeSession } from '@/lib/storeAccess';
 import { removeReceivedFromStock } from '@/lib/storeReceipts';
+import { startBatches, syncBatches } from '@/lib/fifoLedger';
 
 /** Edit a bill's details (not its item lines — delete and add again for those). */
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
@@ -38,7 +39,9 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   if (!s.isStore) return notStore();
   const row = await prisma.storeReceipt.findUnique({ where: { id: params.id }, include: { lines: true } });
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  await startBatches(s.user.name);
   await removeReceivedFromStock(row.lines);
   await prisma.storeReceipt.delete({ where: { id: params.id } });
+  await syncBatches(row.lines.map((l) => l.toolId), s.user.name);
   return NextResponse.json({ ok: true });
 }

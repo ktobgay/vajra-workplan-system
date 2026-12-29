@@ -4199,3 +4199,156 @@ table.wk-table td input:not(.wk-num-input) {
   padding: 10px 14px;
   border-radius: 10px;
 }
+
+/* Accounts & Imprest */
+.imprest-page {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 18px 20px 40px;
+  display: grid;
+  gap: 16px;
+}
+
+.imprest-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.imprest-tabs {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.imprest-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.imprest-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.imprest-action-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.imprest-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(210px, 1.6fr) minmax(150px, 1fr) minmax(180px, 1.2fr) auto auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.imprest-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 1024px) {
+  .imprest-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .imprest-filter-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .imprest-filter-grid > input[type='text'] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .imprest-page {
+    padding: 4px 0 32px;
+    gap: 12px;
+  }
+  .imprest-header {
+    padding: 14px;
+  }
+  .imprest-header h1 {
+    font-size: 18px !important;
+  }
+  .imprest-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .imprest-tabs .btn {
+    padding: 9px 10px !important;
+    font-size: 13px !important;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .imprest-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .imprest-kpi-grid .card {
+    padding: 11px 12px !important;
+  }
+  .imprest-action-btns {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .imprest-action-btns .btn {
+    width: 100%;
+    justify-content: center;
+    padding: 10px 10px !important;
+    font-size: 13px !important;
+  }
+  .imprest-filter-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .imprest-filter-grid > input[type='text'] {
+    grid-column: 1 / -1;
+  }
+  .imprest-cards-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+/* Add / Edit Entry Modal Responsive Rows */
+.imprest-entry-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.imprest-entry-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.imprest-entry-row > *,
+.imprest-entry-row-3 > * {
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .imprest-entry-row,
+  .imprest-entry-row-3 {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}

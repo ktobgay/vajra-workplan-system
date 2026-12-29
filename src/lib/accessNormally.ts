@@ -49,6 +49,7 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     users: admin,
     attendanceLog: admin,
     branding: admin,
+    accountsImprest: admin,
     workPlanManage: adminOrDirector,
     workDistributionManage: adminOrDirector,
     inventoryExpense: admin,

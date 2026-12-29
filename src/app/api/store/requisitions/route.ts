@@ -10,6 +10,6 @@ export async function DELETE(req: Request) {
   const body = await req.json().catch(() => ({}));
   const ids = Array.isArray(body.ids) ? body.ids.filter((v: unknown): v is string => typeof v === 'string') : [];
   if (ids.length === 0) return NextResponse.json({ error: 'Nothing to delete.' }, { status: 400 });
-  const deleted = await deleteRequisitionLines(ids);
+  const deleted = await deleteRequisitionLines(ids, s.user.name);
   return NextResponse.json({ ok: true, deleted });
 }

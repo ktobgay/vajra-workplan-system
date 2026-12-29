@@ -33,6 +33,7 @@ import {
   ChevronDown,
   PackageSearch,
   Warehouse,
+  Banknote,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -57,6 +58,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/users', label: 'Users', icon: Users },
   { href: '/attendance', label: 'Attendance', icon: UserCheck },
   { href: '/settings/branding', label: 'Branding', icon: Palette },
+  { href: '/accounts-imprest', label: 'Accounts & Imprest', icon: Banknote },
 ];
 
 // Admin pages and the Access Control switch for each (see src/lib/features.ts).
@@ -66,6 +68,7 @@ const ADMIN_FEATURE: Record<string, string> = {
   '/users': 'users',
   '/attendance': 'attendanceLog',
   '/settings/branding': 'branding',
+  '/accounts-imprest': 'accountsImprest',
 };
 const ACCESS_NAV: NavItem = { href: '/access', label: 'Access Control', icon: ShieldCheck };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, FileSignature, RotateCcw, Undo2 } from 'lucide-react';
 import { MonthField } from '@/components/DateField';
 import { toLocalISODate } from '@/lib/format';
@@ -73,10 +73,22 @@ export default function MusterRollPage() {
     setSummary(d.categories);
   }, [month]);
 
+  // Site Operations opens this page at one roll: ?month=2026-11&category=MSW.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const m = q.get('month');
+    const c = q.get('category');
+    if (m && /^\d{4}-\d{2}$/.test(m)) setMonth(m);
+    if (c) setCategory(c);
+  }, []);
+
+  const wanted = useRef('');
   const loadRoll = useCallback(async () => {
+    wanted.current = `${month}/${category}`;
     setRoll(null);
     const res = await fetch(`/api/muster-rolls/${month}/${category}`);
     const d = await res.json().catch(() => ({}));
+    if (wanted.current !== `${month}/${category}`) return; // another roll was picked meanwhile
     if (res.ok) setRoll(d);
     else setError(d.error || 'Could not load this Muster Roll.');
   }, [month, category]);

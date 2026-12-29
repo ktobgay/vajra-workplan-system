@@ -5,6 +5,14 @@ import { signIn, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { APP_NAME, DEFAULT_SITE, siteLogoTone, siteBranding } from '@/lib/sites';
 
+/** Where to start: on VCSC-2 the heads open Site Operations; everyone else (and VCSC-1) opens Work Plan. */
+async function firstPage(): Promise<string> {
+  const d = await fetch('/api/site-operations?access=1')
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  return d?.isHead ? '/site-operations' : '/work-plans';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -34,7 +42,7 @@ export default function LoginPage() {
     // Only skip the form if the session is genuinely live (SessionGate signs out stale ones).
     if (status === 'authenticated') {
       const last = Number(localStorage.getItem('vajra-last-seen')) || 0;
-      if (Date.now() - last <= 45_000) router.replace('/work-plans');
+      if (Date.now() - last <= 45_000) firstPage().then((p) => router.replace(p));
     }
   }, [status, router]);
 
@@ -60,7 +68,7 @@ export default function LoginPage() {
       try {
         localStorage.setItem('vajra-last-seen', String(Date.now()));
       } catch {}
-      router.push('/work-plans');
+      router.push(await firstPage());
     }
   }
 

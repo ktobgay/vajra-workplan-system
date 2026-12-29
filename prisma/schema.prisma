@@ -1517,3 +1517,18 @@ model SystemSetting {
 
   @@map("system_settings")
 }
+
+// Site Operations (VCSC-2): "please do this" from the PC / PE side to the head
+// who has to act. `key` names the thing (e.g. "item:<weekly item id>"); it shows
+// on that head's page until the thing is done. Reminding again updates the row.
+model SiteReminder {
+  id       String   @id @default(cuid())
+  key      String
+  toUserId String
+  fromName String
+  sentAt   DateTime @default(now())
+
+  @@unique([key, toUserId])
+  @@index([toUserId])
+  @@map("site_reminders")
+}

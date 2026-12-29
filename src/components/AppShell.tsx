@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation';
 import { signOut, useSession } from 'next-auth/react';
 import { APP_NAME, siteBranding, siteLogoTone } from '@/lib/sites';
 import { blockedBy, decide, type AccessMap } from '@/lib/features';
+import { SITE_OPERATIONS_SITE } from '@/lib/siteOperationsTypes';
+import { toLocalISODate } from '@/lib/format';
 import {
   CalendarCheck,
   CalendarClock,
@@ -34,6 +36,7 @@ import {
   PackageSearch,
   Warehouse,
   Banknote,
+  ListChecks,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -51,6 +54,9 @@ const DAILY_NAV: NavItem[] = [
   { href: '/reservations', label: 'Worker Reservations', icon: CalendarClock },
   { href: '/material-requests', label: 'Material Requests', icon: PackageSearch },
 ];
+
+// VCSC-2 only: everything waiting for a head, in one list.
+const SITE_OPERATIONS_NAV: NavItem = { href: '/site-operations', label: 'Site Operations', icon: ListChecks };
 
 const ADMIN_NAV: NavItem[] = [
   { href: '/master-data', label: 'Master Data', icon: Database },
@@ -73,6 +79,7 @@ const ADMIN_FEATURE: Record<string, string> = {
 const ACCESS_NAV: NavItem = { href: '/access', label: 'Access Control', icon: ShieldCheck };
 
 const ALL_NAV: NavItem[] = [
+  SITE_OPERATIONS_NAV,
   ...DAILY_NAV,
   { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
@@ -212,6 +219,29 @@ function useNavAccess() {
     return () => clearInterval(t);
   }, [session?.user, leaveBlocked]);
 
+  // Site Operations: null = not for this person or site. The page itself sends a fresh number as things get done.
+  const [siteOps, setSiteOps] = useState<number | null>(null);
+  const signedIn = !!session?.user;
+  useEffect(() => {
+    if (!signedIn || sessionSite !== SITE_OPERATIONS_SITE) {
+      setSiteOps(null);
+      return;
+    }
+    const loadCount = () =>
+      fetch(`/api/site-operations?count=1&date=${toLocalISODate(new Date())}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => d && setSiteOps(d.canView ? d.count : null))
+        .catch(() => {});
+    const fromPage = (e: Event) => setSiteOps((e as CustomEvent<number>).detail);
+    loadCount();
+    const t = setInterval(loadCount, 5 * 60 * 1000);
+    window.addEventListener('site-operations-count', fromPage);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('site-operations-count', fromPage);
+    };
+  }, [signedIn, sessionSite]);
+
   const operations: NavItem[] = [];
   if (decide(access, 'dashboard', isAdminOrDirector || isHead)) {
     operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
@@ -226,6 +256,8 @@ function useNavAccess() {
     operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
   const daily = DAILY_NAV.filter((item) => !blockedBy(item.href, access));
+  if (siteOps !== null)
+    daily.unshift({ ...SITE_OPERATIONS_NAV, badge: siteOps || undefined, badgeTitle: siteOps ? `${siteOps} waiting for you` : undefined });
   // Admin keeps these unless Blocked; anyone else only if Allowed. Master Data
   // for non-Admins sits under Operations above.
   const admin = ADMIN_NAV.filter((item) => (isAdmin || item.href !== '/master-data') && decide(access, ADMIN_FEATURE[item.href], isAdmin));

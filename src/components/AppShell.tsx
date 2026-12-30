@@ -7,6 +7,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { APP_NAME, siteBranding, siteLogoTone } from '@/lib/sites';
 import { blockedBy, decide, type AccessMap } from '@/lib/features';
 import { SITE_OPERATIONS_SITE } from '@/lib/siteOperationsTypes';
+import { SAFETY_STORE_SITE } from '@/lib/safetyStoreTypes';
 import { toLocalISODate } from '@/lib/format';
 import {
   CalendarCheck,
@@ -37,6 +38,7 @@ import {
   Warehouse,
   Banknote,
   ListChecks,
+  HardHat,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -82,6 +84,7 @@ const ALL_NAV: NavItem[] = [
   SITE_OPERATIONS_NAV,
   ...DAILY_NAV,
   { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
+  { href: '/safety-store', label: 'Safety Store', icon: HardHat },
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
   { href: '/dashboard', label: 'Dashboard', icon: Gauge },
   { href: '/expense-statement', label: 'Expense & Income', icon: Wallet },
@@ -242,6 +245,27 @@ function useNavAccess() {
     };
   }, [signedIn, sessionSite]);
 
+  // Safety Store (VCSC-2): null = not for this person or site. Its pages say when stock changed.
+  const [safety, setSafety] = useState<{ isHead: boolean; out: number; low: number } | null>(null);
+  useEffect(() => {
+    if (!signedIn || sessionSite !== SAFETY_STORE_SITE) {
+      setSafety(null);
+      return;
+    }
+    const loadSafety = () =>
+      fetch('/api/safety-store?access=1')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setSafety(d?.allowed ? d : null))
+        .catch(() => {});
+    loadSafety();
+    const t = setInterval(loadSafety, 10 * 60 * 1000);
+    window.addEventListener('safety-store-changed', loadSafety);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('safety-store-changed', loadSafety);
+    };
+  }, [signedIn, sessionSite]);
+
   const operations: NavItem[] = [];
   if (decide(access, 'dashboard', isAdminOrDirector || isHead)) {
     operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
@@ -249,10 +273,15 @@ function useNavAccess() {
   }
   if (isProcurementHead)
     operations.push({ href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse, badge: storeAlerts?.total || undefined, badgeTitle: storeAlerts?.title });
+  if (safety)
+    operations.push({
+      href: '/safety-store', label: 'Safety Store', icon: HardHat, badge: safety.out + safety.low || undefined,
+      badgeTitle: [safety.out ? `${safety.out} out of stock` : '', safety.low ? `${safety.low} low on stock` : ''].filter(Boolean).join(' · ') || undefined,
+    });
   if (isMechanicalHead) operations.push({ href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck });
   if (canMusterRoll) operations.push({ href: '/muster-roll', label: 'Muster Roll', icon: ScrollText });
   if (pms.canView) operations.push({ href: '/pms', label: 'PMS', icon: Award, badge: pms.pending || undefined, badgeTitle: pms.pending ? `${pms.pending} still to assess` : undefined });
-  if (!isAdmin && decide(access, 'masterData', isRealStoreHead || isRealMechanicalHead))
+  if (!isAdmin && decide(access, 'masterData', isRealStoreHead || isRealMechanicalHead || !!safety?.isHead))
     operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
   const daily = DAILY_NAV.filter((item) => !blockedBy(item.href, access));

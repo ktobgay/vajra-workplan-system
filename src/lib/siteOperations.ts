@@ -14,6 +14,7 @@ import { LEAVE_TYPE_LABELS } from '@/lib/leavePolicy';
 import { mrCategoryTitle, musterRollAccess } from '@/lib/musterRoll';
 import { getPmsActor, loadAssessmentList, loadSubjects } from '@/lib/pmsServer';
 import { getDefaultAssessmentPeriod, getDefaultDueDateForPeriod, isPeriodOpenForAssessor } from '@/lib/pms';
+import { canUseSafetyStore, notSafetyItems, safetyAlerts } from '@/lib/safetyStore';
 import { getClaimedQuantities } from '@/lib/toolStock';
 import { stockLevel } from '@/lib/storeStock';
 import { weeklyStatusLabel } from '@/lib/weeklyPlanShared';
@@ -456,13 +457,19 @@ export async function siteOperations(me: Me, today: Date): Promise<{ data: SiteO
           });
       }
     }
+    // The Construction & Safety Supervision head's PPE stock.
+    const safety = nodes.find((x) => x.name === 'Construction & Safety Supervision');
+    if (isMine(safety?.id) && (await canUseSafetyStore(user))) {
+      const a = await safetyAlerts();
+      if (a.out + a.low > 0) tasks.push({ id: 'safety-low', kind: 'Store', when: 'WEEK', title: `${n(a.out + a.low, 'PPE item is', 'PPE items are')} out of stock or running low`, meta: `${a.out} out of stock, ${a.low} low`, href: '/safety-store?tab=balance', button: 'See stock' });
+    }
     // The store head's own work. Others who may open the store page aren't asked to run it.
     const store = nodes.find((x) => x.name === 'Store & Procurement Section');
     if (!isMine(store?.id) || shut('/tool-checkouts') || !(await isStoreProcurementHeadStrict(user))) return;
     const [toIssue, asked, stock, claimed] = await Promise.all([
       prisma.workDistributionGroupTool.count({ where: { issued: false, returned: false } }),
       prisma.materialRequest.count({ where: { status: 'PENDING' } }),
-      prisma.toolEquipment.findMany({ where: { active: true, quantity: { not: null } }, select: { id: true, name: true, quantity: true, minStock: true } }),
+      prisma.toolEquipment.findMany({ where: { active: true, quantity: { not: null }, AND: [await notSafetyItems()] }, select: { id: true, name: true, quantity: true, minStock: true } }),
       getClaimedQuantities(),
     ]);
     if (toIssue > 0) tasks.push({ id: 'store-issue', kind: 'Store', when: 'TODAY', title: `${n(toIssue, 'requisition is', 'requisitions are')} waiting to be issued`, meta: 'Asked for in Work Distribution', href: '/tool-checkouts?tab=requisitions', button: 'Issue items' });

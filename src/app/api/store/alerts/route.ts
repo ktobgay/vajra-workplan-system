@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getClaimedQuantities } from '@/lib/toolStock';
 import { stockLevel } from '@/lib/storeStock';
+import { notSafetyItems } from '@/lib/safetyStore';
 import { notStore, storeSession } from '@/lib/storeAccess';
 
 /** Store & Procurement head's alerts: items out of stock / at or below minimum, and what's waiting on them. */
@@ -12,7 +13,7 @@ export async function GET() {
 
   const [items, claimed, awaitingIssue, pendingMaterialRequests] = await Promise.all([
     prisma.toolEquipment.findMany({
-      where: { active: true, quantity: { not: null } },
+      where: { active: true, quantity: { not: null }, AND: [await notSafetyItems()] },
       select: { id: true, code: true, name: true, specification: true, unit: true, quantity: true, minStock: true, orgNode: { select: { name: true } } },
       orderBy: { name: 'asc' },
     }),

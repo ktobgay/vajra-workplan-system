@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/prisma';
+import { currentSite, prisma } from '@/lib/prisma';
 import { FEATURES, featureByKey } from '@/lib/features';
 import { normalAccess } from '@/lib/accessNormally';
 
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     user,
-    features: FEATURES.map((f) => {
+    features: FEATURES.filter((f) => !f.site || f.site === currentSite()).map((f) => {
       const row = setBy.get(f.key);
       return {
         key: f.key,

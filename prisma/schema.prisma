@@ -1532,3 +1532,46 @@ model SiteReminder {
   @@index([toUserId])
   @@map("site_reminders")
 }
+
+// Safety Store (VCSC-2): PPE kept and issued by the Construction & Safety
+// Supervision head. One row per description and size. What is in the store is
+// worked out: openingQty + received - issued (see src/lib/safetyStore.ts).
+model SafetyItem {
+  id          String   @id @default(cuid())
+  description String
+  size        String   @default("") // "M", "UK 8", "Free size"; empty = no size
+  openingQty  Float    @default(0)
+  rate        Float    @default(0) // Nu. each; the latest rate received
+  minStock    Float? // alert at or below this
+  remarks     String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  movements SafetyMovement[]
+
+  @@map("safety_items")
+}
+
+/// PPE received into the Safety Store, or issued to one person.
+model SafetyMovement {
+  id           String     @id @default(cuid())
+  kind         String // RECEIVE | ISSUE
+  itemId       String
+  item         SafetyItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  date         DateTime   @db.Date
+  quantity     Float
+  rate         Float // the rate on that day; amount = quantity * rate
+  remarks      String?
+  // Issues only. The name is kept so the record stays if the person is removed.
+  personKind   String? // USER | WORKER | DRIVER
+  personId     String?
+  personName   String?
+  personDetail String?
+  createdBy    String
+  createdAt    DateTime   @default(now())
+
+  @@index([itemId])
+  @@index([personKind, personId])
+  @@index([date])
+  @@map("safety_movements")
+}

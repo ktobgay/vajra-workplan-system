@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef, us
 import { Download } from 'lucide-react';
 import { DateField, MonthField } from '@/components/DateField';
 import EmployeeSheetSync from '@/components/EmployeeSheetSync';
+import SafetyItemsTab from '@/components/safety/SafetyItemsTab';
+import { SAFETY_STORE_SITE } from '@/lib/safetyStoreTypes';
 import { SHEET_SITE } from '@/lib/employeeSheet';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
@@ -79,6 +81,7 @@ const TABS = [
   { key: 'workers', label: 'Workers', adminOnly: false },
   { key: 'drivers', label: 'Drivers & Vehicles', adminOnly: false },
   { key: 'tools', label: 'Store & Procurement', adminOnly: false },
+  { key: 'safety', label: 'Safety Store', adminOnly: false },
   { key: 'projects', label: 'Projects & Topics', adminOnly: false },
   { key: 'sod', label: 'SOD Rotation', adminOnly: true },
   { key: 'sheet', label: 'Employee Sheet', adminOnly: true },
@@ -109,7 +112,8 @@ function findNodeByName(nodes: any[], name: string): any | null {
 
 export default function MasterDataPage() {
   const { data: session } = useSession();
-  const { has } = useAccess();
+  const { access, has } = useAccess();
+  const onSafetySite = (session?.user as any)?.site === SAFETY_STORE_SITE;
   const role = (session?.user as any)?.role;
   const isAdminOrDirector = role === 'ADMIN' || role === 'DIRECTOR';
 
@@ -192,6 +196,16 @@ export default function MasterDataPage() {
       .then((d) => setIsMechanicalHead(!!d?.allowed));
   }, [session?.user]);
 
+  // Safety Store (VCSC-2): the Construction & Safety Supervision head's own list.
+  const [safety, setSafety] = useState({ allowed: false, isHead: false });
+  useEffect(() => {
+    if (!onSafetySite) return;
+    fetch('/api/safety-store?access=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSafety({ allowed: !!d?.allowed, isHead: !!d?.isHead }))
+      .catch(() => {});
+  }, [onSafetySite]);
+
   const canAddAnything = has('masterWorkers', isAdminOrDirector);
   const canManageDrivers = has('masterDrivers', isAdminOrDirector || isMechanicalHead);
 
@@ -202,21 +216,27 @@ export default function MasterDataPage() {
   // Director are unaffected (they simply don't see Store & Procurement at
   // all, per canManageStoreProcurement's own no-bypass rule).
   // Same for the Mechanical unit head, who only gets Drivers & Vehicles.
-  const isLimitedHead = (canManageStoreProcurement || isMechanicalHead) && !isAdminOrDirector;
-  const limitedTabs: TabKey[] = [...(canManageStoreProcurement ? (['tools'] as const) : []), ...(isMechanicalHead ? (['drivers'] as const) : [])];
+  // And the Construction & Safety Supervision head, who gets Safety Store.
+  const isSafetyOnly = safety.allowed && safety.isHead && !canManageProjTopics && access?.masterData !== true;
+  const isLimitedHead = (canManageStoreProcurement || isMechanicalHead || isSafetyOnly) && !isAdminOrDirector;
+  const limitedTabs: TabKey[] = [...(canManageStoreProcurement ? (['tools'] as const) : []), ...(isMechanicalHead ? (['drivers'] as const) : []), ...(safety.allowed ? (['safety'] as const) : [])];
 
   useEffect(() => {
     if (isLimitedHead) setTab(limitedTabs[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLimitedHead, canManageStoreProcurement, isMechanicalHead]);
+  // Links from the Safety Store page open its own tab.
+  useEffect(() => {
+    if (safety.allowed && new URLSearchParams(window.location.search).get('tab') === 'safety') setTab('safety');
+  }, [safety.allowed]);
 
   const storeUnits = useMemo(() => {
     const section = findNodeByName(orgTree, 'Store & Procurement Section');
     return ((section?.children || []) as any[])
-      .slice()
+      .filter((n) => !onSafetySite || n.name !== 'Safety Store')
       .sort((a, b) => a.order - b.order)
       .map((n) => ({ id: n.id, name: n.name }));
-  }, [orgTree]);
+  }, [orgTree, onSafetySite]);
 
   async function api(url: string, method: string, body?: any) {
     setError('');
@@ -242,6 +262,7 @@ export default function MasterDataPage() {
           if (isLimitedHead) return limitedTabs.includes(t.key);
           if (t.key === 'projects') return has('masterProjects', canManageProjTopics);
           if (t.key === 'tools') return canManageStoreProcurement;
+          if (t.key === 'safety') return safety.allowed;
           if (t.key === 'sheet') return (session?.user as any)?.site === SHEET_SITE && has('employeeSync', isAdminOrDirector);
           if (t.key === 'sod') return has('orgEdit', isAdminOrDirector);
           return !t.adminOnly || isAdminOrDirector;
@@ -269,6 +290,7 @@ export default function MasterDataPage() {
       {tab === 'workers' && <WorkerTab rows={workers} canAdd={canAddAnything} api={api} reload={loadAll} />}
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} reload={loadAll} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
+      {tab === 'safety' && safety.allowed && <SafetyItemsTab />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
       {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}

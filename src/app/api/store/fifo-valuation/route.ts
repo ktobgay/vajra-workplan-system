@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma, ToolEquipment } from '@prisma/client';
 import { notStore, parseDay, storeSession } from '@/lib/storeAccess';
 import { canManageStoreProcurementMasterData } from '@/lib/org';
+import { prisma } from '@/lib/prisma';
+import { oldSafetyNodeIds } from '@/lib/safetyStore';
 import { generateItemCode } from '@/lib/itemCode';
 import { itemKey } from '@/lib/storeStock';
 import { claimedQuantity, issuedQuantity } from '@/lib/toolRequisition';
@@ -549,7 +551,14 @@ export async function GET() {
   if ('error' in s) return s.error;
   if (!s.isStore) return notStore();
   await withLedger(null, s.user.name || 'Store');
-  return NextResponse.json(await readLedger());
+  const ledger = await readLedger();
+  // Stock of the old Safety Store isn't this section's any more (VCSC-2); its history stays.
+  const nodes = await oldSafetyNodeIds();
+  if (nodes.length) {
+    const moved = new Set((await prisma.toolEquipment.findMany({ where: { orgNodeId: { in: nodes } }, select: { id: true } })).map((t) => t.id));
+    ledger.batches = ledger.batches.filter((b) => !moved.has(b.toolId));
+  }
+  return NextResponse.json(ledger);
 }
 
 export async function POST(req: NextRequest) {

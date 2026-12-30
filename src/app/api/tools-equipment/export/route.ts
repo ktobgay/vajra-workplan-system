@@ -8,6 +8,7 @@ import { currentSite, prisma } from '@/lib/prisma';
 import { siteLogoTone } from '@/lib/sites';
 import { ensureItemCodes } from '@/lib/itemCode';
 import { launchPdfBrowser } from '@/lib/pdfBrowser';
+import { oldSafetyNodeIds } from '@/lib/safetyStore';
 
 type Item = {
   code: string | null;
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
   const remarkWanted = remarkParam === '__none__' ? '' : normRemark(remarkParam);
 
   const section = await prisma.orgNode.findFirst({ where: { name: 'Store & Procurement Section' }, select: { id: true } });
-  const units = section ? await prisma.orgNode.findMany({ where: { parentId: section.id }, orderBy: { order: 'asc' }, select: { id: true, name: true } }) : [];
+  const units = section ? await prisma.orgNode.findMany({ where: { parentId: section.id, id: { notIn: await oldSafetyNodeIds() } }, orderBy: { order: 'asc' }, select: { id: true, name: true } }) : [];
   const stores = storeParam === 'all' ? units : units.filter((u) => u.id === storeParam);
   if (stores.length === 0) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
 

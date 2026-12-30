@@ -34,6 +34,7 @@ function Access({ yes }: { yes: boolean }) {
 
 export default function AccessControlPage() {
   const { data: session } = useSession();
+  const site = (session?.user as any)?.site as string | undefined;
   const isAdmin = (session?.user as any)?.role === 'ADMIN';
 
   const [people, setPeople] = useState<Person[]>([]);
@@ -117,13 +118,14 @@ export default function AccessControlPage() {
   const groups = useMemo(() => {
     const out: { kind: string; group: string; keys: string[] }[] = [];
     for (const f of FEATURES) {
+      if (f.site && f.site !== site) continue;
       const kind = f.kind === 'page' ? 'Pages' : 'Actions';
       let g = out.find((x) => x.group === f.group && x.kind === kind);
       if (!g) out.push((g = { kind, group: f.group, keys: [] }));
       g.keys.push(f.key);
     }
     return out;
-  }, []);
+  }, [site]);
 
   if (!isAdmin) {
     return <div className="card">Only Admin (IT Officer) accounts can open Access Control.</div>;

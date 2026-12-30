@@ -9,6 +9,7 @@ import {
   isRealMechanicalHead,
   isStoreProcurementHeadStrictNormally,
 } from '@/lib/org';
+import { canUseSafetyStoreNormally } from '@/lib/safetyStore';
 import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
 
 /**
@@ -18,7 +19,7 @@ import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
 export async function normalAccess(user: { id: string; systemRole: string }): Promise<Record<FeatureKey, boolean>> {
   const admin = user.systemRole === 'ADMIN';
   const adminOrDirector = admin || user.systemRole === 'DIRECTOR';
-  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier, planner] = await Promise.all([
+  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier, planner, safety] = await Promise.all([
     isStoreProcurementHeadStrictNormally(user),
     isMechanicalHeadStrictNormally(user),
     isRealMechanicalHead(user),
@@ -29,6 +30,7 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     headOf(MR_PREPARER_NODE),
     headOf(MR_VERIFIER_NODE),
     canOpenWorkPlanNormally(user),
+    canUseSafetyStoreNormally(user),
   ]);
   return {
     workPlan: true,
@@ -41,10 +43,11 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     reservations: true,
     materialRequests: true,
     store,
+    safetyStore: safety,
     vehicleEngagement: mech,
     dashboard: adminOrDirector || headsAny > 0,
     musterRoll: adminOrDirector || preparer === user.id || verifier === user.id,
-    masterData: adminOrDirector || tools || realMech,
+    masterData: adminOrDirector || tools || realMech || safety,
     orgChart: admin,
     users: admin,
     attendanceLog: admin,

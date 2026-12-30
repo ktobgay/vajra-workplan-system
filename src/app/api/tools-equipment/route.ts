@@ -6,6 +6,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canManageStoreProcurementMasterData } from '@/lib/org';
 import { getClaimedQuantities } from '@/lib/toolStock';
+import { notSafetyItems } from '@/lib/safetyStore';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
   const orgNodeId = searchParams.get('orgNodeId');
 
   await ensureItemCodes();
-  const where: any = {};
+  const where: any = { AND: [await notSafetyItems()] };
   if (activeOnly) where.active = true;
   // Scoped read: a store's own tools/equipment plus anything left unscoped
   // (shared company-wide) — same "global + relevant node" rule already used

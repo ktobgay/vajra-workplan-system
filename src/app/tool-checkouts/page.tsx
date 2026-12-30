@@ -12,6 +12,8 @@ import { ReceiptsTab } from '@/components/store/ReceiptsTab';
 import { IssuedTab } from '@/components/store/IssuedTab';
 import { StoreFifoTaxSection } from '@/components/store/StoreFifoTaxSection';
 import { ErrorCard, type StoreItem } from '@/components/store/shared';
+import { SAFETY_STORE_SITE } from '@/lib/safetyStoreTypes';
+import { useSession } from 'next-auth/react';
 
 type TabKey = 'requisitions' | 'issue' | 'stock' | 'requests' | 'bills' | 'issued' | 'fifo';
 
@@ -25,6 +27,9 @@ function findNodeByName(nodes: any[], name: string): any | null {
 }
 
 export default function StoreProcurementPage() {
+  const { data: session } = useSession();
+  // On VCSC-2 the Safety Store belongs to Construction & Safety Supervision.
+  const withoutSafety = (session?.user as any)?.site === SAFETY_STORE_SITE;
   const [tab, setTabState] = useState<TabKey>('requisitions');
   const [rows, setRows] = useState<RequisitionRow[] | null>(null);
   const [items, setItems] = useState<StoreItem[]>([]);
@@ -85,6 +90,7 @@ export default function StoreProcurementPage() {
       });
   }, [reloadAll]);
 
+  const ownStores = useMemo(() => storeUnits.filter((u) => !withoutSafety || u.name !== 'Safety Store'), [storeUnits, withoutSafety]);
   const awaitingIssue = useMemo(() => (rows ?? []).filter((r) => requisitionStatus(r) === 'REQUESTED').length, [rows]);
   const stockAlerts = useMemo(() => items.filter((t) => t.active && ['OUT', 'LOW'].includes(stockLevel(t))).length, [items]);
 
@@ -123,9 +129,9 @@ export default function StoreProcurementPage() {
       {tab === 'issue' && <IssueTab items={items} reload={reloadAll} />}
       {tab === 'stock' && <StockTab items={items} canEdit={canEditItems} reload={loadItems} />}
       {tab === 'requests' && <MaterialRequestsPanel onChange={loadAlerts} />}
-      {tab === 'bills' && <ReceiptsTab items={items} storeUnits={storeUnits} reload={loadItems} />}
+      {tab === 'bills' && <ReceiptsTab items={items} storeUnits={ownStores} reload={loadItems} />}
       {tab === 'issued' && <IssuedTab canDelete={isStore} onChange={reloadAll} />}
-      {tab === 'fifo' && <StoreFifoTaxSection items={items} storeUnits={storeUnits} requisitions={rows} canEditItems={canEditItems} onReload={reloadAll} />}
+      {tab === 'fifo' && <StoreFifoTaxSection items={items} storeUnits={ownStores} requisitions={rows} canEditItems={canEditItems} onReload={reloadAll} />}
     </div>
   );
 }

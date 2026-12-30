@@ -25,6 +25,8 @@ export type Feature = {
   /** Pages and APIs a Block shuts (prefix match). */
   paths?: string[];
   apiPaths?: string[];
+  /** Only on this site; left out of Access Control on the others. */
+  site?: string;
 };
 
 export const FEATURES: Feature[] = [
@@ -40,13 +42,14 @@ export const FEATURES: Feature[] = [
 
   // ---- Operations ----
   { key: 'store', kind: 'page', group: 'Operations', label: 'Store & Procurement', normally: 'Director and the Store & Procurement head.', paths: ['/tool-checkouts'], apiPaths: ['/api/tool-checkouts', '/api/store', '/api/org/can-access-tool-checkouts'] },
+  { key: 'safetyStore', kind: 'page', group: 'Operations', label: 'Safety Store (PPE)', normally: 'Admin, Director and the Construction & Safety Supervision head.', allowGives: 'Can add items, receive and issue PPE, and see what each person was issued.', paths: ['/safety-store'], apiPaths: ['/api/safety-store'], site: 'vcsc2' },
   { key: 'vehicleEngagement', kind: 'page', group: 'Operations', label: 'Vehicle Engagement', normally: 'Director and the Mechanical head.', paths: ['/vehicle-engagement'], apiPaths: ['/api/vehicle-engagement', '/api/maintenance', '/api/org/can-access-vehicle-engagement'] },
   { key: 'dashboard', kind: 'page', group: 'Operations', label: 'Dashboard and Expense & Income', normally: 'Admin and Director (whole company); unit heads (their own units).', allowGives: 'Sees the whole company.', paths: ['/dashboard', '/expense-statement'], apiPaths: ['/api/reports/weekly-expense', '/api/reports/expense-statement'] },
   { key: 'musterRoll', kind: 'page', group: 'Operations', label: 'Muster Roll', normally: 'Admin, Director, HR & Admin head and Project Engineer head.', allowGives: 'Can view muster rolls (signing still follows the heads).', paths: ['/muster-roll'], apiPaths: ['/api/muster-rolls'] },
   { key: 'pms', kind: 'page', group: 'Operations', label: 'PMS (performance assessments)', normally: 'Admin, Director, the HR follow-up users and the assessors named in PMS settings.', allowGives: 'Can open PMS. Assessors mark only the people of the units (or the people) assigned to them.', paths: ['/pms'], apiPaths: ['/api/pms'] },
 
   // ---- Admin pages ----
-  { key: 'masterData', kind: 'page', group: 'Admin pages', label: 'Master Data', normally: 'Admin and Director; Store & Procurement and Mechanical heads (their own lists).', allowGives: 'Can open it and see the lists.', paths: ['/master-data'] },
+  { key: 'masterData', kind: 'page', group: 'Admin pages', label: 'Master Data', normally: 'Admin and Director; Store & Procurement and Mechanical heads (their own lists), and on VCSC-2 the Construction & Safety Supervision head (Safety Store).', allowGives: 'Can open it and see the lists.', paths: ['/master-data'] },
   { key: 'orgChart', kind: 'page', group: 'Admin pages', label: 'Org Chart & Heads', normally: 'Admin (in the menu).', allowGives: 'Can open it. Changing heads is a separate switch below.', paths: ['/org'] },
   { key: 'users', kind: 'page', group: 'Admin pages', label: 'Users', normally: 'Admin.', allowGives: 'Can add, edit and deactivate logins, but not Admin accounts and not give anyone the Admin role.', paths: ['/users'], apiPaths: ['/api/piu-roles'] },
   { key: 'attendanceLog', kind: 'page', group: 'Admin pages', label: 'Attendance (sign-in log)', normally: 'Admin.', paths: ['/attendance'], apiPaths: ['/api/attendance'] },

@@ -1,6 +1,6 @@
 import { BrandSettings } from '@prisma/client';
 import { currentSite } from './prisma';
-import { workerPay } from './otWages';
+import { hrAreas } from './hrExpenditure';
 import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from './inventoryItems';
 
 type DailyReportForPdf = {
@@ -92,33 +92,14 @@ export function buildDailyWorkReportHtml(
   capitalMaterialRows: CapitalExpenditureMaterialRow[] = [],
   vehicleRows: VehicleExpenditureRow[] = []
 ) {
-  const missingWageNames = new Set<string>();
-
-  // One row per Area of Workplace: groups of different units working at the
-  // same place (e.g. two heads' "Site Development") are clubbed together —
-  // workers and amounts added up, work descriptions merged.
-  type AreaRow = { site: string; workers: number; amount: number; remarks: string[] };
-  const areas = new Map<string, AreaRow>();
-  for (const g of [...dist.groups].sort((a, b) => a.order - b.order)) {
-    const working = g.workers.filter((w) => !w.onLeave);
-    const amount = working.reduce((sum, w) => {
-      const pay = workerPay(w);
-      if (pay == null) {
-        missingWageNames.add(w.worker.name);
-        return sum;
-      }
-      return sum + pay;
-    }, 0);
-    const key = (g.siteLocation || '').trim().toLowerCase();
-    const area = areas.get(key) ?? { site: g.siteLocation, workers: 0, amount: 0, remarks: [] };
-    area.workers += working.length;
-    area.amount += amount;
-    for (const r of g.remarks) if (!area.remarks.some((x) => x.trim().toLowerCase() === r.trim().toLowerCase())) area.remarks.push(r);
-    areas.set(key, area);
-  }
-  const sectionARows = [...areas.values()].map((a, i) => {
+  // One row per Area of Workplace (see hrAreas).
+  const { areas, missingWage } = hrAreas(dist.groups);
+  const missingWageNames = new Set(missingWage);
+  // VCSC-2 bullets a single work description too; VCSC-1 prints it plain, as before.
+  const bulletFrom = currentSite() === 'vcsc2' ? 1 : 2;
+  const sectionARows = areas.map((a, i) => {
     const description =
-      a.remarks.length === 0 ? '' : a.remarks.length === 1 ? esc(a.remarks[0]) : `<ul>${a.remarks.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
+      a.remarks.length < bulletFrom ? a.remarks.map(esc).join('') : `<ul>${a.remarks.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`;
     return {
       html: `<tr>
         <td>${i + 1}</td>

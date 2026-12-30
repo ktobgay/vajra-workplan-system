@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { FUEL_ITEMS, LEGACY_FUEL_ITEM, MESS_ITEM, fuelAmount } from '@/lib/inventoryItems';
 import PdfButtons from '@/components/PdfButtons';
+import HrExpenditureCard from '@/components/HrExpenditureCard';
 import { useSession } from 'next-auth/react';
 import { useAccess } from '@/lib/useAccess';
 
@@ -112,6 +113,8 @@ export default function WorkReportDetailPage({ params }: { params: { id: string 
           {error}
         </div>
       )}
+
+      {(session?.user as any)?.site === 'vcsc2' && <HrExpenditureCard distId={dist.id} />}
 
       <GeneralAdminCostsCard
         costs={dist.generalAdminCosts}

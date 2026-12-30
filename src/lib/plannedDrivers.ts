@@ -82,6 +82,6 @@ export function driverAsPayRow(d: PlannedDriver) {
     halfDay: false,
     share: d.hours / REGULAR_DAY_HOURS,
     transferStatus: null as string | null,
-    worker: { name: d.name },
+    worker: { name: d.name, designation: d.designation },
   };
 }

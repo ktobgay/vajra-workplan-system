@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { workDescriptionWithPurposes } from '@/lib/requisitionPurpose';
-import { backfillMissingWages } from '@/lib/backfillWages';
 import { getServerSession } from 'next-auth';
 import fs from 'fs';
 import path from 'path';
@@ -9,7 +7,7 @@ import { currentSite, prisma } from '@/lib/prisma';
 import { siteLogoTone } from '@/lib/sites';
 import { buildDailyWorkReportHtml } from '@/lib/pdf-template-daily-report';
 import { launchPdfBrowser } from '@/lib/pdfBrowser';
-import { driverAsPayRow, plannedDriversByGroup } from '@/lib/plannedDrivers';
+import { loadReportDistribution } from '@/lib/reportDistribution';
 
 // Section B row order matches the original template's fixed layout.
 // Director/Engineers/Admin-Finance-CSS-Store are User-only (office/PIU
@@ -28,64 +26,8 @@ const USER_ONLY_ROLES: { userRole: string; label: string }[] = [
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  // Blank pay rates on roster rows are taken from Master Data.
-  await backfillMissingWages();
-
-  const dist = await prisma.workDistribution.findUnique({
-    where: { id: params.id },
-    include: {
-      workPlan: { include: { sods: { include: { user: true } } } },
-      groups: {
-        orderBy: { order: 'asc' },
-        include: {
-          orgNode: { select: { name: true } },
-          workers: {
-            where: {
-              onLeave: false,
-              AND: [
-                { OR: [{ share: { gt: 0 } }, { otHours: { gt: 0 } }] }, // an OT-only line at another site still costs
-                { OR: [{ transferStatus: null }, { transferStatus: 'ACCEPTED' }] },
-              ],
-            },
-            include: { worker: true },
-          },
-          sourceEntry: {
-            select: {
-              topic: true,
-              linkedTopic: { select: { name: true } },
-              discussionPoints: true,
-              manpowerLines: true,
-              orgNode: { select: { name: true } },
-              // Manpower requisitions' "For" — used as the work description
-              // when the Work Plan's own Work Description was left blank.
-              manpowerRequisitions: { where: { driverVehicleId: null }, orderBy: { order: 'asc' }, select: { purpose: true } },
-            },
-          },
-        },
-      },
-      generalAdminCosts: { orderBy: { order: 'asc' } },
-      inventoryExpenseEntries: true,
-      capitalExpenditureMaterials: { orderBy: { order: 'asc' } },
-    },
-  });
+  const dist = await loadReportDistribution(params.id);
   if (!dist) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
-  // Drivers named as labour in a group also print in that group with their
-  // day-end hours/OT; the PIU section still lists every role in full.
-  const plannedDrivers = await plannedDriversByGroup(dist.groups as any);
-
-  // Site location & remarks always reflect the current Agenda 2 entry.
-  dist.groups = dist.groups.map((g) => {
-    const liveTopic = g.sourceEntry ? g.sourceEntry.linkedTopic?.name ?? g.sourceEntry.topic ?? '' : null;
-    return {
-      ...g,
-      siteLocation: g.sourceEntry ? liveTopic || '' : g.siteLocation,
-      remarks: g.sourceEntry
-        ? workDescriptionWithPurposes(g.sourceEntry.discussionPoints, g.sourceEntry.manpowerRequisitions.map((r) => r.purpose))
-        : g.remarks,
-      workers: [...g.workers, ...(plannedDrivers.get(g.id) ?? []).map(driverAsPayRow)],
-    };
-  }) as any;
 
   const brand =
     (await prisma.brandSettings.findUnique({ where: { id: 1 } })) ||

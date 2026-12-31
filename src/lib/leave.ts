@@ -1,10 +1,19 @@
-import { prisma } from './prisma';
+import { currentSite, prisma } from './prisma';
 import { parseAttendanceDate, type AttendanceKind } from './dailyAttendance';
 import { loadUnits, type UnitSubject } from './personUnit';
-import { computePersonLeaveBalance, getServiceStatus, LEAVE_POLICY, LEAVE_TYPE_LABELS } from './leavePolicy';
+import { computePersonLeaveBalance, computeWorkerLeaveBalance, getServiceStatus, LEAVE_POLICY, LEAVE_TYPE_LABELS, WORKER_LEAVE } from './leavePolicy';
 
 // The leave policy's types; Day leave / Long leave are the older names, still accepted.
 export const LEAVE_TYPES = [...LEAVE_POLICY.map((p) => p.type), 'DAY_LEAVE', 'LONG_LEAVE'] as string[];
+
+/**
+ * Who has the WORKER_LEAVE types (Day / Long / Without Pay): MSW, OJT, foreign
+ * workers and assistants, on VCSC-2 only. Same grouping as Daily Attendance,
+ * where a designation of plain "MSW" counts as MSW whatever the category.
+ */
+export const hasWorkerLeave = (w: { category: string | null; designation: string } | null | undefined): boolean =>
+  !!w && currentSite() === 'vcsc2' && (['MSW', 'OJT', 'FOREIGN', 'ASSISTANT'].includes(w.category ?? '') || w.designation.trim().toLowerCase() === 'msw');
+
 const MAX_LEAVE_DAYS = 366;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -39,7 +48,7 @@ export const leaveSubjectWhere = (kind: AttendanceKind, id: string) =>
 /** One active person, with their unit and the head(s) in charge of them. */
 export async function leavePerson(kind: AttendanceKind, id: string) {
   const units = await loadUnits();
-  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string; phone: string | null; joining: Date | null }) => ({
+  const found = (subject: UnitSubject, p: { name: string; eid: string | null; detail: string; phone: string | null; joining: Date | null; workerLeave?: boolean }) => ({
     kind,
     id,
     name: p.name,
@@ -47,6 +56,7 @@ export async function leavePerson(kind: AttendanceKind, id: string) {
     detail: p.detail,
     phone: p.phone,
     joiningDate: p.joining ? ymd(p.joining) : null,
+    workerLeave: !!p.workerLeave,
     department: units.unitNames(subject),
     headIds: units.headsFor(subject),
   });
@@ -55,8 +65,8 @@ export async function leavePerson(kind: AttendanceKind, id: string) {
     return u?.active ? found({ kind, id }, { name: u.name, eid: u.eid, detail: u.designation ?? '', phone: u.phone, joining: u.joiningDate }) : null;
   }
   if (kind === 'WORKER') {
-    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, active: true, orgNodeId: true, phone: true, joiningDate: true } });
-    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation, phone: w.phone, joining: w.joiningDate }) : null;
+    const w = await prisma.worker.findUnique({ where: { id }, select: { name: true, eid: true, designation: true, category: true, active: true, orgNodeId: true, phone: true, joiningDate: true } });
+    return w?.active ? found({ kind, designation: w.designation, orgNodeId: w.orgNodeId }, { name: w.name, eid: w.eid, detail: w.designation, phone: w.phone, joining: w.joiningDate, workerLeave: hasWorkerLeave(w) }) : null;
   }
   const d = await prisma.driverVehicle.findUnique({ where: { id }, select: { driverName: true, eid: true, vehicle: true, active: true, orgNodeId: true, phone: true, joiningDate: true } });
   return d?.active ? found({ kind, orgNodeId: d.orgNodeId }, { name: d.driverName, eid: d.eid, detail: d.vehicle ?? 'Driver', phone: d.phone, joining: d.joiningDate }) : null;
@@ -85,7 +95,7 @@ export async function leaveSupervisors(kind: AttendanceKind, id: string, headIds
  */
 export async function createLeave(kind: AttendanceKind, id: string, body: any, submittedById: string | null = null) {
   const leaveType = LEAVE_TYPES.find((t) => t === body?.leaveType);
-  const emergencyOverride = body?.emergencyOverride === true;
+  let emergencyOverride = body?.emergencyOverride === true;
   const overrideReason = text(body?.overrideReason, 500);
   const fromDate = parseAttendanceDate(body?.fromDate);
   const toDate = parseAttendanceDate(body?.toDate);
@@ -101,11 +111,16 @@ export async function createLeave(kind: AttendanceKind, id: string, body: any, s
   const person = await leavePerson(kind, id);
   if (!person) throw new LeaveError('Employee not found, or marked inactive.', 404);
 
+  if (person.workerLeave) {
+    if (!WORKER_LEAVE.some((t) => t.type === leaveType)) throw new LeaveError('Please choose Day Leave, Long Leave or Leave Without Pay. If you don’t see them, refresh the page.');
+    emergencyOverride = false; // no leave rule for them, so nothing to override
+  }
+
   // Leave policy (first 6 months, Casual Leave first). An emergency can go
   // ahead anyway with a reason; GM/HRAD sees it flagged when deciding.
   if (emergencyOverride) {
     if (overrideReason.length < 5) throw new LeaveError('Please say what the emergency is.');
-  } else {
+  } else if (!person.workerLeave) {
     const problem = await leavePolicyProblem(kind, id, person.name, person.joiningDate, leaveType, fromDate);
     if (problem) throw new LeaveError(problem);
   }
@@ -165,7 +180,9 @@ export async function leaveBalanceFor(kind: AttendanceKind, id: string, joiningD
     }),
     prisma.dailyAttendance.findMany({ where: { ...leaveSubjectWhere(kind, id), date: { gte: yearStart }, status: 'LEAVE' }, select: { date: true } }),
   ]);
-  return computePersonLeaveBalance(joiningDate, apps, dailyRate, ref, att.map((a) => ymd(a.date)));
+  const attended = att.map((a) => ymd(a.date));
+  const worker = kind === 'WORKER' ? await prisma.worker.findUnique({ where: { id }, select: { category: true, designation: true } }) : null;
+  return hasWorkerLeave(worker) ? computeWorkerLeaveBalance(joiningDate, apps, ref, attended) : computePersonLeaveBalance(joiningDate, apps, dailyRate, ref, attended);
 }
 
 /**

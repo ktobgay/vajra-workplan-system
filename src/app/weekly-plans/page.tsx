@@ -14,6 +14,7 @@ type Plan = {
   weekEnd: string;
   ownerNodeId: string | null;
   ownerName: string | null;
+  ownerType: string | null;
   canEdit: boolean;
   status: 'DRAFT' | 'PUBLISHED';
   itemCount: number;
@@ -22,7 +23,7 @@ type Plan = {
   unfinished: number;
   byStatus: StatusCounts;
 };
-type Section = { id: string; name: string };
+type Section = { id: string; name: string; type: string }; // units too on VCSC-2, where their heads plan
 
 function plusDays(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -189,7 +190,7 @@ export default function WeeklyPlansPage() {
         </p>
       )}
 
-      {/* A section head sees their section's work straight away. */}
+      {/* A section or unit head sees their own work straight away. */}
       {!canManage && sections.map(sectionCard)}
       {!canManage && sections.length === 0 && <div className="card meta">No work items were given to you for this week.</div>}
 
@@ -227,7 +228,9 @@ export default function WeeklyPlansPage() {
               const open = openSection === sec.id;
               const fromPc = pc.reduce((t, p) => t + given(p, sec.id), 0);
               const ownItems = own.reduce((t, p) => t + p.itemCount, 0);
-              const fromOthers = others.reduce((t, p) => t + given(p, sec.id), 0);
+              const sentBy = (unit: boolean) => others.filter((p) => (p.ownerType === 'UNIT') === unit).reduce((t, p) => t + given(p, sec.id), 0);
+              const fromUnits = sentBy(true);
+              const fromOthers = sentBy(false);
               const done = own.reduce((t, p) => t + p.completed, 0) + [...pc, ...others].reduce((t, p) => t + (p.bySection[sec.id]?.completed ?? 0), 0);
               const sent = own.every((p) => p.status === 'PUBLISHED');
               return (
@@ -242,6 +245,7 @@ export default function WeeklyPlansPage() {
                   <strong>{sec.name}</strong>
                   <span className="meta">
                     {fromPc} from PC · {own.length ? `${ownItems} own` : 'no own plan yet'}
+                    {fromUnits > 0 && ` · ${fromUnits} from its units`}
                     {fromOthers > 0 && ` · ${fromOthers} from other sections`}
                     {done > 0 && ` · ${done} completed`}
                   </span>
@@ -263,6 +267,8 @@ export default function WeeklyPlansPage() {
         </div>
       )}
       {canManage && sections.filter((sec) => sec.id === openSection).map(sectionCard)}
+      {/* Someone on the PC side who also heads a unit plans for it here. */}
+      {canManage && mySections.filter((m) => m.type === 'UNIT').map(sectionCard)}
       {canManage && openSection === 'none' && loose > 0 && (
         <WeeklySectionCard
           key={`${week}:none`}

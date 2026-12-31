@@ -102,7 +102,7 @@ function StatusList({ status, label, version, mondayOf, onPick, onClose }: { sta
                     <StatusTag status={r.status} />
                   </td>
                   <td>{r.sectionRemarks}</td>
-                  <td>{r.weeklyPlan.ownerNodeId ? 'Section’s own' : 'From PC'}</td>
+                  <td>{!r.weeklyPlan.ownerNodeId ? 'From PC' : r.weeklyPlan.ownerNodeId === r.cell?.id ? 'Unit’s own' : 'Section’s own'}</td>
                 </tr>
               ))}
             </tbody>

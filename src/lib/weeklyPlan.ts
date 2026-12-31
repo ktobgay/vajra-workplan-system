@@ -1,7 +1,7 @@
 // Weekly Plan — server-side rules (who may do what, auto codes).
-import { prisma } from '@/lib/prisma';
+import { currentSite, prisma } from '@/lib/prisma';
 import { can } from '@/lib/access';
-import { canOpenWorkPlanNormally, getHeadedNodesOnly } from '@/lib/org';
+import { canOpenWorkPlanNormally, getAncestorIds, getHeadedNodesOnly } from '@/lib/org';
 import { codePrefix } from '@/lib/weeklyPlanShared';
 
 type SessionUser = { id: string; systemRole: string };
@@ -11,15 +11,33 @@ export async function canManageWeeklyPlans(user: SessionUser): Promise<boolean> 
   return can(user, 'weeklyPlanManage', () => canOpenWorkPlanNormally(user));
 }
 
-/** Sections (not divisions or units) this user heads: the ones they can make their own weekly plans for. */
-export async function headedSectionIds(userId: string): Promise<string[]> {
-  const rows = await prisma.orgNode.findMany({ where: { type: 'SECTION', heads: { some: { userId } } }, select: { id: true } });
-  return rows.map((r) => r.id);
+/** Which kinds of node make their own weekly plan: sections, and on VCSC-2 units too. */
+export function hasOwnWeeklyPlan(type: string): boolean {
+  return type === 'SECTION' || (type === 'UNIT' && currentSite() === 'vcsc2');
 }
 
-/** May this user change the whole plan (items, send, delete)? The PC side for PC plans; the section's head for a section's plan. */
+/** Sections (and on VCSC-2 units) this user heads: the ones they can make their own weekly plans for. */
+export async function plannedNodeIds(userId: string): Promise<string[]> {
+  const rows = await prisma.orgNode.findMany({ where: { heads: { some: { userId } } }, select: { id: true, type: true } });
+  return rows.filter((r) => hasOwnWeeklyPlan(r.type)).map((r) => r.id);
+}
+
+/**
+ * Where the items of a unit's own plan go: always to the unit itself, filed
+ * under its section so that section's head and the PC see them. A unit straight
+ * under a division has no section. Null when the plan isn't a unit's.
+ */
+export async function unitPlanPlace(ownerNodeId: string | null): Promise<{ sectionId: string | null; cellId: string } | null> {
+  if (!ownerNodeId) return null;
+  const owner = await prisma.orgNode.findUnique({ where: { id: ownerNodeId }, select: { type: true } });
+  if (owner?.type !== 'UNIT') return null;
+  const above = await prisma.orgNode.findFirst({ where: { id: { in: await getAncestorIds(ownerNodeId) }, type: 'SECTION' }, select: { id: true } });
+  return { sectionId: above?.id ?? null, cellId: ownerNodeId };
+}
+
+/** May this user change the whole plan (items, send, delete)? The PC side for PC plans; the section's or unit's head for its own plan. */
 export async function canEditPlan(user: SessionUser, plan: { ownerNodeId: string | null }): Promise<boolean> {
-  if (plan.ownerNodeId) return (await headedSectionIds(user.id)).includes(plan.ownerNodeId);
+  if (plan.ownerNodeId) return (await plannedNodeIds(user.id)).includes(plan.ownerNodeId);
   return canManageWeeklyPlans(user);
 }
 

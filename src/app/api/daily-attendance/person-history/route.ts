@@ -4,7 +4,8 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { STATUS_LABEL, type AttendanceKind, type DailyStatus } from '@/lib/dailyAttendance';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
-import { computePersonLeaveBalance } from '@/lib/leavePolicy';
+import { computePersonLeaveBalance, computeWorkerLeaveBalance } from '@/lib/leavePolicy';
+import { hasWorkerLeave } from '@/lib/leave';
 
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -83,13 +84,11 @@ export async function GET(req: Request) {
   // Leave balance under the leave policy. Pay (and so the encashment amount)
   // only for Admin / Director.
   const { dailyRate, ...shownPerson } = person;
-  const leaveBalance = computePersonLeaveBalance(
-    person.joiningDate,
-    leaves,
-    isAdminOrDirector ? dailyRate : null,
-    new Date(),
-    attLeaves.map((a) => a.date.toISOString().slice(0, 10))
-  );
+  const leaveDates = attLeaves.map((a) => a.date.toISOString().slice(0, 10));
+  const worker = kind === 'WORKER' ? await prisma.worker.findUnique({ where: { id }, select: { category: true, designation: true } }) : null;
+  const leaveBalance = hasWorkerLeave(worker)
+    ? computeWorkerLeaveBalance(person.joiningDate, leaves, new Date(), leaveDates)
+    : computePersonLeaveBalance(person.joiningDate, leaves, isAdminOrDirector ? dailyRate : null, new Date(), leaveDates);
 
   return NextResponse.json({
     person: shownPerson,

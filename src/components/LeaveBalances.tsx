@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Download } from 'lucide-react';
-import { LEAVE_POLICY, LEAVE_TYPE_LABELS, normalizePolicyType, type PersonLeaveBalance } from '@/lib/leavePolicy';
+import { LEAVE_POLICY, leaveTypeLabel, normalizePolicyType, WORKER_LEAVE, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { toLocalISODate } from '@/lib/format';
 
 export type BalancePerson = { key: string; kind: string; id: string; name: string; eid: string | null; detail: string; department: string };
@@ -50,8 +50,8 @@ export function PhaseBadge({ bal }: { bal?: PersonLeaveBalance }) {
   );
 }
 
-/** Company leave policy, as a popup. */
-export function LeavePolicyModal({ onClose }: { onClose: () => void }) {
+/** Company leave policy, as a popup. `workerTypes`: the site where MSW, OJT, foreign workers and assistants have their own types. */
+export function LeavePolicyModal({ workerTypes = false, onClose }: { workerTypes?: boolean; onClose: () => void }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 85, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 14 }}>
       <div className="card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 680, width: '100%', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: 20 }}>
@@ -62,6 +62,7 @@ export function LeavePolicyModal({ onClose }: { onClose: () => void }) {
           </div>
           <button type="button" className="btn btn-secondary" onClick={onClose}>Close</button>
         </div>
+        {workerTypes && <b style={{ fontSize: 13.5 }}>Management, technicians and drivers</b>}
         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '10px 12px', fontSize: 12.5, color: '#92400e' }}>
           <b>First 6 months:</b> every new employee completes <b>3 months observation</b> and <b>3 months probation</b>. Paid leave is not given in this time;
           only Leave Without Pay, unless it is an emergency approved by GM/HRAD. After that, Casual Leave is used before Earned Leave or Leave Without Pay.
@@ -77,6 +78,20 @@ export function LeavePolicyModal({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
+        {workerTypes && (
+          <>
+            <b style={{ fontSize: 13.5 }}>MSW, OJT, foreign workers and assistants</b>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+              {WORKER_LEAVE.map((p) => (
+                <div key={p.type} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', background: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <b style={{ fontSize: 13 }}>{p.label}</b>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#b45309', background: '#fffbeb', padding: '2px 7px', borderRadius: 999, whiteSpace: 'nowrap' }}>{p.entitlementLabel}</span>
+                </div>
+              ))}
+            </div>
+            <div className="meta">The first 6 months rule above does not apply to them.</div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -174,7 +189,7 @@ export function LeaveProfileModal({
             {pending.map((lv) => (
               <div key={lv.id} style={{ background: '#fff', border: '1px solid #fee2e2', borderRadius: 8, padding: '8px 10px', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <div>
-                  <b>{LEAVE_TYPE_LABELS[lv.leaveType] || lv.leaveType}</b> · {fmtDate(lv.fromDate)} → {fmtDate(lv.toDate)} (<b>{lv.totalDays}d</b>)
+                  <b>{leaveTypeLabel(lv.leaveType, bal?.workerLeave)}</b> · {fmtDate(lv.fromDate)} → {fmtDate(lv.toDate)} (<b>{lv.totalDays}d</b>)
                   <div className="meta">{lv.reason}</div>
                 </div>
                 <button type="button" className="btn btn-primary" style={{ fontSize: 11.5, padding: '5px 10px' }} onClick={() => onOpenLeave(lv)}>
@@ -187,7 +202,7 @@ export function LeaveProfileModal({
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
           {(bal?.rows || []).map((r) => {
-            const typeLeaves = personLeaves.filter((lv) => normalizePolicyType(lv.leaveType) === r.type);
+            const typeLeaves = personLeaves.filter((lv) => (bal?.workerLeave ? lv.leaveType : normalizePolicyType(lv.leaveType)) === r.type);
             const open = expanded === r.type;
             return (
               <div key={r.type} style={{ border: `1px solid ${open ? '#1b3a24' : '#e5e7eb'}`, borderRadius: 10, padding: '10px 12px', background: '#fff', display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -257,7 +272,7 @@ export function LeaveProfileModal({
                   style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: '8px 10px', fontSize: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, background: '#fff', textAlign: 'left', cursor: 'pointer' }}
                 >
                   <div>
-                    <b>{LEAVE_TYPE_LABELS[lv.leaveType] || lv.leaveType}</b>
+                    <b>{leaveTypeLabel(lv.leaveType, bal?.workerLeave)}</b>
                     {lv.serialNo && <span className="meta"> · {lv.serialNo}</span>} · {fmtDate(lv.fromDate)} → {fmtDate(lv.toDate)} ({lv.approvedDays ?? lv.totalDays}d)
                     {lv.emergencyOverride && <EmergencyTag />}
                     <div className="meta">{lv.reason}</div>
@@ -311,6 +326,8 @@ export default function LeaveBalances({
     if (q && !`${p.name} ${p.eid ?? ''} ${p.detail} ${p.department}`.toLowerCase().includes(q)) return false;
     return true;
   });
+  const usedOf = (bal: PersonLeaveBalance | undefined, type: string) => bal?.rows.find((r) => r.type === type)?.used ?? 0;
+  const anyWorkerLeave = rows.some((p) => balances[p.key]?.workerLeave);
   const showPay = rows.some((p) => balances[p.key]?.dailyRate != null);
 
   async function exportExcel() {
@@ -318,12 +335,14 @@ export default function LeaveBalances({
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Leave Balances');
     const head = ['Sl. No', 'Name', 'EID', 'Designation', 'Department', 'Joining Date', 'Service Stage', 'Earned Leave so far', 'Earned Leave used', 'Earned Leave left', 'Casual Leave left', 'Leave Without Pay used'];
+    if (anyWorkerLeave) head.push('Day Leave used', 'Long Leave used');
     if (showPay) head.push('Encashment value (Nu.)');
     ws.addRow(head).font = { bold: true };
     rows.forEach((p, i) => {
       const bal = balances[p.key];
       const el = bal?.rows.find((r) => r.type === 'EARNED_LEAVE');
-      const row: (string | number)[] = [i + 1, p.name, p.eid ?? '', p.detail, p.department, bal?.joiningDate || 'Not set', bal?.phaseLabel || 'Unknown', el?.accrued ?? 0, el?.used ?? 0, bal?.earnedLeaveRemaining ?? 0, bal?.casualRemaining ?? 0, bal?.totalLwpUsed ?? 0];
+      const row: (string | number)[] = [i + 1, p.name, p.eid ?? '', p.detail, p.department, bal?.joiningDate || 'Not set', bal?.phaseLabel || 'Unknown', ...(bal?.workerLeave ? ['', '', '', ''] : [el?.accrued ?? 0, el?.used ?? 0, bal?.earnedLeaveRemaining ?? 0, bal?.casualRemaining ?? 0]), bal?.totalLwpUsed ?? 0];
+      if (anyWorkerLeave) row.push(...(bal?.workerLeave ? [usedOf(bal, 'DAY_LEAVE'), usedOf(bal, 'LONG_LEAVE')] : ['', '']));
       if (showPay) row.push(bal?.dailyRate != null ? bal.encashmentAmount : '');
       ws.addRow(row);
     });
@@ -402,8 +421,16 @@ export default function LeaveBalances({
                       <PhaseBadge bal={bal} />
                     </td>
                     <td>{waiting > 0 ? <b style={{ color: '#b91c1c' }}>{waiting}</b> : <span className="meta">—</span>}</td>
-                    <td><b>{el?.remaining ?? 0}d</b> <span className="meta">of {el?.accrued ?? 0}d</span></td>
-                    <td><b>{cl?.remaining ?? 0}d</b> <span className="meta">of {cl?.accrued ?? 0}d</span></td>
+                    {bal?.workerLeave ? (
+                      <td colSpan={2}>
+                        Day Leave <b>{usedOf(bal, 'DAY_LEAVE')}d</b> used · Long Leave <b>{usedOf(bal, 'LONG_LEAVE')}d</b> used
+                      </td>
+                    ) : (
+                      <>
+                        <td><b>{el?.remaining ?? 0}d</b> <span className="meta">of {el?.accrued ?? 0}d</span></td>
+                        <td><b>{cl?.remaining ?? 0}d</b> <span className="meta">of {cl?.accrued ?? 0}d</span></td>
+                      </>
+                    )}
                     <td>{bal?.totalLwpUsed ?? 0}d</td>
                   </tr>
                 );

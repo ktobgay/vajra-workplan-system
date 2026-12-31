@@ -2,17 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import QRCode from 'qrcode';
 import { ArrowLeft, CheckCircle2, Eye, FileText, MessageCircle, Plus, Printer, Trash2, UserCheck, XCircle } from 'lucide-react';
 import LeaveBalances, { EmergencyTag, LeavePolicyModal, LeaveProfileModal, type BalancePerson } from '@/components/LeaveBalances';
-import { LEAVE_POLICY, LEAVE_TYPE_LABELS, type PersonLeaveBalance } from '@/lib/leavePolicy';
+import { LEAVE_POLICY, leaveTypeLabel, WORKER_LEAVE, workerLeaveUsed, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { buildLeaveWhatsAppUrl } from '@/lib/leaveWhatsApp';
 import OfficeLeaveForm from '@/components/OfficeLeaveForm';
 
 type LeaveType = string;
 type Department = { id: string; name: string; depth: number };
-
-const LEAVE_LABELS: Record<LeaveType, string> = LEAVE_TYPE_LABELS;
 
 const fmtDate = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '—');
 const calcDays = (from: string, to: string) => {
@@ -24,6 +23,8 @@ const calcDays = (from: string, to: string) => {
 };
 
 export default function LeaveManagementPage() {
+  const { data: session } = useSession();
+  const workerTypes = (session?.user as any)?.site === 'vcsc2'; // MSW, OJT, foreign workers and assistants have their own types there
   const [data, setData] = useState<{
     leaves: any[];
     departments: Department[];
@@ -125,6 +126,9 @@ export default function LeaveManagementPage() {
     }
   }
 
+  const balanceOf = (lv: any) => data?.balances[`${lv.subjectKind}:${lv.userId ?? lv.workerId ?? lv.driverVehicleId}`];
+  const typeName = (lv: any) => leaveTypeLabel(lv.leaveType, balanceOf(lv)?.workerLeave);
+
   function printLeaveForm(lv: any) {
     const w = window.open('', '_blank', 'width=900,height=950');
     if (!w) {
@@ -210,7 +214,7 @@ export default function LeaveManagementPage() {
       <td style="width:28%;" class="lbl">Type of leave applied:</td>
       <td>
         <div style="display:flex;gap:36px;flex-wrap:wrap;">
-          ${LEAVE_POLICY.map((p) => `<span>${cb(lv.leaveType === p.type || (p.type === 'CASUAL_LEAVE' && lv.leaveType === 'DAY_LEAVE') || (p.type === 'EARNED_LEAVE' && lv.leaveType === 'LONG_LEAVE'))} ${esc(p.label)}</span>`).join('')}
+          ${(balanceOf(lv)?.workerLeave && WORKER_LEAVE.some((t) => t.type === lv.leaveType) ? WORKER_LEAVE : LEAVE_POLICY).map((p) => `<span>${cb(lv.leaveType === p.type || (p.type === 'CASUAL_LEAVE' && lv.leaveType === 'DAY_LEAVE') || (p.type === 'EARNED_LEAVE' && lv.leaveType === 'LONG_LEAVE'))} ${esc(p.label)}</span>`).join('')}
         </div>
         ${lv.emergencyOverride ? `<div style="margin-top:6px;"><b>Emergency:</b> ${esc(lv.overrideReason || '')}</div>` : ''}
       </td>
@@ -500,8 +504,8 @@ export default function LeaveManagementPage() {
             {LEAVE_POLICY.map((p) => (
               <option key={p.type} value={p.type}>{p.label}</option>
             ))}
-            <option value="DAY_LEAVE">Day leave (old)</option>
-            <option value="LONG_LEAVE">Long leave (old)</option>
+            <option value="DAY_LEAVE">{workerTypes ? 'Day Leave' : 'Day leave (old)'}</option>
+            <option value="LONG_LEAVE">{workerTypes ? 'Long Leave' : 'Long leave (old)'}</option>
           </select>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             From <input type="date" value={filterFrom} onChange={(e) => setFilterFrom(e.target.value)} style={{ width: 'auto' }} />
@@ -571,7 +575,7 @@ export default function LeaveManagementPage() {
                     </td>
                     <td>
                       <div>
-                        <b>{LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}</b>
+                        <b>{typeName(lv)}</b>
                         {lv.emergencyOverride && <EmergencyTag />}
                       </div>
                       {lv.serialNo && <div style={{ fontSize: 11, fontFamily: 'monospace', color: '#1b3a24', fontWeight: 700 }}>{lv.serialNo}</div>}
@@ -698,7 +702,7 @@ export default function LeaveManagementPage() {
               <div><b>Department:</b> {detailLeave.department || '—'}</div>
               <div><b>Designation:</b> {detailLeave.applicantDetail || '—'}</div>
               <div><b>Contact:</b> {detailLeave.applicantContact || '—'}</div>
-              <div><b>Leave Type:</b> {LEAVE_LABELS[detailLeave.leaveType as LeaveType] || detailLeave.leaveType}</div>
+              <div><b>Leave Type:</b> {typeName(detailLeave)}</div>
               <div><b>Serial No:</b> {detailLeave.serialNo || '—'}</div>
               <div><b>Applied By:</b> {detailLeave.submittedBy?.name || detailLeave.applicantName} ({fmtDate(detailLeave.createdAt)})</div>
               <div><b>Requested Dates:</b> {fmtDate(detailLeave.fromDate)} → {fmtDate(detailLeave.toDate)} (<b>{detailLeave.totalDays}d</b>)</div>
@@ -763,11 +767,11 @@ export default function LeaveManagementPage() {
               )}
               {(() => {
                 const lv = reviewItem.leave;
-                const bal = data.balances[`${lv.subjectKind}:${lv.userId ?? lv.workerId ?? lv.driverVehicleId}`];
+                const bal = balanceOf(lv);
                 if (!bal) return null;
                 return (
                   <div style={{ marginTop: 4 }}>
-                    <b>{bal.phaseLabel}</b> · Casual left {bal.casualRemaining}d · Earned left {bal.earnedLeaveRemaining}d
+                    <b>{bal.phaseLabel}</b> · {bal.workerLeave ? `Used this year: ${workerLeaveUsed(bal)}` : `Casual left ${bal.casualRemaining}d · Earned left ${bal.earnedLeaveRemaining}d`}
                   </div>
                 );
               })()}
@@ -828,7 +832,7 @@ export default function LeaveManagementPage() {
           }}
         />
       )}
-      {showPolicy && <LeavePolicyModal onClose={() => setShowPolicy(false)} />}
+      {showPolicy && <LeavePolicyModal workerTypes={workerTypes} onClose={() => setShowPolicy(false)} />}
       {profile && (
         <LeaveProfileModal
           key={profile.key}

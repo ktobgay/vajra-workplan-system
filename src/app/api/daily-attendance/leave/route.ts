@@ -3,9 +3,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { attendanceRoster, parseAttendanceDate, type AttendanceKind } from '@/lib/dailyAttendance';
-import { computePersonLeaveBalance, type PersonLeaveBalance } from '@/lib/leavePolicy';
+import { computePersonLeaveBalance, computeWorkerLeaveBalance, type PersonLeaveBalance } from '@/lib/leavePolicy';
 import { saveDailyAttendance } from '@/lib/dailyAttendanceSave';
-import { createLeave, eachDay, inclusiveDays, leaveBalanceFor, LeaveError, leavePerson, leaveSupervisors } from '@/lib/leave';
+import { createLeave, eachDay, hasWorkerLeave, inclusiveDays, leaveBalanceFor, LeaveError, leavePerson, leaveSupervisors } from '@/lib/leave';
 import { loadUnits, type UnitSubject } from '@/lib/personUnit';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
 
@@ -117,12 +117,13 @@ async function leaveBalances(
   const shown = roster.filter((p) => me.canViewAll || wanted.has(key(p.kind, p.id)));
 
   const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
-  const [apps, att] = await Promise.all([
+  const [apps, att, workers] = await Promise.all([
     prisma.leaveApplication.findMany({
       where: { fromDate: { gte: yearStart } },
       select: { subjectKind: true, userId: true, workerId: true, driverVehicleId: true, leaveType: true, totalDays: true, approvedDays: true, finalStatus: true, supervisorStatus: true, fromDate: true, toDate: true, approvedFromDate: true, approvedToDate: true },
     }),
     prisma.dailyAttendance.findMany({ where: { date: { gte: yearStart }, status: 'LEAVE' }, select: { date: true, userId: true, workerId: true, driverVehicleId: true } }),
+    prisma.worker.findMany({ select: { id: true, category: true, designation: true } }),
   ]);
   const appsBy = new Map<string, typeof apps>();
   for (const a of apps) appsBy.set(subjectOf(a), [...(appsBy.get(subjectOf(a)) ?? []), a]);
@@ -132,10 +133,13 @@ async function leaveBalances(
     attBy.set(k, [...(attBy.get(k) ?? []), a.date.toISOString().slice(0, 10)]);
   }
 
+  const onWorkerLeave = new Set(workers.filter(hasWorkerLeave).map((w) => key('WORKER', w.id)));
   const balances: Record<string, PersonLeaveBalance> = {};
   for (const p of shown) {
     const k = key(p.kind, p.id);
-    balances[k] = computePersonLeaveBalance(p.joiningDate, appsBy.get(k) ?? [], me.isAdminOrDirector ? p.dailyRate : null, new Date(), attBy.get(k) ?? []);
+    balances[k] = onWorkerLeave.has(k)
+      ? computeWorkerLeaveBalance(p.joiningDate, appsBy.get(k) ?? [], new Date(), attBy.get(k) ?? [])
+      : computePersonLeaveBalance(p.joiningDate, appsBy.get(k) ?? [], me.isAdminOrDirector ? p.dailyRate : null, new Date(), attBy.get(k) ?? []);
   }
   return {
     people: shown.map((p) => ({ key: key(p.kind, p.id), kind: p.kind, id: p.id, name: p.name, eid: p.eid, detail: p.detail, department: p.department || p.section })),

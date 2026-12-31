@@ -5,10 +5,11 @@ import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { Bell, Camera, CameraOff, CheckCircle2, Clock, Printer, QrCode, RefreshCw, XCircle } from 'lucide-react';
 import { toLocalISODate } from '@/lib/format';
-import { LEAVE_POLICY, LEAVE_TYPE_LABELS } from '@/lib/leavePolicy';
+import { LEAVE_POLICY, leaveTypeLabel, WORKER_LEAVE } from '@/lib/leavePolicy';
 
 type LeaveType = string;
 type Policy = {
+  workerLeave: boolean; // MSW, OJT, foreign workers and assistants: Day / Long / Without Pay only
   phase: 'OBSERVATION' | 'PROBATION' | 'CONFIRMED' | 'UNKNOWN';
   phaseLabel: string;
   probationEndDate: string | null;
@@ -24,8 +25,6 @@ type PersonInfo = {
   eid: string | null;
 };
 type SupOpt = { id: string; name: string; designation: string; departments: string[] };
-
-const LEAVE_LABELS: Record<LeaveType, string> = LEAVE_TYPE_LABELS;
 
 // The scanned ID-card code, remembered on this phone.
 const STORAGE_KEY = 'vajra_self_leave_card';
@@ -44,7 +43,7 @@ export default function SelfApplyLeavePage() {
   const [cardCode, setCardCode] = useState('');
   const [supervisors, setSupervisors] = useState<SupOpt[]>([]);
   const [policy, setPolicy] = useState<Policy | null>(null);
-  const [emergency, setEmergency] = useState(false);
+  const [askedEmergency, setEmergency] = useState(false);
   const [emergencyReason, setEmergencyReason] = useState('');
   const [leaves, setLeaves] = useState<any[]>([]);
   const [loadingPerson, setLoadingPerson] = useState(false);
@@ -57,7 +56,7 @@ export default function SelfApplyLeavePage() {
   const rafRef = useRef<number | null>(null);
 
   // Form fields
-  const [leaveType, setLeaveType] = useState<LeaveType>('CASUAL_LEAVE');
+  const [pickedType, setLeaveType] = useState<LeaveType>('');
   const [fromDate, setFromDate] = useState(toLocalISODate(new Date()));
   const [toDate, setToDate] = useState(toLocalISODate(new Date()));
   const [contact, setContact] = useState('');
@@ -249,6 +248,11 @@ export default function SelfApplyLeavePage() {
     try { localStorage.removeItem(STORAGE_KEY); } catch {}
   }
 
+  // The person on the card decides which types there are; another person's pick doesn't carry over.
+  const leaveTypes: { type: string; label: string; entitlementLabel: string; condition: string }[] = policy?.workerLeave ? WORKER_LEAVE : LEAVE_POLICY;
+  const leaveType = leaveTypes.some((t) => t.type === pickedType) ? pickedType : policy?.workerLeave ? 'DAY_LEAVE' : 'CASUAL_LEAVE';
+  const emergency = askedEmergency && !policy?.workerLeave;
+
   async function submitLeave(e: React.FormEvent) {
     e.preventDefault();
     if (!person) return;
@@ -419,7 +423,7 @@ export default function SelfApplyLeavePage() {
             <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
               Type of Leave
               <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)} style={{ padding: 9, borderRadius: 8, border: '1px solid #d1d5db' }}>
-                {LEAVE_POLICY.map((p) => {
+                {leaveTypes.map((p) => {
                   const row = policy?.rows.find((r) => r.type === p.type);
                   return (
                     <option key={p.type} value={p.type}>
@@ -428,10 +432,10 @@ export default function SelfApplyLeavePage() {
                   );
                 })}
               </select>
-              <span style={{ fontWeight: 400, color: '#6b7280' }}>{LEAVE_POLICY.find((p) => p.type === leaveType)?.condition}</span>
+              <span style={{ fontWeight: 400, color: '#6b7280' }}>{leaveTypes.find((p) => p.type === leaveType)?.condition}</span>
             </label>
 
-            {policy && policy.phase !== 'UNKNOWN' && (
+            {policy && !policy.workerLeave && policy.phase !== 'UNKNOWN' && (
               <div style={{ padding: 10, borderRadius: 8, fontSize: 12, background: policy.phase === 'CONFIRMED' ? '#f0fdf4' : '#fffbeb', color: policy.phase === 'CONFIRMED' ? '#166534' : '#92400e' }}>
                 <b>{policy.phaseLabel}</b>
                 {policy.phase === 'CONFIRMED'
@@ -480,12 +484,14 @@ export default function SelfApplyLeavePage() {
               </label>
             )}
 
-            <label style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} style={{ marginTop: 2 }} />
-              <span>
-                <b>Emergency</b> — ask GM/HRAD to allow this leave even though the leave policy doesn&apos;t (first 6 months, or Casual Leave not used yet).
-              </span>
-            </label>
+            {!policy?.workerLeave && (
+              <label style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>
+                  <b>Emergency</b> — ask GM/HRAD to allow this leave even though the leave policy doesn&apos;t (first 6 months, or Casual Leave not used yet).
+                </span>
+              </label>
+            )}
             {emergency && (
               <label style={{ fontSize: 12, fontWeight: 600, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 What is the emergency?
@@ -554,7 +560,7 @@ export default function SelfApplyLeavePage() {
                 <div key={lv.id} style={{ background: '#fff', padding: 14, borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <b>
-                      {LEAVE_LABELS[lv.leaveType as LeaveType] || lv.leaveType}
+                      {leaveTypeLabel(lv.leaveType, policy?.workerLeave)}
                       {lv.serialNo && <span style={{ fontWeight: 400, color: '#6b7280', fontSize: 11.5 }}> · {lv.serialNo}</span>}
                     </b>
                     {lv.finalStatus === 'APPROVED' && (

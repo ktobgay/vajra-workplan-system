@@ -790,7 +790,7 @@ model WeeklyPlan {
   weekEnd         DateTime
   title           String?
   status          WorkPlanStatus @default(DRAFT) // PUBLISHED = sent to the sections
-  // null = the Project Coordinator's plan; else the section whose head made it.
+  // null = the Project Coordinator's plan; else the section (or unit, VCSC-2) whose head made it.
   ownerNodeId     String?
   createdByUserId String?
   createdAt       DateTime       @default(now())

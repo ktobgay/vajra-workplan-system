@@ -3,14 +3,14 @@
 import { prisma } from '@/lib/prisma';
 import { accessMapFor, can, isAdminOrDirectorRole } from '@/lib/access';
 import { blockedBy } from '@/lib/features';
-import { canManageWeeklyPlans } from '@/lib/weeklyPlan';
+import { canManageWeeklyPlans, hasOwnWeeklyPlan } from '@/lib/weeklyPlan';
 import { canOpenWorkPlan, isStoreProcurementHeadStrict } from '@/lib/org';
 import { ownerNodesByDesignation } from '@/lib/workerOwnership';
 import { allocateRequisitionFulfilment } from '@/lib/requisitionFulfilment';
 import { DRIVER_OWNER_UNIT_NAME } from '@/lib/driverVehicle';
 import { isOnLongLeave } from '@/lib/longLeave';
 import { leaveBalanceFor } from '@/lib/leave';
-import { LEAVE_TYPE_LABELS } from '@/lib/leavePolicy';
+import { leaveTypeLabel, workerLeaveUsed } from '@/lib/leavePolicy';
 import { mrCategoryTitle, musterRollAccess } from '@/lib/musterRoll';
 import { getPmsActor, loadAssessmentList, loadSubjects } from '@/lib/pmsServer';
 import { getDefaultAssessmentPeriod, getDefaultDueDateForPeriod, isPeriodOpenForAssessor } from '@/lib/pms';
@@ -79,7 +79,7 @@ export async function siteOperations(me: Me, today: Date): Promise<{ data: SiteO
   const week: SiteOperations['week'] = { label: planner ? 'Weekly plan, all sections' : 'Weekly plan, your work', counts: {} };
   async function weekly() {
     if (shut('/weekly-plans')) return;
-    const mySections = headed.filter((x) => x.type === 'SECTION').map((x) => x.id);
+    const mySections = headed.filter((x) => hasOwnWeeklyPlan(x.type)).map((x) => x.id);
     const [all, drafts, nextPlan] = await Promise.all([
       prisma.weeklyPlanItem.findMany({
         where: { weeklyPlan: { status: 'PUBLISHED' } },
@@ -112,11 +112,12 @@ export async function siteOperations(me: Me, today: Date): Promise<{ data: SiteO
     const where = (i: Item) => (i.cellId ? nameOf(i.cellId) : i.sectionId ? nameOf(i.sectionId) : 'No section yet');
     const page = (i: Item) => `/weekly-plans?date=${iso(i.weeklyPlan.weekStart)}`;
     // The PC / PE side leaves an item to its unit's own head (and can remind them). A section head may answer for the section's units.
-    const mustAnswer = (i: Item) => (plansWeeks ? isMine(i.cellId ?? i.sectionId) : isMine(i.sectionId, i.cellId));
+    // A unit's own plan is only that unit's to answer for.
+    const mustAnswer = (i: Item) => (plansWeeks || (i.cellId && i.cellId === i.weeklyPlan.ownerNodeId) ? isMine(i.cellId ?? i.sectionId) : isMine(i.sectionId, i.cellId));
     const statusRow = (i: Item, meta: string): SubTask => ({
       id: i.id, title: i.description, meta, act: 'status', itemPath: `/api/weekly-plans/${i.weeklyPlan.id}/items/${i.id}`, status: i.statusSetAt ? i.status : '',
     });
-    const noStatusKey = (i: Item) => `nostatus:${i.weeklyPlan.id}:${i.sectionId}`;
+    const noStatusKey = (i: Item) => `nostatus:${i.weeklyPlan.id}:${i.sectionId ?? i.cellId}`;
     const open = items.filter((i) => !DONE.includes(i.status));
 
     // Past the end date. A status sent since then holds for 3 days before it is asked for again.
@@ -161,13 +162,13 @@ export async function siteOperations(me: Me, today: Date): Promise<{ data: SiteO
     }
     if (plansWeeks) {
       const silent = new Map<string, Item[]>();
-      for (const i of started) if (i.sectionId && !mustAnswer(i)) silent.set(noStatusKey(i), [...(silent.get(noStatusKey(i)) ?? []), i]);
+      for (const i of started) if ((i.sectionId ?? i.cellId) && !mustAnswer(i)) silent.set(noStatusKey(i), [...(silent.get(noStatusKey(i)) ?? []), i]);
       if (silent.size > 0) {
         const count = [...silent.values()].reduce((t, l) => t + l.length, 0);
         tasks.push({
           id: 'weekly-silent', kind: 'Weekly', when: 'WEEK', title: `${n(count, 'item has', 'items have')} no status from the section`,
-          meta: uniq([...silent.values()].map((l) => nameOf(l[0].sectionId))).join(', '), button: 'See sections',
-          subs: [...silent].map(([key, l]) => ({ id: key, title: nameOf(l[0].sectionId), meta: `${n(l.length, 'item')} from ${l[0].weeklyPlan.ownerNodeId ? (l[0].weeklyPlan.ownerNodeId === l[0].sectionId ? 'their own plan' : nameOf(l[0].weeklyPlan.ownerNodeId)) : 'the main plan'}, week of ${short(l[0].weeklyPlan.weekStart)}`, ...remind(key, l.map((i) => i.cellId ?? i.sectionId)) })),
+          meta: uniq([...silent.values()].map((l) => nameOf(l[0].sectionId ?? l[0].cellId))).join(', '), button: 'See sections',
+          subs: [...silent].map(([key, l]) => ({ id: key, title: nameOf(l[0].sectionId ?? l[0].cellId), meta: `${n(l.length, 'item')} from ${l[0].weeklyPlan.ownerNodeId ? (l[0].weeklyPlan.ownerNodeId === (l[0].sectionId ?? l[0].cellId) ? 'their own plan' : nameOf(l[0].weeklyPlan.ownerNodeId)) : 'the main plan'}, week of ${short(l[0].weeklyPlan.weekStart)}`, ...remind(key, l.map((i) => i.cellId ?? i.sectionId)) })),
         });
       }
     }
@@ -411,15 +412,17 @@ export async function siteOperations(me: Me, today: Date): Promise<{ data: SiteO
         waiting.push({ title: `Your leave, ${range}`, meta: l.supervisorStatus === 'PENDING' ? `With ${l.supervisorName || 'your supervisor'}` : 'With the GM / HRAD for final approval', href: '/daily-attendance/leave' });
         continue;
       }
-      const type = LEAVE_TYPE_LABELS[l.leaveType] ?? l.leaveType;
-      const details: [string, string][] = [['Dates', range], ['Days', String(l.totalDays)], ['Type', type], ['Reason', l.reason || 'Not given']];
+      const details: [string, string][] = [['Dates', range], ['Days', String(l.totalDays)], ['Type', leaveTypeLabel(l.leaveType)], ['Reason', l.reason || 'Not given']];
       const id = l.userId ?? l.workerId ?? l.driverVehicleId;
       if (id && tasks.filter((t) => t.kind === 'Leave').length < 15) {
         const kind = l.subjectKind as 'USER' | 'WORKER' | 'DRIVER';
         const select = { joiningDate: true };
         const p = kind === 'USER' ? await prisma.user.findUnique({ where: { id }, select }) : kind === 'WORKER' ? await prisma.worker.findUnique({ where: { id }, select }) : await prisma.driverVehicle.findUnique({ where: { id }, select });
         const b = await leaveBalanceFor(kind, id, p?.joiningDate ? iso(p.joiningDate) : null, null, today);
-        details.push(['Balance left', p?.joiningDate ? `Casual ${b.casualRemaining}, Earned ${b.earnedLeaveRemaining}` : 'No joining date on file']);
+        if (b.workerLeave) {
+          details[2][1] = leaveTypeLabel(l.leaveType, true);
+          details.push(['Used this year', workerLeaveUsed(b)]);
+        } else details.push(['Balance left', p?.joiningDate ? `Casual ${b.casualRemaining}, Earned ${b.earnedLeaveRemaining}` : 'No joining date on file']);
       }
       if (toDecide) details.push(['Supervisor', `${l.supervisorName || 'Supervisor'}: ${l.supervisorStatus === 'NOT_RECOMMENDED' ? 'not recommended' : l.supervisorStatus === 'PARTIALLY_RECOMMENDED' ? 'recommended in part' : 'recommended'}${l.supervisorNote ? ` (${l.supervisorNote})` : ''}`]);
       tasks.push({

@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
       supervisors,
       // Their own balance under the leave policy (days only, no pay).
       policy: {
+        workerLeave: balance.workerLeave,
         phase: balance.phase,
         phaseLabel: balance.phaseLabel,
         probationEndDate: balance.probationEndDate,

@@ -87,6 +87,21 @@ export const LEAVE_POLICY: LeavePolicyDef[] = [
   },
 ];
 
+/**
+ * MSW, OJT, foreign workers and assistants (VCSC-2) have these three instead of
+ * LEAVE_POLICY: no limit on days, and no first-6-months or Casual-first rule.
+ */
+export type WorkerLeaveType = 'DAY_LEAVE' | 'LONG_LEAVE' | 'LEAVE_WITHOUT_PAY';
+export const WORKER_LEAVE: { type: WorkerLeaveType; label: string; entitlementLabel: string; condition: string }[] = [
+  { type: 'DAY_LEAVE', label: 'Day Leave', entitlementLabel: 'No limit', condition: 'No limit on days' },
+  { type: 'LONG_LEAVE', label: 'Long Leave', entitlementLabel: 'No limit', condition: 'No limit on days' },
+  { type: 'LEAVE_WITHOUT_PAY', label: 'Leave Without Pay', entitlementLabel: 'No limit', condition: 'No limit on days' },
+];
+
+/** A leave type's name; `workerLeave` = the person is on the WORKER_LEAVE types. */
+export const leaveTypeLabel = (type: string, workerLeave = false): string =>
+  (workerLeave && WORKER_LEAVE.find((t) => t.type === type)?.label) || LEAVE_TYPE_LABELS[type] || type;
+
 export const LEAVE_TYPE_LABELS: Record<string, string> = {
   EARNED_LEAVE: 'Earned Leave',
   CASUAL_LEAVE: 'Casual Leave',
@@ -166,7 +181,7 @@ export function getServiceStatus(joiningDateIso: string | null | undefined, refD
 }
 
 export type LeaveBalanceRow = {
-  type: PolicyLeaveType;
+  type: AnyLeaveType;
   label: string;
   entitlementLabel: string;
   annualCap: number | null;
@@ -179,6 +194,8 @@ export type LeaveBalanceRow = {
 };
 
 export type PersonLeaveBalance = {
+  /** On the WORKER_LEAVE types: days used only, nothing is "left". */
+  workerLeave: boolean;
   joiningDate: string | null;
   phase: ServicePhase;
   phaseLabel: string;
@@ -195,19 +212,93 @@ export type PersonLeaveBalance = {
   encashmentAmount: number;
 };
 
+type BalanceApplication = {
+  leaveType: string;
+  totalDays: number;
+  approvedDays: number | null;
+  finalStatus: string;
+  supervisorStatus: string;
+  fromDate: string | Date;
+  toDate?: string | Date | null;
+  approvedFromDate?: string | Date | null;
+  approvedToDate?: string | Date | null;
+};
+
+/** Every day of an approved leave, as YYYY-MM-DD. */
+function approvedDatesOf(app: BalanceApplication): string[] {
+  const out: string[] = [];
+  const sRaw = app.approvedFromDate || app.fromDate;
+  const eRaw = app.approvedToDate || app.toDate || sRaw;
+  const cur = new Date(sRaw instanceof Date ? sRaw.getTime() : `${String(sRaw).slice(0, 10)}T00:00:00Z`);
+  const end = new Date(eRaw instanceof Date ? eRaw.getTime() : `${String(eRaw).slice(0, 10)}T00:00:00Z`);
+  while (!Number.isNaN(cur.getTime()) && cur.getTime() <= end.getTime()) {
+    out.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return out;
+}
+
+/**
+ * Days of leave this year for someone on the WORKER_LEAVE types. A leave day
+ * marked only in Daily Attendance counts as Day Leave. Leave taken earlier under
+ * one of the other types keeps its own row, so nothing taken disappears.
+ */
+export function computeWorkerLeaveBalance(joiningDateIso: string | null | undefined, applications: BalanceApplication[], refDate = new Date(), attendanceLeaveDates: string[] = []): PersonLeaveBalance {
+  const svc = getServiceStatus(joiningDateIso, refDate);
+  const year = refDate.getUTCFullYear();
+  const used: Record<string, number> = {};
+  const pending: Record<string, number> = {};
+  const covered = new Set<string>();
+  for (const app of applications) {
+    if (new Date(app.fromDate).getUTCFullYear() !== year) continue;
+    const days = app.approvedDays ?? app.totalDays;
+    if (app.finalStatus === 'APPROVED') {
+      used[app.leaveType] = (used[app.leaveType] ?? 0) + days;
+      approvedDatesOf(app).forEach((d) => covered.add(d));
+    } else if (app.finalStatus === 'PENDING' && app.supervisorStatus !== 'NOT_RECOMMENDED') {
+      pending[app.leaveType] = (pending[app.leaveType] ?? 0) + days;
+    }
+  }
+  for (const d of attendanceLeaveDates) {
+    if (!d || Number(d.slice(0, 4)) !== year || covered.has(d)) continue;
+    covered.add(d);
+    used.DAY_LEAVE = (used.DAY_LEAVE ?? 0) + 1;
+  }
+  const earlier = LEAVE_POLICY.filter((p) => !WORKER_LEAVE.some((t) => t.type === p.type) && (used[p.type] || pending[p.type]));
+  const rows: LeaveBalanceRow[] = [...WORKER_LEAVE, ...earlier.map((p) => ({ type: p.type, label: p.label, entitlementLabel: '', condition: 'Applied for before the leave types changed' }))].map((t) => ({
+    ...t,
+    annualCap: null,
+    accrued: null,
+    used: used[t.type] ?? 0,
+    pending: pending[t.type] ?? 0,
+    remaining: null,
+    paid: false,
+  }));
+  return {
+    workerLeave: true,
+    joiningDate: joiningDateIso ? joiningDateIso.slice(0, 10) : null,
+    phase: svc.phase,
+    phaseLabel: svc.phaseLabel,
+    monthsServed: svc.monthsServed,
+    observationEndDate: svc.observationEndDate,
+    probationEndDate: svc.probationEndDate,
+    eligibleForPaidLeave: false,
+    rows,
+    totalPaidUsed: 0,
+    totalLwpUsed: used.LEAVE_WITHOUT_PAY ?? 0,
+    dailyRate: null,
+    earnedLeaveRemaining: 0,
+    casualRemaining: 0,
+    encashmentAmount: 0,
+  };
+}
+
+/** "Day Leave 3d, Long Leave 0d, …": what someone on the WORKER_LEAVE types has used this year. */
+export const workerLeaveUsed = (bal: Pick<PersonLeaveBalance, 'rows'>): string => bal.rows.map((r) => `${r.label} ${r.used}d`).join(' · ');
+
 export function computePersonLeaveBalance(
   joiningDateIso: string | null | undefined,
-  applications: Array<{
-    leaveType: string;
-    totalDays: number;
-    approvedDays: number | null;
-    finalStatus: string;
-    supervisorStatus: string;
-    fromDate: string | Date;
-    toDate?: string | Date | null;
-    approvedFromDate?: string | Date | null;
-    approvedToDate?: string | Date | null;
-  }>,
+  applications: BalanceApplication[],
   dailyRate: number | null = null,
   refDate = new Date(),
   attendanceLeaveDates: string[] = []
@@ -243,14 +334,7 @@ export function computePersonLeaveBalance(
     const pType = normalizePolicyType(app.leaveType);
     if (app.finalStatus === 'APPROVED') {
       usedMap[pType] += app.approvedDays ?? app.totalDays;
-      const sRaw = app.approvedFromDate || app.fromDate;
-      const eRaw = app.approvedToDate || app.toDate || sRaw;
-      const cur = new Date(sRaw instanceof Date ? sRaw.getTime() : `${String(sRaw).slice(0, 10)}T00:00:00Z`);
-      const end = new Date(eRaw instanceof Date ? eRaw.getTime() : `${String(eRaw).slice(0, 10)}T00:00:00Z`);
-      while (!Number.isNaN(cur.getTime()) && cur.getTime() <= end.getTime()) {
-        approvedDateSet.add(cur.toISOString().slice(0, 10));
-        cur.setUTCDate(cur.getUTCDate() + 1);
-      }
+      approvedDatesOf(app).forEach((d) => approvedDateSet.add(d));
     } else if (app.finalStatus === 'PENDING' && app.supervisorStatus !== 'NOT_RECOMMENDED') {
       pendingMap[pType] += app.approvedDays ?? app.totalDays;
     }
@@ -311,6 +395,7 @@ export function computePersonLeaveBalance(
       : 0;
 
   return {
+    workerLeave: false,
     joiningDate: joiningDateIso ? joiningDateIso.slice(0, 10) : null,
     phase: svc.phase,
     phaseLabel: svc.phaseLabel,

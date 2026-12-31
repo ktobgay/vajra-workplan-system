@@ -8,6 +8,7 @@ import { useSession } from 'next-auth/react';
 import { useAccess } from '@/lib/useAccess';
 import { attendanceQrUrl } from '@/lib/attendanceQr';
 import { toLocalISODate } from '@/lib/format';
+import { workerLeaveUsed } from '@/lib/leavePolicy';
 import { DateField, MonthField } from '@/components/DateField';
 
 type Status = 'PRESENT' | 'LEAVE' | 'LATE_PRESENT' | 'HALF_DAY' | 'ON_TOUR' | 'ABSENT';
@@ -1130,8 +1131,15 @@ export default function DailyAttendancePage() {
                   {personHistory.leaveBalance && (
                     <div className="meta" style={{ fontSize: 12.5 }}>
                       <b>{personHistory.leaveBalance.phaseLabel}</b>
-                      {personHistory.leaveBalance.joiningDate ? ` · joined ${personHistory.leaveBalance.joiningDate}` : ''} · Casual Leave left{' '}
-                      <b>{personHistory.leaveBalance.casualRemaining}d</b> · Earned Leave left <b>{personHistory.leaveBalance.earnedLeaveRemaining}d</b>
+                      {personHistory.leaveBalance.joiningDate ? ` · joined ${personHistory.leaveBalance.joiningDate}` : ''}
+                      {personHistory.leaveBalance.workerLeave ? (
+                        <> · Used this year: {workerLeaveUsed(personHistory.leaveBalance)}</>
+                      ) : (
+                        <>
+                          {' '}
+                          · Casual Leave left <b>{personHistory.leaveBalance.casualRemaining}d</b> · Earned Leave left <b>{personHistory.leaveBalance.earnedLeaveRemaining}d</b>
+                        </>
+                      )}
                     </div>
                   )}
 

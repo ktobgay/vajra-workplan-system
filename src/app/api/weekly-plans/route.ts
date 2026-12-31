@@ -2,19 +2,22 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canManageWeeklyPlans, headedSectionIds, outsidePlan, parseDay, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canManageWeeklyPlans, outsidePlan, parseDay, plannedNodeIds, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
 }
 
-function countBySection(items: { sectionId: string | null; status: string }[]) {
+/** Per section, and per unit an item was given to. */
+function countBySection(items: { sectionId: string | null; cellId: string | null; status: string }[]) {
   const out: Record<string, { items: number; completed: number }> = {};
   for (const i of items) {
-    if (!i.sectionId) continue;
-    const c = (out[i.sectionId] ??= { items: 0, completed: 0 });
-    c.items++;
-    if (i.status === 'COMPLETED') c.completed++;
+    for (const id of [i.sectionId, i.cellId]) {
+      if (!id) continue;
+      const c = (out[id] ??= { items: 0, completed: 0 });
+      c.items++;
+      if (i.status === 'COMPLETED') c.completed++;
+    }
   }
   return out;
 }
@@ -27,7 +30,8 @@ function countByStatus(items: { status: string }[]) {
 
 // Managers (Project Coordinator side) see every plan, the sections' plans
 // too. A section head sees their own section's plans (drafts too) and the
-// sent plans that give work to their sections.
+// sent plans that give work to their sections. On VCSC-2 a unit head has the
+// same for their unit.
 // ?status=COMPLETED (or ALL) gives the work items behind that dashboard number instead.
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
@@ -35,14 +39,15 @@ export async function GET(req: Request) {
   const user = sessionUser(session);
   const manage = await canManageWeeklyPlans(user);
   const myNodeIds = await weeklyHeadNodeIds(user.id);
-  const mySections = await headedSectionIds(user.id);
+  const mySections = await plannedNodeIds(user.id); // units too on VCSC-2
 
   const plans = await prisma.weeklyPlan.findMany({
     where: manage ? {} : { OR: [{ status: 'PUBLISHED' }, { ownerNodeId: { in: mySections } }] },
     orderBy: { weekStart: 'desc' },
     include: { items: { select: { id: true, status: true, sectionId: true, cellId: true, code: true, description: true } } },
   });
-  const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true } });
+  const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true, parentId: true } });
+  const typeOf = (id: string | null) => nodes.find((n) => n.id === id)?.type ?? null;
   const nameOf = (id: string | null) => (id ? nodes.find((n) => n.id === id)?.name ?? 'A section' : null);
 
   // Dashboard: every item for the PC side; a head's own plans and the work given to them.
@@ -54,7 +59,8 @@ export async function GET(req: Request) {
   const rows = plans
     .map(({ items, ...p }) => {
       const mine = items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
-      mine.forEach((i) => givenIn.add(i.sectionId));
+      // Work for a unit with its own card shows there, not under its section again.
+      mine.forEach((i) => !(i.cellId && mySections.includes(i.cellId)) && givenIn.add(i.sectionId));
       const own = !!p.ownerNodeId && mySections.includes(p.ownerNodeId);
       const relevant = manage || own ? items : mine;
       const keyOf = (i: { code: string; description: string }) => JSON.stringify([p.ownerNodeId, i.code, i.description]);
@@ -63,6 +69,7 @@ export async function GET(req: Request) {
       return {
         ...p,
         ownerName: nameOf(p.ownerNodeId),
+        ownerType: typeOf(p.ownerNodeId),
         canEdit: own || (!p.ownerNodeId && manage),
         itemCount: items.length,
         // What the plan gives each section, for the section boxes and cards.
@@ -87,11 +94,18 @@ export async function GET(req: Request) {
     return NextResponse.json({ items });
   }
 
+  // A unit straight under a division is in no section, so the PC side gets it as a box of its own once it plans.
+  const inSection = (id: string | null): boolean => {
+    const n = nodes.find((x) => x.id === id);
+    return !!n && (n.type === 'SECTION' || inSection(n.parentId));
+  };
+  const looseUnits = new Set(plans.map((p) => p.ownerNodeId).filter((id) => typeOf(id) === 'UNIT' && !inSection(id) && !mySections.includes(id!)));
+
   return NextResponse.json({
     canManage: manage,
     mySections: nodes.filter((n) => mySections.includes(n.id)),
     // PC side: every section. A head: the sections they head, and any where they have work this way (unit heads).
-    sections: nodes.filter((n) => (manage ? n.type === 'SECTION' : mySections.includes(n.id) || givenIn.has(n.id))),
+    sections: nodes.filter((n) => (manage ? n.type === 'SECTION' || looseUnits.has(n.id) : mySections.includes(n.id) || givenIn.has(n.id))),
     totals: countByStatus(counted),
     plans: rows,
   });
@@ -103,10 +117,10 @@ export async function POST(req: Request) {
   const user = sessionUser(session);
   const body = await req.json().catch(() => ({}));
 
-  // ownerNodeId = a section the user heads (a section's own plan); none = the PC's plan.
+  // ownerNodeId = a section or unit the user heads (its own plan); none = the PC's plan.
   const ownerNodeId: string | null = typeof body.ownerNodeId === 'string' && body.ownerNodeId ? body.ownerNodeId : null;
   if (ownerNodeId) {
-    if (!(await headedSectionIds(user.id)).includes(ownerNodeId)) return NextResponse.json({ error: 'You can only plan for a section you head.' }, { status: 403 });
+    if (!(await plannedNodeIds(user.id)).includes(ownerNodeId)) return NextResponse.json({ error: 'You can only plan for your own section or unit.' }, { status: 403 });
   } else if (!(await canManageWeeklyPlans(user))) {
     return NextResponse.json({ error: 'Only the Project Coordinator side or a section head can make a weekly plan.' }, { status: 403 });
   }

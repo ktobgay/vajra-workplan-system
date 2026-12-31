@@ -40,6 +40,8 @@ export const FEATURES: Feature[] = [
   { key: 'reservations', kind: 'page', group: 'Daily work', label: 'Worker Reservations', normally: 'Everyone (heads reserve for their own units).', paths: ['/reservations'], apiPaths: ['/api/reservations'] },
   { key: 'materialRequests', kind: 'page', group: 'Daily work', label: 'Material Requests', normally: 'Everyone (heads ask for their own units).', paths: ['/material-requests'], apiPaths: ['/api/material-requests'] },
 
+  { key: 'workDone', kind: 'page', group: 'Daily work', label: 'Work Done (BOQ and measurements)', normally: 'Admin, Director, the project heads and every unit or section head.', allowGives: 'Can see every project’s BOQ, abstract, rate analysis and measurements.', paths: ['/work-done'], apiPaths: ['/api/work-done'], site: 'vcsc2' },
+
   // ---- Operations ----
   { key: 'store', kind: 'page', group: 'Operations', label: 'Store & Procurement', normally: 'Director and the Store & Procurement head.', paths: ['/tool-checkouts'], apiPaths: ['/api/tool-checkouts', '/api/store', '/api/org/can-access-tool-checkouts'] },
   { key: 'safetyStore', kind: 'page', group: 'Operations', label: 'Safety Store (PPE)', normally: 'Admin, Director and the Construction & Safety Supervision head.', allowGives: 'Can add items, receive and issue PPE, and see what each person was issued.', paths: ['/safety-store'], apiPaths: ['/api/safety-store'], site: 'vcsc2' },
@@ -69,6 +71,7 @@ export const FEATURES: Feature[] = [
   { key: 'masterDrivers', kind: 'action', group: 'Master Data', label: 'Add and edit drivers and vehicles', normally: 'Admin, Director and the Mechanical head.' },
   { key: 'masterTools', kind: 'action', group: 'Master Data', label: 'Add and edit store tools and equipment', normally: 'The Store & Procurement head only.' },
   { key: 'masterProjects', kind: 'action', group: 'Master Data', label: 'Add and edit projects and topics', normally: 'Admin and the Project Coordinator, Project Engineer and HR & Admin heads.' },
+  { key: 'boqManage', kind: 'action', group: 'Master Data', label: 'Add and edit the BOQ and Rate Analysis', normally: 'Admin, Director and the Project Coordinator, Project Engineer and HR & Admin heads.', allowGives: 'Can also check anyone’s measurements.', site: 'vcsc2' },
   { key: 'employeeSync', kind: 'action', group: 'Master Data', label: 'Employee Sheet sync (VCSC-2)', normally: 'Admin and Director.' },
   { key: 'personalDetails', kind: 'action', group: 'Master Data', label: 'See phone numbers and blood groups', normally: 'Admin and Director.' },
   { key: 'orgEdit', kind: 'action', group: 'Org chart', label: 'Change unit heads and SOD groups', normally: 'Admin and Director.' },

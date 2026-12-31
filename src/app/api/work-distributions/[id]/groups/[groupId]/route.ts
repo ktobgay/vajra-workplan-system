@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { hasWorkDone } from '@/lib/workDone';
 import { canUserFillNode, getGroupOrgNodeId } from '@/lib/org';
 import { addGroupDriver, removeGroupDriver } from '@/lib/groupDriver';
 
@@ -97,6 +98,9 @@ export async function DELETE(req: Request, { params }: { params: { id: string; g
     return NextResponse.json({ error: 'You are not the head responsible for this unit/section.' }, { status: 403 });
   }
 
+  if (await hasWorkDone({ groupId: params.groupId })) {
+    return NextResponse.json({ error: 'Work done is measured here. Delete those measurements first.' }, { status: 409 });
+  }
   await prisma.workDistributionGroup.delete({ where: { id: params.groupId } });
   return NextResponse.json({ ok: true });
 }

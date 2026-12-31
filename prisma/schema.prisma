@@ -387,6 +387,8 @@ model SectionEntryItem {
   weeklyItemId String?
   weeklyItem   WeeklyPlanItem? @relation(fields: [weeklyItemId], references: [id], onDelete: SetNull)
 
+  workDone WorkDoneEntry[]
+
   @@map("section_entry_items")
 }
 
@@ -413,6 +415,7 @@ model Project {
 
   topics      Topic[]
   weeklyItems WeeklyPlanItem[]
+  boqItems    BoqItem[]
 
   @@map("projects")
 }
@@ -977,6 +980,7 @@ model WorkDistributionGroup {
   workers    WorkDistributionWorker[]
   tools      WorkDistributionGroupTool[]
   driverDays WorkDistributionDriverDay[]
+  workDone   WorkDoneEntry[]
 
   @@map("work_distribution_groups")
 }
@@ -1574,4 +1578,101 @@ model SafetyMovement {
   @@index([personKind, personId])
   @@index([date])
   @@map("safety_movements")
+}
+
+// ---------------------------------------------------------------------------
+// WORK DONE (VCSC-2) — Bill of Quantities, Rate Analysis and the measurements
+// entered at day-end. Quantities, abstract and actual cost are worked out on
+// read (src/lib/workDoneTypes.ts), never stored.
+// ---------------------------------------------------------------------------
+model BoqItem {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  order       Int      @default(0)
+  heading     String   @default("") // part of the BOQ, e.g. "Concrete works"
+  itemNo      String   @default("")
+  description String
+  unit        String // m³ | m² | m | kg | tonne | nos | anything typed
+  quantity    Float // BOQ quantity
+  rate        Float? // agreed BOQ rate; blank = the Rate Analysis rate is used
+  // Rate Analysis: the lines below are for this many units; each percentage
+  // is added on the running total (Bhutan Schedule of Rates).
+  raFor       Float    @default(1)
+  toolsPct    Float    @default(5)
+  waterPct    Float    @default(1)
+  profitPct   Float    @default(10)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  raLines BoqRateLine[]
+  entries WorkDoneEntry[]
+
+  @@index([projectId])
+  @@map("boq_items")
+}
+
+model BoqRateLine {
+  id          String  @id @default(cuid())
+  boqItemId   String
+  boqItem     BoqItem @relation(fields: [boqItemId], references: [id], onDelete: Cascade)
+  order       Int     @default(0)
+  kind        String // LABOUR | MATERIAL | MACHINERY
+  description String
+  unit        String  @default("")
+  quantity    Float // for raFor units of the item
+  rate        Float
+
+  @@index([boqItemId])
+  @@map("boq_rate_lines")
+}
+
+// One work item's measurement of one BOQ item on one day (the group's day).
+model WorkDoneEntry {
+  id        String                @id @default(cuid())
+  groupId   String
+  group     WorkDistributionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  boqItemId String
+  boqItem   BoqItem               @relation(fields: [boqItemId], references: [id], onDelete: Restrict)
+
+  // The work it was for: a work item of the day's plan, or a requisition's
+  // work (no relation, like the roster's own choice). The text is kept so the
+  // record still reads if the plan item is removed.
+  entryItemId       String?
+  entryItem         SectionEntryItem? @relation(fields: [entryItemId], references: [id], onDelete: SetNull)
+  workRequisitionId String?
+  workText          String
+
+  machineryCost Float? // typed in: vehicles are recorded by site, not work item
+  remarks       String?
+
+  createdById String
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  checkedBy   String?
+  checkedAt   DateTime?
+
+  lines WorkDoneLine[]
+
+  @@index([groupId])
+  @@index([boqItemId])
+  @@map("work_done_entries")
+}
+
+model WorkDoneLine {
+  id          String        @id @default(cuid())
+  entryId     String
+  entry       WorkDoneEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  order       Int           @default(0)
+  description String
+  deduct      Boolean       @default(false)
+  nos         Float?
+  length      Float?
+  breadth     Float?
+  height      Float?
+  factor      Float? // kg per m for steel, or any multiplier
+
+  @@index([entryId])
+  @@map("work_done_lines")
 }

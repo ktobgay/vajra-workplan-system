@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef, us
 import { Download } from 'lucide-react';
 import { DateField, MonthField } from '@/components/DateField';
 import EmployeeSheetSync from '@/components/EmployeeSheetSync';
+import BoqSetup from '@/components/workdone/BoqSetup';
 import SafetyItemsTab from '@/components/safety/SafetyItemsTab';
 import { SAFETY_STORE_SITE } from '@/lib/safetyStoreTypes';
 import { SHEET_SITE } from '@/lib/employeeSheet';
@@ -83,6 +84,7 @@ const TABS = [
   { key: 'tools', label: 'Store & Procurement', adminOnly: false },
   { key: 'safety', label: 'Safety Store', adminOnly: false },
   { key: 'projects', label: 'Projects & Topics', adminOnly: false },
+  { key: 'boq', label: 'BOQ & Rates', adminOnly: false },
   { key: 'sod', label: 'SOD Rotation', adminOnly: true },
   { key: 'sheet', label: 'Employee Sheet', adminOnly: true },
 ] as const;
@@ -206,6 +208,19 @@ export default function MasterDataPage() {
       .catch(() => {});
   }, [onSafetySite]);
 
+  // BOQ & Rates (VCSC-2): Admin, Director and the project heads.
+  const [canBoq, setCanBoq] = useState(false);
+  useEffect(() => {
+    if (!onSafetySite) return;
+    fetch('/api/work-done?access=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        setCanBoq(!!d?.manage);
+        if (d?.manage && new URLSearchParams(window.location.search).get('tab') === 'boq') setTab('boq');
+      })
+      .catch(() => {});
+  }, [onSafetySite]);
+
   const canAddAnything = has('masterWorkers', isAdminOrDirector);
   const canManageDrivers = has('masterDrivers', isAdminOrDirector || isMechanicalHead);
 
@@ -219,7 +234,7 @@ export default function MasterDataPage() {
   // And the Construction & Safety Supervision head, who gets Safety Store.
   const isSafetyOnly = safety.allowed && safety.isHead && !canManageProjTopics && access?.masterData !== true;
   const isLimitedHead = (canManageStoreProcurement || isMechanicalHead || isSafetyOnly) && !isAdminOrDirector;
-  const limitedTabs: TabKey[] = [...(canManageStoreProcurement ? (['tools'] as const) : []), ...(isMechanicalHead ? (['drivers'] as const) : []), ...(safety.allowed ? (['safety'] as const) : [])];
+  const limitedTabs: TabKey[] = [...(canManageStoreProcurement ? (['tools'] as const) : []), ...(isMechanicalHead ? (['drivers'] as const) : []), ...(safety.allowed ? (['safety'] as const) : []), ...(canBoq ? (['boq'] as const) : [])];
 
   useEffect(() => {
     if (isLimitedHead) setTab(limitedTabs[0]);
@@ -263,6 +278,7 @@ export default function MasterDataPage() {
           if (t.key === 'projects') return has('masterProjects', canManageProjTopics);
           if (t.key === 'tools') return canManageStoreProcurement;
           if (t.key === 'safety') return safety.allowed;
+          if (t.key === 'boq') return canBoq;
           if (t.key === 'sheet') return (session?.user as any)?.site === SHEET_SITE && has('employeeSync', isAdminOrDirector);
           if (t.key === 'sod') return has('orgEdit', isAdminOrDirector);
           return !t.adminOnly || isAdminOrDirector;
@@ -291,6 +307,7 @@ export default function MasterDataPage() {
       {tab === 'drivers' && <DriverTab rows={drivers} canAdd={canManageDrivers} api={api} reload={loadAll} />}
       {tab === 'tools' && <ToolTab rows={tools} storeUnits={storeUnits} canAdd={canManageStoreProcurement} api={api} />}
       {tab === 'safety' && safety.allowed && <SafetyItemsTab />}
+      {tab === 'boq' && canBoq && <BoqSetup />}
       {tab === 'projects' && <ProjectsTopicsTab projects={projects} canAdd={has('masterProjects', canManageProjTopics)} api={api} />}
       {tab === 'sod' && isAdminOrDirector && <SodTab />}
       {tab === 'sheet' && isAdminOrDirector && <EmployeeSheetSync />}

@@ -8,6 +8,7 @@ import { APP_NAME, siteBranding, siteLogoTone } from '@/lib/sites';
 import { blockedBy, decide, type AccessMap } from '@/lib/features';
 import { SITE_OPERATIONS_SITE } from '@/lib/siteOperationsTypes';
 import { SAFETY_STORE_SITE } from '@/lib/safetyStoreTypes';
+import { WORK_DONE_SITE } from '@/lib/workDoneTypes';
 import { toLocalISODate } from '@/lib/format';
 import {
   CalendarCheck,
@@ -39,6 +40,7 @@ import {
   Banknote,
   ListChecks,
   HardHat,
+  Ruler,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -59,6 +61,9 @@ const DAILY_NAV: NavItem[] = [
 
 // VCSC-2 only: everything waiting for a head, in one list.
 const SITE_OPERATIONS_NAV: NavItem = { href: '/site-operations', label: 'Site Operations', icon: ListChecks };
+
+// VCSC-2 only: measurements, abstract and BOQ.
+const WORK_DONE_NAV: NavItem = { href: '/work-done', label: 'Work Done', icon: Ruler };
 
 const ADMIN_NAV: NavItem[] = [
   { href: '/master-data', label: 'Master Data', icon: Database },
@@ -83,6 +88,7 @@ const ACCESS_NAV: NavItem = { href: '/access', label: 'Access Control', icon: Sh
 const ALL_NAV: NavItem[] = [
   SITE_OPERATIONS_NAV,
   ...DAILY_NAV,
+  WORK_DONE_NAV,
   { href: '/tool-checkouts', label: 'Store & Procurement', icon: Warehouse },
   { href: '/safety-store', label: 'Safety Store', icon: HardHat },
   { href: '/vehicle-engagement', label: 'Vehicle Engagement', icon: Truck },
@@ -266,6 +272,27 @@ function useNavAccess() {
     };
   }, [signedIn, sessionSite]);
 
+  // Work Done (VCSC-2): null = not for this person or site. The badge is what waits for their check.
+  const [toCheck, setToCheck] = useState<number | null>(null);
+  useEffect(() => {
+    if (!signedIn || sessionSite !== WORK_DONE_SITE) {
+      setToCheck(null);
+      return;
+    }
+    const loadToCheck = () =>
+      fetch('/api/work-done?access=1')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setToCheck(d?.allowed ? d.toCheck : null))
+        .catch(() => {});
+    loadToCheck();
+    const t = setInterval(loadToCheck, 10 * 60 * 1000);
+    window.addEventListener('work-done-changed', loadToCheck);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('work-done-changed', loadToCheck);
+    };
+  }, [signedIn, sessionSite]);
+
   const operations: NavItem[] = [];
   if (decide(access, 'dashboard', isAdminOrDirector || isHead)) {
     operations.push({ href: '/dashboard', label: 'Dashboard', icon: Gauge });
@@ -285,6 +312,10 @@ function useNavAccess() {
     operations.push({ href: '/master-data', label: 'Master Data', icon: Database });
 
   const daily = DAILY_NAV.filter((item) => !blockedBy(item.href, access));
+  if (toCheck !== null) {
+    const after = daily.findIndex((i) => i.href === '/work-distributions') + 1;
+    daily.splice(after || daily.length, 0, { ...WORK_DONE_NAV, badge: toCheck || undefined, badgeTitle: toCheck ? `${toCheck} measurement(s) to check` : undefined });
+  }
   if (siteOps !== null)
     daily.unshift({ ...SITE_OPERATIONS_NAV, badge: siteOps || undefined, badgeTitle: siteOps ? `${siteOps} waiting for you` : undefined });
   // Admin keeps these unless Blocked; anyone else only if Allowed. Master Data

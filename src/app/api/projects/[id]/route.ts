@@ -52,6 +52,9 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   const row = await prisma.project.findUnique({ where: { id: params.id } });
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+  if (await prisma.boqItem.count({ where: { projectId: params.id } })) {
+    return NextResponse.json({ error: 'This project has a BOQ. Delete its BOQ items first, or deactivate the project.' }, { status: 409 });
+  }
   await prisma.project.delete({ where: { id: params.id } });
   return NextResponse.json({ ok: true });
 }

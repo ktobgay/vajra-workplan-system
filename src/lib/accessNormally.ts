@@ -10,6 +10,7 @@ import {
   isStoreProcurementHeadStrictNormally,
 } from '@/lib/org';
 import { canUseSafetyStoreNormally } from '@/lib/safetyStore';
+import { canManageBoqNormally, canSeeWorkDoneNormally } from '@/lib/workDone';
 import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
 
 /**
@@ -19,7 +20,7 @@ import { headOf, MR_PREPARER_NODE, MR_VERIFIER_NODE } from '@/lib/musterRoll';
 export async function normalAccess(user: { id: string; systemRole: string }): Promise<Record<FeatureKey, boolean>> {
   const admin = user.systemRole === 'ADMIN';
   const adminOrDirector = admin || user.systemRole === 'DIRECTOR';
-  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier, planner, safety] = await Promise.all([
+  const [store, mech, realMech, tools, drivers, projects, headsAny, preparer, verifier, planner, safety, workDone, boq] = await Promise.all([
     isStoreProcurementHeadStrictNormally(user),
     isMechanicalHeadStrictNormally(user),
     isRealMechanicalHead(user),
@@ -31,6 +32,8 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     headOf(MR_VERIFIER_NODE),
     canOpenWorkPlanNormally(user),
     canUseSafetyStoreNormally(user),
+    canSeeWorkDoneNormally(user),
+    canManageBoqNormally(user),
   ]);
   return {
     workPlan: true,
@@ -42,6 +45,7 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     manpowerRequisitions: true,
     reservations: true,
     materialRequests: true,
+    workDone,
     store,
     safetyStore: safety,
     vehicleEngagement: mech,
@@ -64,6 +68,7 @@ export async function normalAccess(user: { id: string; systemRole: string }): Pr
     masterDrivers: drivers,
     masterTools: tools,
     masterProjects: projects,
+    boqManage: boq,
     employeeSync: adminOrDirector,
     personalDetails: adminOrDirector,
     orgEdit: adminOrDirector,

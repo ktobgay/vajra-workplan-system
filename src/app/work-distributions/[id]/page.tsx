@@ -16,6 +16,7 @@ import OtCells, { type OtParts } from '@/components/OtCells';
 import SendWorkerButton from '@/components/SendWorkerButton';
 import { buildSiteOptions, siteKeyOf, type Scope } from '@/components/SiteScopeBar';
 import UnitSiteBar, { type UnitOption } from '@/components/UnitSiteBar';
+import { WorkDoneProvider, WorkDoneSection } from '@/components/workdone/WorkDoneDay';
 import VehicleStatusCard from '@/components/VehicleStatusCard';
 import { groupsVisibleToHead } from '@/lib/workDistributionVisibility';
 import { groupWorkOptions, workerWorkKey, type RequisitionLike, type WorkOption } from '@/lib/workOptions';
@@ -406,6 +407,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
 
   return (
     <DistDateContext.Provider value={dist.distributionDate.slice(0, 10)}>
+    <WorkDoneProvider distId={dist.id} refreshKey={dist}>
     <div>
       <div className="top-actions">
         <div>
@@ -583,6 +585,7 @@ export default function WorkDistributionDetailPage({ params }: { params: { id: s
       )}
 
     </div>
+    </WorkDoneProvider>
     </DistDateContext.Provider>
   );
 }
@@ -1178,6 +1181,7 @@ function GroupCard({
         )}
       </div>
       )}
+      {dayEnd && !group.dispatchedOnly && <WorkDoneSection groupId={group.id} editable={!locked && canEdit} />}
     </div>
   );
 }

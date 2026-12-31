@@ -4452,3 +4452,79 @@ table.wk-table td input:not(.wk-num-input) {
   .so-more { padding: 0 14px 14px; }
   .so-sub .btn, .so-sub select { min-height: 44px; }
 }
+
+/* ---------- Work Done: measurement, abstract, BOQ, rate analysis (VCSC-2) ---------- */
+.wd-bad { color: var(--danger); }
+.wd-good { color: var(--color-primary-green); }
+.wd-warn { margin: 10px 0; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--gold-50); font-size: 13px; }
+.wd-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.wd-bar { display: flex; gap: 14px 18px; align-items: flex-end; flex-wrap: wrap; }
+.wd-bar h3 { margin: 0; flex: 1 1 200px; }
+.wd-project { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); min-width: 0; }
+.wd-project select { max-width: 100%; }
+.wd-downloads { display: flex; gap: 10px 18px; flex-wrap: wrap; }
+.wd-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wd-link { display: inline-block; margin-top: 8px; color: var(--color-primary-green); font-size: 13px; font-weight: 600; }
+.wd-day { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.wd-day h5 { margin: 0 0 8px; font-size: 14.5px; }
+.wd-work { padding: 10px 0; }
+.wd-work + .wd-work { border-top: 1px dashed var(--border-strong); }
+.wd-work-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13.7px; }
+.wd-entry { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); }
+.wd-entry[open] { padding-bottom: 10px; }
+.wd-entry > :not(summary) { margin: 10px 12px 0; }
+.wd-entry summary { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(84px, 1fr)); gap: 8px 12px; padding: 10px 12px; cursor: pointer; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.form-grid ~ .wd-actions, .wd-form + .btn { margin-top: 14px; }
+.wd-bar + .table-scroll { margin-top: 14px; }
+/* The rate analysis stays as wide as what is on screen, however far the table scrolls. */
+.wd-boq-scroll { container-type: inline-size; }
+.wd-ra-row .wd-form { position: sticky; left: 12px; width: calc(100cqw - 24px); margin-top: 0; }
+.wd-entry summary small { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.wd-entry-name { font-weight: 600; overflow-wrap: anywhere; }
+.wd-form { display: grid; gap: 12px; margin-top: 10px; padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-subtle); min-width: 0; }
+.wd-form p, .wd-form .field { margin: 0; }
+.wd-form > .btn { justify-self: start; }
+.wd-line { display: grid; grid-template-columns: minmax(160px, 2fr) repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; align-items: end; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.wd-line > label, .wd-ra-line > label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); min-width: 0; }
+.wd-line input:not([type='checkbox']), .wd-ra-line input { width: 100%; min-width: 0; }
+.wd-line.is-deduct output { color: var(--danger); }
+.wd-line-end { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; }
+.wd-line-end output { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wd-sum { display: flex; gap: 6px 24px; flex-wrap: wrap; font-size: 14px; }
+table.plan-table.wd-compare td, .wd-measures td:not(:first-child), .wd-measures th:not(:first-child), table.plan-table.wd-compare th:not(:first-child), .wd-num td:not(:first-child), .wd-num th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.plan-table.wd-compare tbody th { background: none; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-main); }
+.wd-item { min-width: 200px; max-width: 360px; overflow-wrap: anywhere; }
+.wd-num tfoot td { font-weight: 700; background: var(--green-50); }
+table.plan-table tr.wd-heading td { background: var(--green-50); font-weight: 700; }
+.wd-progress { position: relative; display: block; height: 6px; margin: 7px 44px 3px 0; border-radius: 99px; background: #e4e9e1; }
+.wd-progress i { display: block; height: 100%; border-radius: 99px; background: var(--color-primary-green); }
+.wd-progress.is-over i { background: var(--danger); }
+.wd-progress em { position: absolute; right: -44px; top: -6px; font-size: 11.5px; font-style: normal; color: var(--text-muted); }
+.wd-record { display: grid; gap: 10px; padding: 16px 0; min-width: 0; }
+.wd-record + .wd-record { border-top: 1px solid var(--border); }
+.wd-record header { display: flex; justify-content: space-between; gap: 14px; }
+.wd-record header strong { overflow-wrap: anywhere; }
+.wd-record header > strong { flex-shrink: 0; white-space: nowrap; }
+.wd-record > .wd-actions .btn { margin-left: auto; }
+.wd-record summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--color-primary-green); }
+.wd-ra-line { display: grid; grid-template-columns: minmax(160px, 3fr) repeat(3, minmax(70px, 1fr)) 100px auto; gap: 8px; align-items: end; margin: 6px 0; }
+.wd-ra-line output { text-align: right; padding-bottom: 10px; font-variant-numeric: tabular-nums; }
+.wd-steps { margin: 0; display: grid; gap: 4px; max-width: 460px; font-size: 13.5px; }
+.wd-steps div { display: flex; justify-content: space-between; gap: 16px; }
+.wd-steps dd { margin: 0; font-variant-numeric: tabular-nums; }
+.wd-boq .wd-add { display: block; }
+.wd-add { justify-self: start; padding: 6px 0; border: 0; background: none; color: var(--color-primary-green); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (max-width: 640px) {
+  .wd-entry summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wd-entry-name { grid-column: 1 / -1; }
+  .wd-line { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wd-line .wd-desc { grid-column: 1 / -1; }
+  .wd-ra-line { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wd-ra-line > label:first-child { grid-column: 1 / -1; }
+  .wd-ra-line output { text-align: left; grid-column: 1 / 3; padding: 0; }
+  .wd-bar > * { flex: 1 1 100%; }
+  table.plan-table.wd-compare th, table.plan-table.wd-compare td, table.plan-table.wd-measures th, table.plan-table.wd-measures td { padding: 8px 4px; font-size: 11px; letter-spacing: 0; }
+  table.plan-table.wd-compare th, table.plan-table.wd-compare tbody th { text-transform: none; font-size: 11px; }
+  table.plan-table.wd-compare td { white-space: normal; }
+  .wd-form .btn, .wd-day .btn, .wd-record .btn { min-height: 44px; }
+}

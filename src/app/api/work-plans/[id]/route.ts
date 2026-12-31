@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { hasWorkDone } from '@/lib/workDone';
 import { getNodesUserCanFill } from '@/lib/org';
 import { currentAttendeeStatus } from '@/lib/attendance';
 import { can, isAdminOrDirectorRole } from '@/lib/access';
@@ -115,6 +116,9 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
   const role = (session?.user as any)?.role;
   if (!session || (!(await can(session?.user as any, 'workPlanManage', isAdminOrDirectorRole(role))))) {
     return NextResponse.json({ error: 'Only Admin or Director can delete a plan' }, { status: 403 });
+  }
+  if (await hasWorkDone({ group: { workDistribution: { workPlanId: params.id } } })) {
+    return NextResponse.json({ error: 'Work done is measured on this day. Delete those measurements first.' }, { status: 409 });
   }
   await prisma.workPlan.delete({ where: { id: params.id } });
   return NextResponse.json({ ok: true });

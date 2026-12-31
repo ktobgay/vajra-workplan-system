@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { day, sheetsToExcel, sheetsToPdf, slug, type Col, type Sheet } from '@/lib/companySheet';
 import { safetySession, safetyStoreData } from '@/lib/safetyStore';
 import { STOCK_LABEL } from '@/lib/storeStock';
-import { amountOf, itemRecord, PERSON_GROUP, personTotals, sizeLabel } from '@/lib/safetyStoreTypes';
+import { amountOf, itemRecord, matchItems, PERSON_GROUP, personTotals, sizeLabel } from '@/lib/safetyStoreTypes';
 
 const isDay = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '');
 
@@ -10,6 +10,7 @@ const isDay = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''
  * ?what=person&person=KIND:id  one person's PPE issue record
  * ?what=people[&kind=]         everyone with their total qty and amount
  * ?what=stock                  receive, issue and balance of every item
+ * ?what=items[&level=OUT|LOW][&q=]  the Master Data list, as filtered and searched there
  * ?what=item&item=id           one item's record with the running balance
  * &from= &to= (person, people), &format=xlsx|pdf
  */
@@ -61,6 +62,18 @@ function build(d: Awaited<ReturnType<typeof safetyStoreData>>, q: URLSearchParam
         cols: [sl, { h: 'Description', w: 30 }, { h: 'Size', w: 11 }, { h: 'Opening', w: 9, num: true }, { h: 'Received', w: 9, num: true }, { h: 'Issued', w: 9, num: true }, { h: 'Balance', w: 9, num: true }, { h: 'Min. level', w: 10, num: true }, { h: 'Status', w: 13 }, { h: 'Rate', w: 12, money: true }, { h: 'Amount', w: 14, money: true, total: true }, { h: 'Remarks', w: 24 }],
         rows: d.items.filter((i) => i.active).map((i, k) => [k + 1, i.description, i.size, i.openingQty, i.received, i.issued, i.balance, i.minStock, STOCK_LABEL[i.level], i.rate, amountOf(i.balance, i.rate), i.remarks]),
       };
+    case 'items': {
+      const level = q.get('level') ?? 'ALL';
+      const search = (q.get('q') ?? '').trim();
+      const rows = matchItems(d.items, level, search);
+      if (rows.length === 0) return null;
+      return {
+        title: 'SAFETY STORE: MASTER DATA', file: `Safety-Store-Master-Data${level === 'OUT' ? '_Out-of-stock' : level === 'LOW' ? '_Low-stock' : ''}`,
+        facts: [['As on', day(new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10))], ...(search ? [['Search', search] as [string, string]] : [])],
+        cols: [sl, { h: 'Description', w: 30 }, { h: 'Size', w: 11 }, { h: 'Opening qty', w: 10, num: true }, { h: 'Unit', w: 9 }, { h: 'In store', w: 9, num: true }, { h: 'Min. level', w: 10, num: true }, { h: 'Status', w: 13 }, { h: 'Rate', w: 12, money: true }, { h: 'Amount', w: 14, money: true, total: true }, { h: 'Remarks', w: 24 }],
+        rows: rows.map((i, k) => [k + 1, i.description, i.size, i.openingQty, i.unit, i.balance, i.minStock, i.active ? STOCK_LABEL[i.level] : 'Not in use', i.rate, amountOf(i.balance, i.rate), i.remarks]),
+      };
+    }
     case 'item': {
       const item = d.items.find((i) => i.id === q.get('item'));
       if (!item) return null;

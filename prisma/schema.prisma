@@ -1609,6 +1609,7 @@ model SafetyItem {
   description String
   size        String   @default("") // "M", "UK 8", "Free size"; empty = no size
   openingQty  Float    @default(0)
+  unit        String? // what the qty counts, e.g. "nos", "pairs"
   rate        Float    @default(0) // Nu. each; the latest rate received
   minStock    Float? // alert at or below this
   remarks     String?

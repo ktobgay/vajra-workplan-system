@@ -12,6 +12,7 @@ export type SafetyItemRow = {
   description: string;
   size: string;
   openingQty: number;
+  unit: string | null;
   received: number;
   issued: number;
   balance: number;
@@ -52,6 +53,17 @@ export const SIZE_GROUPS: { label: string; sizes: string[] }[] = [
   { label: 'Shoes and boots (EU)', sizes: ['EU 37', 'EU 38', 'EU 39', 'EU 40', 'EU 41', 'EU 42', 'EU 43', 'EU 44', 'EU 45', 'EU 46'] },
 ];
 export const ALL_SIZES = SIZE_GROUPS.flatMap((g) => g.sizes);
+
+/** Suggestions only: any unit can be typed. */
+export const UNITS = ['nos', 'pairs', 'sets', 'pcs', 'boxes', 'packets', 'rolls'];
+
+/** The items a Master Data list shows for its stock filter and search. */
+export function matchItems(items: SafetyItemRow[], level: string, search: string) {
+  const q = search.trim().toLowerCase();
+  return [...items.filter((i) => i.active), ...items.filter((i) => !i.active)].filter(
+    (i) => (level === 'ALL' || (i.active && i.level === level)) && (!q || `${i.description} ${i.size} ${i.remarks ?? ''}`.toLowerCase().includes(q))
+  );
+}
 
 export const sizeLabel = (s: string) => s || 'No size';
 export const amountOf = (quantity: number, rate: number) => Math.round(quantity * rate * 100) / 100;

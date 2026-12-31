@@ -79,7 +79,7 @@ export async function safetyItems(): Promise<SafetyItemRow[]> {
       const s = sumOf(i.id);
       const balance = r3(i.openingQty + s.received - s.issued);
       return {
-        id: i.id, description: i.description, size: i.size, openingQty: i.openingQty, ...s, balance, rate: i.rate, minStock: i.minStock, remarks: i.remarks, active: i.active,
+        id: i.id, description: i.description, size: i.size, openingQty: i.openingQty, unit: i.unit, ...s, balance, rate: i.rate, minStock: i.minStock, remarks: i.remarks, active: i.active,
         level: stockLevel({ quantity: balance, checkedOutCount: 0, minStock: i.minStock }),
       };
     })
@@ -147,7 +147,7 @@ export const addItem = (body: any) =>
     const description = text(body?.description);
     const size = text(body?.size);
     if (!description) throw new SafetyStop('Enter the description.');
-    const data = { openingQty: amount(body.openingQty, 'Qty'), rate: amount(body.rate, 'Rate'), minStock: optional(body.minStock, 'Min. level'), remarks: text(body.remarks) || null };
+    const data = { openingQty: amount(body.openingQty, 'Qty'), unit: text(body.unit).slice(0, 20) || null, rate: amount(body.rate, 'Rate'), minStock: optional(body.minStock, 'Min. level'), remarks: text(body.remarks) || null };
     await lockNames(tx);
     if (await clash(tx, description, size)) throw new SafetyStop(`${description}${size ? ` (${size})` : ''} is already in the Safety Store. Use Receive to add more of it.`, 409);
     return { item: await tx.safetyItem.create({ data: { description, size, ...data } }) };
@@ -169,6 +169,7 @@ export const editItem = (id: string, body: any) =>
     }
     if (body.rate !== undefined) data.rate = amount(body.rate, 'Rate');
     if (body.minStock !== undefined) data.minStock = optional(body.minStock, 'Min. level');
+    if (body.unit !== undefined) data.unit = text(body.unit).slice(0, 20) || null;
     if (body.remarks !== undefined) data.remarks = text(body.remarks) || null;
     if (body.active !== undefined) data.active = !!body.active;
     if (body.openingQty !== undefined) {
@@ -277,7 +278,7 @@ export async function bringOldItems() {
       const qty = Math.max(0, r3((t.quantity ?? 0) - (claimed.get(t.id) ?? 0)));
       const there = await clash(tx, description, size);
       if (there) await tx.safetyItem.update({ where: { id: there.id }, data: { openingQty: { increment: qty }, active: true } });
-      else await tx.safetyItem.create({ data: { description, size, openingQty: qty, rate: t.rate ?? 0, minStock: t.minStock, remarks: t.remark } });
+      else await tx.safetyItem.create({ data: { description, size, openingQty: qty, unit: text(t.unit).slice(0, 20) || null, rate: t.rate ?? 0, minStock: t.minStock, remarks: t.remark } });
       await tx.toolEquipment.update({ where: { id: t.id }, data: { active: false } });
     }
     return { brought: old.length };

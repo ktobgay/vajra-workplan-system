@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Chips, DeleteButton, ErrorCard, money, qty, StockBadge } from '@/components/store/shared';
-import { ALL_SIZES, amountOf, SIZE_GROUPS, type SafetyItemRow, type SafetyStoreData } from '@/lib/safetyStoreTypes';
+import { DownloadButtons } from './shared';
+import { ALL_SIZES, amountOf, matchItems, SIZE_GROUPS, UNITS, type SafetyItemRow, type SafetyStoreData } from '@/lib/safetyStoreTypes';
 
-const EMPTY = { description: '', size: '', openingQty: '', rate: '', minStock: '', remarks: '' };
+const EMPTY = { description: '', size: '', openingQty: '', unit: '', rate: '', minStock: '', remarks: '' };
 type Filter = 'ALL' | 'OUT' | 'LOW';
 const right = { textAlign: 'right' as const, whiteSpace: 'nowrap' as const };
 
@@ -46,12 +47,13 @@ function SizeSelect({ value, onChange, width = 150 }: { value: string; onChange:
 }
 
 /** Saves when you leave the field. */
-function Field({ label, value, type = 'text', width, onSave }: { label: string; value: string | number | null; type?: 'text' | 'number'; width: number; onSave: (v: string) => void }) {
+function Field({ label, value, type = 'text', width, list, onSave }: { label: string; value: string | number | null; type?: 'text' | 'number'; width: number; list?: string; onSave: (v: string) => void }) {
   const was = value == null ? '' : String(value);
   return (
     <input
       aria-label={label}
       type={type}
+      list={list}
       min={type === 'number' ? 0 : undefined}
       step={type === 'number' ? 'any' : undefined}
       defaultValue={was}
@@ -103,10 +105,7 @@ export default function SafetyItemsTab() {
   const active = data.items.filter((i) => i.active);
   const out = active.filter((i) => i.level === 'OUT');
   const low = active.filter((i) => i.level === 'LOW');
-  const q = search.trim().toLowerCase();
-  const shown = [...active, ...data.items.filter((i) => !i.active)].filter(
-    (i) => (filter === 'ALL' || (i.active && i.level === filter)) && (!q || `${i.description} ${i.size} ${i.remarks ?? ''}`.toLowerCase().includes(q))
-  );
+  const shown = matchItems(data.items, filter, search);
   const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
@@ -156,15 +155,21 @@ export default function SafetyItemsTab() {
             const d = await send('/api/safety-store/items', 'POST', form);
             if (!d) return;
             setNote(`Added ${d.item.description}${d.item.size ? ` (${d.item.size})` : ''}.`);
-            // Description, rate and remarks stay, ready for the next size.
+            // Description, unit, rate and remarks stay, ready for the next size.
             setForm((f) => ({ ...f, size: '', openingQty: '' }));
           }}
         >
           <input aria-label="Description" placeholder="Description" value={form.description} onChange={set('description')} style={{ flex: '1 1 180px' }} />
           <SizeSelect value={form.size} onChange={(size) => setForm((f) => ({ ...f, size }))} />
-          <input aria-label="Qty" type="number" min={0} step="any" placeholder="Qty" value={form.openingQty} onChange={set('openingQty')} style={{ width: 90 }} />
-          <input aria-label="Rate" type="number" min={0} step="any" placeholder="Rate" value={form.rate} onChange={set('rate')} style={{ width: 100 }} />
-          <input aria-label="Min. level" type="number" min={0} step="any" placeholder="Min. level" title="Alert when the balance falls to this level" value={form.minStock} onChange={set('minStock')} style={{ width: 110 }} />
+          <input aria-label="Qty" type="number" min={0} step="any" placeholder="Qty" value={form.openingQty} onChange={set('openingQty')} style={{ flex: '1 0 90px', width: 90 }} />
+          <input aria-label="Unit" list="safety-units" maxLength={20} placeholder="Unit" value={form.unit} onChange={set('unit')} style={{ flex: '1 0 90px', width: 90 }} />
+          <datalist id="safety-units">
+            {UNITS.map((u) => (
+              <option key={u} value={u} />
+            ))}
+          </datalist>
+          <input aria-label="Rate" type="number" min={0} step="any" placeholder="Rate" value={form.rate} onChange={set('rate')} style={{ flex: '1 0 100px', width: 100 }} />
+          <input aria-label="Min. level" type="number" min={0} step="any" placeholder="Min. level" title="Alert when the balance falls to this level" value={form.minStock} onChange={set('minStock')} style={{ flex: '1 0 110px', width: 110 }} />
           <input aria-label="Remarks" placeholder="Remarks" value={form.remarks} onChange={set('remarks')} style={{ flex: '1 1 160px' }} />
           <button type="submit" className="btn btn-primary" disabled={busy || !form.description.trim()}>
             Add item
@@ -189,6 +194,7 @@ export default function SafetyItemsTab() {
           <Link href="/safety-store?tab=receive" className="btn btn-secondary">
             Receive or issue PPE
           </Link>
+          <DownloadButtons params={{ what: 'items', level: filter, q: search }} disabled={shown.length === 0} />
         </div>
         <div className="table-scroll">
           <table className="plan-table">
@@ -197,6 +203,7 @@ export default function SafetyItemsTab() {
                 <th>Description</th>
                 <th>Size</th>
                 <th title="What was there before anything was received or issued here">Opening qty</th>
+                <th>Unit</th>
                 <th style={right} title="Opening qty + received - issued">In store</th>
                 <th title="Alert when the balance falls to this level">Min. level</th>
                 <th>Status</th>
@@ -217,6 +224,9 @@ export default function SafetyItemsTab() {
                   </td>
                   <td>
                     <Field label="Opening qty" type="number" value={i.openingQty} width={80} onSave={(openingQty) => save(i, { openingQty })} />
+                  </td>
+                  <td>
+                    <Field label="Unit" value={i.unit} width={100} list="safety-units" onSave={(unit) => save(i, { unit })} />
                   </td>
                   <td style={{ ...right, fontWeight: 700 }}>{qty(i.balance)}</td>
                   <td>
@@ -246,14 +256,14 @@ export default function SafetyItemsTab() {
               ))}
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="meta">
+                  <td colSpan={11} className="meta">
                     {data.items.length === 0 ? 'No items yet. Add the first one above.' : 'No items match.'}
                   </td>
                 </tr>
               )}
               {shown.length > 0 && (
                 <tr>
-                  <td colSpan={7} style={{ ...right, fontWeight: 700 }}>
+                  <td colSpan={8} style={{ ...right, fontWeight: 700 }}>
                     Total
                   </td>
                   <td style={{ ...right, fontWeight: 700 }}>{money(shown.reduce((n, i) => n + amountOf(i.balance, i.rate), 0))}</td>

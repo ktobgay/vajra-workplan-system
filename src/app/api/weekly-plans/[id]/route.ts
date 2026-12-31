@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canEditPlan, canManageWeeklyPlans, parseDay, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { withWeeklyExtras } from '@/lib/weeklyExtras';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
@@ -29,7 +30,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const items = seesAll ? plan.items : plan.items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
   const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true, parentId: true } });
 
-  return NextResponse.json({ ...plan, items, canManage: manage, canEdit, myNodeIds, nodes });
+  return NextResponse.json({ ...plan, items: await withWeeklyExtras(items), canManage: manage, canEdit, myNodeIds, nodes });
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {

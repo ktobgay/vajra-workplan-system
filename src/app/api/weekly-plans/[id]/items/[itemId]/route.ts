@@ -2,20 +2,9 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, isUnitPlan, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { codeSourceName, isUnitPlan, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { dropUnusedDrawings, hasWeeklyExtras, loadWeeklyItem } from '@/lib/weeklyExtras';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
-
-async function load(session: any, params: { id: string; itemId: string }) {
-  const user = { id: session.user.id as string, systemRole: session.user.role as string };
-  const item = await prisma.weeklyPlanItem.findUnique({ where: { id: params.itemId }, include: { weeklyPlan: { select: { status: true, ownerNodeId: true, weekStart: true, weekEnd: true } } } });
-  if (!item || item.weeklyPlanId !== params.id) return null;
-  // "manage" here = may change every field: whoever made the plan.
-  const manage = await canEditPlan(user, item.weeklyPlan);
-  const mine = await weeklyHeadNodeIds(user.id);
-  const headsSection = !!item.sectionId && mine.includes(item.sectionId);
-  const headsCell = !!item.cellId && mine.includes(item.cellId);
-  return { user, item, manage, mine, headsSection, headsCell };
-}
 
 // PC: every field. Section head: the cell, planned workers, status and
 // remarks back to the PC (and all fields of items their section added).
@@ -23,7 +12,7 @@ async function load(session: any, params: { id: string; itemId: string }) {
 export async function PATCH(req: Request, { params }: { params: { id: string; itemId: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const ctx = await load(session, params);
+  const ctx = await loadWeeklyItem(session, params);
   if (!ctx) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const { item, manage, mine, headsSection, headsCell } = ctx;
   const sent = item.weeklyPlan.status === 'PUBLISHED';
@@ -78,9 +67,11 @@ export async function PATCH(req: Request, { params }: { params: { id: string; it
 export async function DELETE(_req: Request, { params }: { params: { id: string; itemId: string } }) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const ctx = await load(session, params);
+  const ctx = await loadWeeklyItem(session, params);
   if (!ctx) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!ctx.manage && !(ctx.headsSection && ctx.item.addedBySection)) return NextResponse.json({ error: 'You can’t delete this item.' }, { status: 403 });
+  const files = hasWeeklyExtras() ? await prisma.weeklyItemDrawing.findMany({ where: { itemId: ctx.item.id }, select: { fileId: true } }) : [];
   await prisma.weeklyPlanItem.delete({ where: { id: ctx.item.id } });
+  await dropUnusedDrawings(files.map((f) => f.fileId));
   return NextResponse.json({ ok: true });
 }

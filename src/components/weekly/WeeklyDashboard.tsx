@@ -23,6 +23,7 @@ type Row = {
   section: { id: string; name: string } | null;
   cell: { id: string; name: string } | null;
   weeklyPlan: { weekStart: string; ownerNodeId: string | null };
+  sentByUnit?: string | null; // the unit whose plan sent this to someone else
 };
 
 const ORDER = ['COMPLETED', 'ONGOING', 'NOT_STARTED', 'CANCELLED'].map((k) => WEEKLY_STATUSES.find((s) => s.key === k)!);
@@ -102,7 +103,7 @@ function StatusList({ status, label, version, mondayOf, onPick, onClose }: { sta
                     <StatusTag status={r.status} />
                   </td>
                   <td>{r.sectionRemarks}</td>
-                  <td>{!r.weeklyPlan.ownerNodeId ? 'From PC' : r.weeklyPlan.ownerNodeId === r.cell?.id ? 'Unit’s own' : 'Section’s own'}</td>
+                  <td>{!r.weeklyPlan.ownerNodeId ? 'From PC' : r.weeklyPlan.ownerNodeId === r.cell?.id ? 'Unit’s own' : r.sentByUnit ? `From ${r.sentByUnit}` : 'Section’s own'}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,9 +1,11 @@
 'use client';
 
 import { Fragment, useEffect, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { DateField } from '@/components/DateField';
+import { DrawingsCell, DrawingsField, ResourcesCell, uploadDrawings } from '@/components/weekly/WeeklyExtras';
 import { colorForName } from '@/lib/orgColors';
-import { WEEKLY_STATUSES, daysBetween, formatDay, isoDay, weeklyStatusLabel } from '@/lib/weeklyPlanShared';
+import { WEEKLY_STATUSES, daysBetween, formatDay, isoDay, weeklyStatusLabel, type WeeklyExtras } from '@/lib/weeklyPlanShared';
 
 type Node = { id: string; name: string; type: string; parentId: string | null };
 type Item = {
@@ -32,7 +34,7 @@ type Item = {
   section: { id: string; name: string; type: string } | null;
   cell: { id: string; name: string } | null;
   _count: { dailyItems: number };
-};
+} & Partial<WeeklyExtras>;
 type Plan = {
   id: string;
   weekStart: string;
@@ -52,6 +54,8 @@ export type TopicRow = { id: string; name: string; projectId: string };
 export const siteName = (i: Pick<Item, 'topic' | 'project' | 'workName'>) =>
   i.topic && i.project ? `${i.project.name} — ${i.topic.name}` : i.topic?.name || i.project?.name || i.workName || 'No project';
 const siteKey = (i: Pick<Item, 'topicId' | 'projectId' | 'workName'>) => i.topicId || i.projectId || `w:${i.workName || ''}`;
+/** Drawings, planned materials and vehicles are on VCSC-2 only. */
+const useExtras = () => (useSession().data?.user as { site?: string } | undefined)?.site === 'vcsc2';
 const num = (n: number | null) => (n == null ? '' : String(n));
 
 /** Nodes in tree order, with their depth. */
@@ -242,11 +246,13 @@ function ItemForm({
   /** The plan's first and last day: item dates stay inside it. */
   week: { first: string; last: string };
   submitLabel: string;
-  onSubmit: (v: FormValues) => Promise<boolean>;
+  onSubmit: (v: FormValues, drawings: File[]) => Promise<boolean>;
   onCancel?: () => void;
   cancelLabel?: string;
 }) {
   const [v, setV] = useState<FormValues>(initial);
+  const extras = useExtras();
+  const [drawings, setDrawings] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<FormValues>) => setV((cur) => ({ ...cur, ...patch }));
   const days = daysBetween(v.startDate, v.endDate);
@@ -337,6 +343,7 @@ function ItemForm({
           <label>Remarks</label>
           <input value={v.remarks} onChange={(e) => set({ remarks: e.target.value })} />
         </div>
+        {extras && <DrawingsField files={drawings} onChange={setDrawings} />}
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button
@@ -345,7 +352,7 @@ function ItemForm({
           disabled={busy || !v.description.trim() || needsSite || !v.target || (mode === 'section' && !v.site && !v.workName.trim())}
           onClick={async () => {
             setBusy(true);
-            await onSubmit(v);
+            await onSubmit(v, drawings);
             setBusy(false);
           }}
         >
@@ -380,6 +387,7 @@ function WorkRow({
   canSetUnit,
   canRespond,
   showRate,
+  extraCells,
   onSave,
   onEdit,
   onDelete,
@@ -391,6 +399,8 @@ function WorkRow({
   canSetUnit: boolean;
   canRespond: boolean;
   showRate: boolean;
+  /** VCSC-2: the drawings, and the planned materials and vehicles. */
+  extraCells: { drawings: React.ReactNode; resources: React.ReactNode } | null;
   onSave: (patch: Record<string, unknown>) => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -452,6 +462,7 @@ function WorkRow({
       <td style={{ whiteSpace: 'nowrap' }}>{formatDay(item.endDate)}</td>
       <td>{daysBetween(item.startDate, item.endDate) ?? ''}</td>
       <td>{item.remarks}</td>
+      {extraCells && <td>{extraCells.drawings}</td>}
       <td>
         {canRespond ? (
           <input
@@ -468,6 +479,7 @@ function WorkRow({
           num(item.plannedWorkers)
         )}
       </td>
+      {extraCells && <td>{extraCells.resources}</td>}
       <td>
         {canRespond ? (
           <input
@@ -492,6 +504,14 @@ async function send(url: string, method: string, body?: unknown): Promise<string
   if (res?.ok) return null;
   const d = await res?.json().catch(() => null);
   return d?.error || 'Something went wrong.';
+}
+
+/** Adds an item, then its drawings. `added` is false only when the item itself wasn't saved. */
+async function addItem(planId: string, body: unknown, drawings: File[]): Promise<{ added: boolean; error: string | null }> {
+  const res = await fetch(`/api/weekly-plans/${planId}/items`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  const d = await res?.json().catch(() => null);
+  if (!res?.ok || !d?.id) return { added: false, error: d?.error || 'Something went wrong.' };
+  return { added: true, error: await uploadDrawings(`/api/weekly-plans/${planId}/items/${d.id}`, drawings) };
 }
 
 function ErrorLine({ text }: { text: string }) {
@@ -589,11 +609,11 @@ export function PcPlanTools({
             submitLabel="+ Add item"
             cancelLabel="Close"
             onCancel={() => setShowAdd(false)}
-            onSubmit={async (v) => {
+            onSubmit={async (v, drawings) => {
               const body = toBody(v, topics);
-              const err = await send(`/api/weekly-plans/${plan.id}/items`, 'POST', body);
+              const { added, error: err } = await addItem(plan.id, body, drawings);
               setError(err ?? '');
-              if (err) return false;
+              if (!added) return false;
               setShowAdd(false);
               onAdded(body.sectionId);
               onChanged();
@@ -638,6 +658,7 @@ export default function WeeklySectionCard({
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const extras = useExtras();
   const ids = planIds.join(',');
 
   useEffect(() => {
@@ -706,7 +727,7 @@ export default function WeeklySectionCard({
     if (!g) groups.push((g = { key, name: siteName(r.item), rows: [] }));
     g.rows.push(r);
   }
-  const cols = 15;
+  const cols = extras ? 17 : 15;
   const workers = rows.reduce((t, r) => t + (r.item.plannedWorkers || 0), 0);
   const done = rows.filter((r) => r.item.status === 'COMPLETED').length;
   const weekOf = (p: Plan) => ({ first: isoDay(p.weekStart), last: isoDay(p.weekEnd) });
@@ -753,10 +774,10 @@ export default function WeeklySectionCard({
             submitLabel="+ Add item"
             cancelLabel="Close"
             onCancel={() => setShowAdd(false)}
-            onSubmit={async (v) => {
-              const err = await send(`/api/weekly-plans/${own.id}/items`, 'POST', toBody(v, topics, own.ownerNodeId, isUnit));
+            onSubmit={async (v, drawings) => {
+              const { added, error: err } = await addItem(own.id, toBody(v, topics, own.ownerNodeId, isUnit), drawings);
               setError(err ?? '');
-              if (err) return false;
+              if (!added) return false;
               setShowAdd(false);
               onChanged();
               return true;
@@ -786,7 +807,9 @@ export default function WeeklySectionCard({
                 <th>End date</th>
                 <th>Days</th>
                 <th>Remarks</th>
+                {extras && <th title="From whoever sent the work">Drawings</th>}
                 <th>Workers</th>
+                {extras && <th title="Planned by whoever the work was sent to">Materials &amp; vehicles</th>}
                 <th>Section remarks</th>
               </tr>
             </thead>
@@ -802,6 +825,7 @@ export default function WeeklySectionCard({
                   {g.rows.map(({ plan, item: it }) => {
                     const can = rights(plan, it);
                     const planOwner = plan.ownerNodeId;
+                    const itemPath = `/api/weekly-plans/${plan.id}/items/${it.id}`;
                     if (editingId === it.id && can.edit) {
                       const inOwn = plan === own && plan.canEdit;
                       const byUnit = unitOwner(plan);
@@ -819,8 +843,12 @@ export default function WeeklySectionCard({
                               week={weekOf(plan)}
                               submitLabel="Save"
                               onCancel={() => setEditingId(null)}
-                              onSubmit={async (v) => {
+                              onSubmit={async (v, drawings) => {
                                 const ok = await save(plan, it.id, toBody(v, topics, inOwn ? planOwner : null, byUnit));
+                                if (ok && drawings.length > 0) {
+                                  setError((await uploadDrawings(itemPath, drawings)) ?? '');
+                                  onChanged();
+                                }
                                 if (ok) setEditingId(null);
                                 return ok;
                               }}
@@ -849,6 +877,24 @@ export default function WeeklySectionCard({
                         canSetUnit={can.setUnit}
                         canRespond={can.respond}
                         showRate={canManage || plan.canEdit}
+                        extraCells={
+                          extras
+                            ? {
+                                drawings: (
+                                  <DrawingsCell
+                                    itemPath={itemPath}
+                                    drawings={it.drawings ?? []}
+                                    canChange={can.edit}
+                                    onDone={(err) => {
+                                      setError(err ?? '');
+                                      onChanged();
+                                    }}
+                                  />
+                                ),
+                                resources: <ResourcesCell itemPath={itemPath} title={`${it.code} · ${it.description}`} planned={{ materials: it.materials ?? [], vehicles: it.vehicles ?? [] }} canPlan={can.respond} onSaved={onChanged} />,
+                              }
+                            : null
+                        }
                         onSave={(patch) => save(plan, it.id, patch)}
                         onEdit={can.edit ? () => setEditingId(it.id) : undefined}
                         onDelete={can.edit ? () => remove(plan, it) : undefined}

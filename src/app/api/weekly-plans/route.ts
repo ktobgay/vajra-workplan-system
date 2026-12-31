@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { canManageWeeklyPlans, outsidePlan, parseDay, plannedNodeIds, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { copyWeeklyExtras } from '@/lib/weeklyExtras';
 
 function sessionUser(session: any) {
   return { id: session.user.id as string, systemRole: session.user.role as string };
@@ -96,7 +97,9 @@ export async function GET(req: Request) {
       orderBy: [{ weeklyPlan: { weekStart: 'desc' } }, { order: 'asc' }],
       include: { ...weeklyItemInclude, weeklyPlan: { select: { weekStart: true, ownerNodeId: true } } },
     });
-    return NextResponse.json({ items });
+    // Work a unit sent on to someone else is named after that unit.
+    const sentBy = (i: (typeof items)[number]) => (typeOf(i.weeklyPlan.ownerNodeId) === 'UNIT' && i.weeklyPlan.ownerNodeId !== i.cellId ? nameOf(i.weeklyPlan.ownerNodeId) : null);
+    return NextResponse.json({ items: items.map((i) => ({ ...i, sentByUnit: sentBy(i) })) });
   }
 
   // A unit straight under a division is in no section, so the PC side gets it as a box of its own once it plans or is sent work.
@@ -156,7 +159,7 @@ export async function POST(req: Request) {
           })
         : [];
     for (const [i, it] of from.entries()) {
-      await prisma.weeklyPlanItem.create({
+      const copy = await prisma.weeklyPlanItem.create({
         data: {
           weeklyPlanId: plan.id,
           order: i,
@@ -182,6 +185,7 @@ export async function POST(req: Request) {
           createdByUserId: it.createdByUserId,
         },
       });
+      await copyWeeklyExtras(it.id, copy.id);
     }
   }
   return NextResponse.json(plan, { status: 201 });

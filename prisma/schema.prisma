@@ -652,6 +652,7 @@ model DriverVehicle {
   distributionStatuses WorkDistributionVehicleStatus[]
   requisitions         ManpowerRequisition[]
   dailyAttendance      DailyAttendance[]
+  weeklyVehicles       WeeklyItemVehicle[]
 
   @@map("driver_vehicles")
 }
@@ -767,6 +768,7 @@ model ToolEquipment {
   maintenanceMaterialLines MaintenanceMaterialLine[]
   receiptLines             StoreReceiptLine[]
   materialRequests         MaterialRequest[]
+  weeklyMaterials          WeeklyItemMaterial[]
 
   @@map("tools_equipment")
 }
@@ -844,8 +846,70 @@ model WeeklyPlanItem {
 
   dailyItems SectionEntryItem[]
 
+  // VCSC-2: planned by the receiver, and drawings from the sender.
+  materials WeeklyItemMaterial[]
+  vehicles  WeeklyItemVehicle[]
+  drawings  WeeklyItemDrawing[]
+
   @@index([weeklyPlanId])
   @@map("weekly_plan_items")
+}
+
+/// A material the receiver plans to need for a weekly item (VCSC-2). Only a
+/// plan: it holds no stock. The request itself is made in Work Distribution.
+model WeeklyItemMaterial {
+  id       String         @id @default(cuid())
+  itemId   String
+  item     WeeklyPlanItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  toolId   String
+  tool     ToolEquipment  @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  quantity Int
+  order    Int            @default(0)
+
+  @@index([itemId])
+  @@map("weekly_item_materials")
+}
+
+/// A driver & vehicle the receiver plans to need for a weekly item (VCSC-2).
+model WeeklyItemVehicle {
+  id              String         @id @default(cuid())
+  itemId          String
+  item            WeeklyPlanItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  driverVehicleId String
+  driverVehicle   DriverVehicle  @relation(fields: [driverVehicleId], references: [id], onDelete: Cascade)
+  order           Int            @default(0)
+
+  @@index([itemId])
+  @@map("weekly_item_vehicles")
+}
+
+/// A drawing the sender put on a weekly item (VCSC-2). Work carried into
+/// another week shares the same stored file.
+model WeeklyItemDrawing {
+  id        String            @id @default(cuid())
+  itemId    String
+  item      WeeklyPlanItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  fileId    String
+  file      WeeklyDrawingFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdAt DateTime          @default(now())
+
+  @@index([itemId])
+  @@index([fileId])
+  @@map("weekly_item_drawings")
+}
+
+model WeeklyDrawingFile {
+  id           String   @id @default(cuid())
+  fileName     String
+  mime         String
+  size         Int
+  data         Bytes
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  items WeeklyItemDrawing[]
+
+  @@map("weekly_drawing_files")
 }
 
 model WorkDistribution {

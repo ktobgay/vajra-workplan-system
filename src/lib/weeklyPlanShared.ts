@@ -11,6 +11,15 @@ export type WeeklyStatus = (typeof WEEKLY_STATUSES)[number]['key'];
 export const WEEKLY_STATUS_KEYS: string[] = WEEKLY_STATUSES.map((s) => s.key);
 export const weeklyStatusLabel = (key: string) => WEEKLY_STATUSES.find((s) => s.key === key)?.label ?? key;
 
+/** What VCSC-2 adds to a work item. */
+export type WeeklyExtras = {
+  materials: { toolId: string; quantity: number; code: string | null; name: string; specification: string | null; unit: string | null }[];
+  vehicles: { id: string; label: string }[];
+  drawings: { id: string; fileName: string; size: number }[];
+};
+export const DRAWING_MAX_BYTES = 10 * 1024 * 1024;
+export const DRAWINGS_PER_ITEM = 10;
+
 /** 'YYYY-MM-DD' of a stored date (dates are saved at UTC midnight). */
 export function isoDay(d: string | Date | null | undefined): string {
   if (!d) return '';

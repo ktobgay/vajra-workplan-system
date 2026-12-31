@@ -15,6 +15,7 @@ type Plan = {
   ownerNodeId: string | null;
   ownerName: string | null;
   ownerType: string | null;
+  ownerSectionId: string | null;
   canEdit: boolean;
   status: 'DRAFT' | 'PUBLISHED';
   itemCount: number;
@@ -228,9 +229,11 @@ export default function WeeklyPlansPage() {
               const open = openSection === sec.id;
               const fromPc = pc.reduce((t, p) => t + given(p, sec.id), 0);
               const ownItems = own.reduce((t, p) => t + p.itemCount, 0);
-              const sentBy = (unit: boolean) => others.filter((p) => (p.ownerType === 'UNIT') === unit).reduce((t, p) => t + given(p, sec.id), 0);
-              const fromUnits = sentBy(true);
-              const fromOthers = sentBy(false);
+              const itsUnit = (p: Plan) => p.ownerType === 'UNIT' && p.ownerSectionId === sec.id;
+              const fromUnits = others.filter(itsUnit).reduce((t, p) => t + given(p, sec.id), 0);
+              const outside = others.filter((p) => !itsUnit(p));
+              const fromOthers = outside.reduce((t, p) => t + given(p, sec.id), 0);
+              const outsideUnits = outside.some((p) => p.ownerType === 'UNIT');
               const done = own.reduce((t, p) => t + p.completed, 0) + [...pc, ...others].reduce((t, p) => t + (p.bySection[sec.id]?.completed ?? 0), 0);
               const sent = own.every((p) => p.status === 'PUBLISHED');
               return (
@@ -246,7 +249,7 @@ export default function WeeklyPlansPage() {
                   <span className="meta">
                     {fromPc} from PC · {own.length ? `${ownItems} own` : 'no own plan yet'}
                     {fromUnits > 0 && ` · ${fromUnits} from its units`}
-                    {fromOthers > 0 && ` · ${fromOthers} from other sections`}
+                    {fromOthers > 0 && ` · ${fromOthers} from other ${outsideUnits ? 'sections and units' : 'sections'}`}
                     {done > 0 && ` · ${done} completed`}
                   </span>
                   {own.length > 0 && (

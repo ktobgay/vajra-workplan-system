@@ -116,7 +116,7 @@ type FormValues = {
   quantity: string;
   unit: string;
   rate: string;
-  target: string; // a section id, or 'u:<unitId>' for one of the planner's own units
+  target: string; // a section id, or 'u:<unitId>' for a unit
   startDate: string;
   endDate: string;
   remarks: string;
@@ -137,7 +137,8 @@ const emptyForm = (over: Partial<FormValues> = {}): FormValues => ({
   ...over,
 });
 
-const formFromItem = (i: Item, ownerNodeId: string | null = null): FormValues => ({
+/** `ownerNodeId`: set for a section's own plan. `unitPlan`: the plan is a unit's, which can name any unit. */
+const formFromItem = (i: Item, ownerNodeId: string | null = null, unitPlan = false): FormValues => ({
   site: i.topicId ? `t:${i.topicId}` : i.projectId ? `p:${i.projectId}` : '',
   workName: i.workName || '',
   code: i.code,
@@ -145,13 +146,13 @@ const formFromItem = (i: Item, ownerNodeId: string | null = null): FormValues =>
   quantity: num(i.quantity),
   unit: i.unit || '',
   rate: num(i.rate),
-  target: ownerNodeId && i.sectionId === ownerNodeId && i.cellId ? `u:${i.cellId}` : i.sectionId || '',
+  target: i.cellId && (unitPlan || (ownerNodeId && i.sectionId === ownerNodeId)) ? `u:${i.cellId}` : i.sectionId || '',
   startDate: isoDay(i.startDate),
   endDate: isoDay(i.endDate),
   remarks: i.remarks || '',
 });
 
-function toBody(v: FormValues, topics: TopicRow[], ownerNodeId: string | null = null) {
+function toBody(v: FormValues, topics: TopicRow[], ownerNodeId: string | null = null, unitPlan = false) {
   const unit = v.target.startsWith('u:') ? v.target.slice(2) : null;
   const topic = v.site.startsWith('t:') ? topics.find((t) => t.id === v.site.slice(2)) : null;
   return {
@@ -163,9 +164,10 @@ function toBody(v: FormValues, topics: TopicRow[], ownerNodeId: string | null = 
     quantity: v.quantity,
     unit: v.unit,
     rate: v.rate,
-    sectionId: unit ? ownerNodeId : v.target || null,
-    // A section's own plan can give an item straight to one of its units.
-    ...(ownerNodeId ? { cellId: unit } : {}),
+    // For a unit's plan the server files the item under the picked unit's section.
+    sectionId: unit ? (unitPlan ? null : ownerNodeId) : v.target || null,
+    // A section's own plan can give an item straight to one of its units, a unit's plan to any unit.
+    ...(ownerNodeId || unitPlan ? { cellId: unit } : {}),
     startDate: v.startDate,
     endDate: v.endDate,
     remarks: v.remarks,
@@ -192,12 +194,34 @@ function SitePicker({ value, onChange, projects, topics }: { value: string; onCh
   );
 }
 
+type TargetGroup = { label: string; options: { value: string; name: string }[] };
+
+/** Where a unit's head can send work: their own unit, the units beside it, a section, then every other unit. */
+function unitTargets(nodes: Node[], unitId: string): TargetGroup[] {
+  const sectionOf = (id: string | null): Node | null => {
+    const n = nodes.find((x) => x.id === id);
+    return !n ? null : n.type === 'SECTION' ? n : sectionOf(n.parentId);
+  };
+  const tree = flattenNodes(nodes);
+  const sections = tree.filter((n) => n.type === 'SECTION');
+  const asUnits = (list: Node[]) => list.map((n) => ({ value: `u:${n.id}`, name: n.name }));
+  const unitsIn = (id: string | null) => asUnits(tree.filter((n) => n.type === 'UNIT' && n.id !== unitId && (sectionOf(n.id)?.id ?? null) === id));
+  const home = sectionOf(unitId);
+  return [
+    { label: 'Our unit', options: asUnits(nodes.filter((n) => n.id === unitId)) },
+    ...(home ? [{ label: `Units of ${home.name}`, options: unitsIn(home.id) }] : []),
+    { label: 'Sections (their head picks the unit)', options: sections.map((n) => ({ value: n.id, name: n.name })) },
+    ...sections.filter((n) => n.id !== home?.id).map((n) => ({ label: `Units of ${n.name}`, options: unitsIn(n.id) })),
+    { label: 'Other units', options: unitsIn(null) },
+  ].filter((g) => g.options.length > 0);
+}
+
 function ItemForm({
   initial,
   mode,
   sectionOptions,
   unitOptions = [],
-  unitName,
+  targets,
   projects,
   topics,
   week,
@@ -211,8 +235,8 @@ function ItemForm({
   sectionOptions: { id: string; name: string }[];
   /** The planner's own units, when a section head plans for their section. */
   unitOptions?: Node[];
-  /** Set for a unit's own plan: its work is always the unit's. */
-  unitName?: string;
+  /** For a unit's plan: where its head can send work, in groups. Replaces the two lists above. */
+  targets?: TargetGroup[];
   projects: ProjectRow[];
   topics: TopicRow[];
   /** The plan's first and last day: item dates stay inside it. */
@@ -258,10 +282,20 @@ function ItemForm({
           <label>Rate</label>
           <input inputMode="decimal" value={v.rate} onChange={(e) => set({ rate: e.target.value })} />
         </div>
-        {unitName ? (
+        {targets ? (
           <div className="field">
-            <label>Unit</label>
-            <input value={unitName} readOnly />
+            <label>Send to</label>
+            <select value={v.target} onChange={(e) => set({ target: e.target.value })}>
+              {targets.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
           </div>
         ) : (
           <div className="field">
@@ -308,7 +342,7 @@ function ItemForm({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={busy || !v.description.trim() || needsSite || (!v.target && !unitName) || (mode === 'section' && !v.site && !v.workName.trim())}
+          disabled={busy || !v.description.trim() || needsSite || !v.target || (mode === 'section' && !v.site && !v.workName.trim())}
           onClick={async () => {
             setBusy(true);
             await onSubmit(v);
@@ -632,8 +666,8 @@ export default function WeeklySectionCard({
   const units = section.id ? descendantsOf(nodes, section.id) : [];
   const allSections = flattenNodes(nodes).filter((n) => n.type === 'SECTION');
   const nameOf = (id: string | null) => nodes.find((n) => n.id === id)?.name ?? 'A section';
-  /** The unit's name when a plan is a unit's own. */
-  const unitOwner = (p: Plan) => nodes.find((n) => n.id === p.ownerNodeId && n.type === 'UNIT')?.name;
+  /** Is this plan a unit's own? */
+  const unitOwner = (p: Plan) => nodes.some((n) => n.id === p.ownerNodeId && n.type === 'UNIT');
   // In its own plan a section picks its units or another section; itself only when it has no units.
   const otherSections = (current?: string | null) => allSections.filter((n) => n.id !== section.id || units.length === 0 || current === n.id);
 
@@ -661,7 +695,7 @@ export default function WeeklySectionCard({
     return {
       edit: plan.canEdit || addedHere,
       respond: ownHere || (sent && here && (heads(it.sectionId) || heads(it.cellId))),
-      setUnit: here && !isUnit && !unitOwner(plan) && units.length > 0 && (ownHere || (sent && heads(it.sectionId))),
+      setUnit: here && !isUnit && !(it.cellId && it.cellId === plan.ownerNodeId) && units.length > 0 && (ownHere || (sent && heads(it.sectionId))),
     };
   };
 
@@ -708,11 +742,11 @@ export default function WeeklySectionCard({
       {own?.canEdit && showAdd && (
         <div className="wk-add">
           <ItemForm
-            initial={emptyForm()}
+            initial={emptyForm(isUnit ? { target: `u:${section.id}` } : {})}
             mode="pc"
             sectionOptions={otherSections()}
             unitOptions={units}
-            unitName={unitOwner(own)}
+            targets={isUnit ? unitTargets(nodes, own.ownerNodeId!) : undefined}
             projects={projects}
             topics={topics}
             week={weekOf(own)}
@@ -720,7 +754,7 @@ export default function WeeklySectionCard({
             cancelLabel="Close"
             onCancel={() => setShowAdd(false)}
             onSubmit={async (v) => {
-              const err = await send(`/api/weekly-plans/${own.id}/items`, 'POST', toBody(v, topics, own.ownerNodeId));
+              const err = await send(`/api/weekly-plans/${own.id}/items`, 'POST', toBody(v, topics, own.ownerNodeId, isUnit));
               setError(err ?? '');
               if (err) return false;
               setShowAdd(false);
@@ -770,22 +804,23 @@ export default function WeeklySectionCard({
                     const planOwner = plan.ownerNodeId;
                     if (editingId === it.id && can.edit) {
                       const inOwn = plan === own && plan.canEdit;
+                      const byUnit = unitOwner(plan);
                       return (
                         <tr key={it.id} className="row-editing">
                           <td colSpan={cols}>
                             <ItemForm
-                              initial={formFromItem(it, inOwn ? planOwner : null)}
+                              initial={formFromItem(it, inOwn ? planOwner : null, byUnit)}
                               mode={it.addedBySection && !it.projectId ? 'section' : 'pc'}
                               sectionOptions={inOwn ? otherSections(it.cellId ? null : it.sectionId) : plan.canEdit ? allSections : allSections.filter((n) => plan.myNodeIds.includes(n.id))}
                               unitOptions={inOwn ? units : []}
-                              unitName={unitOwner(plan)}
+                              targets={byUnit ? unitTargets(nodes, planOwner!) : undefined}
                               projects={projects}
                               topics={topics}
                               week={weekOf(plan)}
                               submitLabel="Save"
                               onCancel={() => setEditingId(null)}
                               onSubmit={async (v) => {
-                                const ok = await save(plan, it.id, toBody(v, topics, inOwn ? planOwner : null));
+                                const ok = await save(plan, it.id, toBody(v, topics, inOwn ? planOwner : null, byUnit));
                                 if (ok) setEditingId(null);
                                 return ok;
                               }}
@@ -800,7 +835,9 @@ export default function WeeklySectionCard({
                         item={it}
                         from={!planOwner ? 'PC' : planOwner === section.id ? 'Own plan' : nameOf(planOwner)}
                         givenTo={
-                          !givenHere(it) && it.section ? (
+                          !givenHere(it) && it.cell && unitOwner(plan) ? (
+                            <SectionName name={it.cell.name} colorOf={it.section?.name} />
+                          ) : !givenHere(it) && it.section ? (
                             <SectionName name={it.section.name} />
                           ) : it.cell ? (
                             <SectionName name={it.cell.name} colorOf={section.name} />

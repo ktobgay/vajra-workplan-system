@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, isUnitPlan, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 // Whoever made the plan (the PC, or a section head for their section's plan)
@@ -18,10 +18,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
   const body = await req.json().catch(() => ({}));
   const manage = await canEditPlan(user, plan);
-  // A unit's own plan holds only that unit's work, added by its head.
-  const place = await unitPlanPlace(plan.ownerNodeId);
-  if (place && !manage) return NextResponse.json({ error: 'Only the unit’s own head adds items to this plan.' }, { status: 403 });
-  if (place) Object.assign(body, place);
+  // Only the unit's head adds to a unit's plan: work for the unit itself, or for another unit or section it shares work with.
+  const unitPlan = await isUnitPlan(plan.ownerNodeId);
+  if (unitPlan && !manage) return NextResponse.json({ error: 'Only the unit’s own head adds items to this plan.' }, { status: 403 });
+  if (unitPlan) {
+    const place = await unitPlanPlace(plan.ownerNodeId!, body);
+    if ('error' in place) return NextResponse.json({ error: place.error }, { status: 400 });
+    Object.assign(body, place);
+  }
   if (!manage) {
     if (!plan.ownerNodeId) return NextResponse.json({ error: 'Only the Project Coordinator side adds items to this plan. Put your own work in your section’s weekly plan.' }, { status: 403 });
     const mine = await weeklyHeadNodeIds(user.id);

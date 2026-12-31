@@ -48,6 +48,10 @@ export async function GET(req: Request) {
   });
   const nodes = await prisma.orgNode.findMany({ orderBy: { order: 'asc' }, select: { id: true, name: true, type: true, parentId: true } });
   const typeOf = (id: string | null) => nodes.find((n) => n.id === id)?.type ?? null;
+  const sectionOf = (id: string | null): string | null => {
+    const n = nodes.find((x) => x.id === id);
+    return !n ? null : n.type === 'SECTION' ? n.id : sectionOf(n.parentId);
+  };
   const nameOf = (id: string | null) => (id ? nodes.find((n) => n.id === id)?.name ?? 'A section' : null);
 
   // Dashboard: every item for the PC side; a head's own plans and the work given to them.
@@ -60,7 +64,7 @@ export async function GET(req: Request) {
     .map(({ items, ...p }) => {
       const mine = items.filter((i) => (i.sectionId && myNodeIds.includes(i.sectionId)) || (i.cellId && myNodeIds.includes(i.cellId)));
       // Work for a unit with its own card shows there, not under its section again.
-      mine.forEach((i) => !(i.cellId && mySections.includes(i.cellId)) && givenIn.add(i.sectionId));
+      mine.forEach((i) => !(i.cellId && mySections.includes(i.cellId)) && givenIn.add(i.sectionId ?? i.cellId));
       const own = !!p.ownerNodeId && mySections.includes(p.ownerNodeId);
       const relevant = manage || own ? items : mine;
       const keyOf = (i: { code: string; description: string }) => JSON.stringify([p.ownerNodeId, i.code, i.description]);
@@ -70,6 +74,7 @@ export async function GET(req: Request) {
         ...p,
         ownerName: nameOf(p.ownerNodeId),
         ownerType: typeOf(p.ownerNodeId),
+        ownerSectionId: sectionOf(p.ownerNodeId),
         canEdit: own || (!p.ownerNodeId && manage),
         itemCount: items.length,
         // What the plan gives each section, for the section boxes and cards.
@@ -94,12 +99,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ items });
   }
 
-  // A unit straight under a division is in no section, so the PC side gets it as a box of its own once it plans.
-  const inSection = (id: string | null): boolean => {
-    const n = nodes.find((x) => x.id === id);
-    return !!n && (n.type === 'SECTION' || inSection(n.parentId));
-  };
-  const looseUnits = new Set(plans.map((p) => p.ownerNodeId).filter((id) => typeOf(id) === 'UNIT' && !inSection(id) && !mySections.includes(id!)));
+  // A unit straight under a division is in no section, so the PC side gets it as a box of its own once it plans or is sent work.
+  const planning = plans.flatMap((p) => [p.ownerNodeId, ...p.items.map((i) => i.cellId)]);
+  const looseUnits = new Set(planning.filter((id) => typeOf(id) === 'UNIT' && !sectionOf(id) && !mySections.includes(id!)));
 
   return NextResponse.json({
     canManage: manage,

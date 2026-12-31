@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { canEditPlan, codeSourceName, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
+import { canEditPlan, codeSourceName, isUnitPlan, nextWeeklyCode, OUTSIDE_PLAN_ERROR, outsidePlan, unitPlanPlace, weeklyHeadNodeIds, weeklyItemInclude } from '@/lib/weeklyPlan';
 import { buildItemData, PLAN_FIELDS, SECTION_FIELDS } from '@/lib/weeklyItemWrite';
 
 async function load(session: any, params: { id: string; itemId: string }) {
@@ -34,10 +34,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string; it
   else if (sent && headsSection) keys = [...SECTION_FIELDS];
   else if (sent && headsCell) keys = ['plannedWorkers', 'sectionRemarks', 'status'];
   else return NextResponse.json({ error: 'You can’t change this item.' }, { status: 403 });
-  // The work in a unit's own plan stays with that unit.
-  if (await unitPlanPlace(item.weeklyPlan.ownerNodeId)) keys = keys.filter((k) => k !== 'sectionId' && k !== 'cellId');
 
   const body = await req.json().catch(() => ({}));
+  const owner = item.weeklyPlan.ownerNodeId;
+  if (owner && (await isUnitPlan(owner))) {
+    if (manage && (body.sectionId !== undefined || body.cellId !== undefined)) {
+      const place = await unitPlanPlace(owner, body);
+      if ('error' in place) return NextResponse.json({ error: place.error }, { status: 400 });
+      Object.assign(body, place);
+    }
+    // Work a unit planned for itself stays with it; its section's head can't hand it to another unit.
+    if (!manage && item.cellId === owner) keys = keys.filter((k) => k !== 'cellId');
+  }
   if (!manage && body.sectionId !== undefined && keys.includes('sectionId') && !mine.includes(body.sectionId)) {
     return NextResponse.json({ error: 'Pick one of your own sections.' }, { status: 403 });
   }

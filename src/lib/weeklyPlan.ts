@@ -22,17 +22,26 @@ export async function plannedNodeIds(userId: string): Promise<string[]> {
   return rows.filter((r) => hasOwnWeeklyPlan(r.type)).map((r) => r.id);
 }
 
-/**
- * Where the items of a unit's own plan go: always to the unit itself, filed
- * under its section so that section's head and the PC see them. A unit straight
- * under a division has no section. Null when the plan isn't a unit's.
- */
-export async function unitPlanPlace(ownerNodeId: string | null): Promise<{ sectionId: string | null; cellId: string } | null> {
-  if (!ownerNodeId) return null;
+/** Is this plan a unit's own (VCSC-2)? */
+export async function isUnitPlan(ownerNodeId: string | null): Promise<boolean> {
+  if (!ownerNodeId) return false;
   const owner = await prisma.orgNode.findUnique({ where: { id: ownerNodeId }, select: { type: true } });
-  if (owner?.type !== 'UNIT') return null;
-  const above = await prisma.orgNode.findFirst({ where: { id: { in: await getAncestorIds(ownerNodeId) }, type: 'SECTION' }, select: { id: true } });
-  return { sectionId: above?.id ?? null, cellId: ownerNodeId };
+  return owner?.type === 'UNIT';
+}
+
+/**
+ * Where an item of a unit's plan goes: the unit itself unless its head picked
+ * another unit it shares work with, or a section (whose head then picks the
+ * unit). Work for a unit is filed under that unit's section so that section's
+ * head and the PC see it; a unit straight under a division has no section.
+ */
+export async function unitPlanPlace(ownerNodeId: string, picked: { sectionId?: unknown; cellId?: unknown }): Promise<{ sectionId: string | null; cellId: string | null } | { error: string }> {
+  if (!picked.cellId && typeof picked.sectionId === 'string' && picked.sectionId) return { sectionId: picked.sectionId, cellId: null };
+  const cellId = typeof picked.cellId === 'string' && picked.cellId ? picked.cellId : ownerNodeId;
+  const unit = await prisma.orgNode.findUnique({ where: { id: cellId }, select: { type: true } });
+  if (unit?.type !== 'UNIT') return { error: 'Pick a unit or a section.' };
+  const above = await prisma.orgNode.findFirst({ where: { id: { in: await getAncestorIds(cellId) }, type: 'SECTION' }, select: { id: true } });
+  return { sectionId: above?.id ?? null, cellId };
 }
 
 /** May this user change the whole plan (items, send, delete)? The PC side for PC plans; the section's or unit's head for its own plan. */
